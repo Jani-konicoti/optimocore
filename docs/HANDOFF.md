@@ -1,4 +1,12 @@
-# Team handoff — 26 November 2026
+# Team handoff — 27 November 2026
+
+## 27 November supplied demo videos — first-pass visual map
+
+Received three MP4s (approximately 108 minutes total) in the supplied ZIP. Inspected one-minute screen samples across all three and selected full-resolution keyframes. Audio was not transcribed or assessed; brief actions may remain unobserved. The sanitized observations, elapsed-video timestamps, coverage comparison and next scope are in [DEMO-WORKFLOW.md](DEMO-WORKFLOW.md). Videos, frames and hashed inventory remain ignored under `.local/demo-videos/2026-11-27`.
+
+The demo shows more than our reference-field test: configurable multi-field entry, lists, lookup selection, multi-page document thumbnails, Monitor's batch-data editor, and a separate Application Setup program defining fields and process transitions. In one shown job, closing DataValidation hands off to a later configured stage; DONE is our synthetic fixture's chosen final state, not a universal vendor completion rule. The demo Monitor is labelled 2.4.9.50; our indexed target is 3.4.9.73. Exact DataValidation demo build remains unknown.
+
+No programs from the recording were executed and no fixture data changed during review. Existing two-document native acceptance is still pending. Finish that regression first, then propose a separate synthetic demo-shaped case and agree whether Setup/external stages are part of the recreation. We need redacted job definitions and an input/expected-output example to establish hidden rules and output parity. This checkpoint is a visual reference review, not a full transcription, a working clone, or end-to-end business acceptance.
 
 ## 26 November local preparation after pulling 75fe8a5
 
