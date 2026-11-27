@@ -1,5 +1,14 @@
 # Team handoff — 27 November 2026
 
+## 27 November local merge and hooks test launch
+
+- Merged remote `b7620a5` with local video-review commit `261dde8`, preserving both the workflow map and Henri's standalone app. Initial hooks provisioning failed on this machine with SQL error 544 because Applications and Process use identity keys here. Added guarded IDENTITY_INSERT around the explicit application/process clone IDs; the existing nonidentity shape remains supported.
+- New demonstration clones now initialise only their newly copied Jet records to ABCD/1 and WXYZ/1. This makes fresh demo/test cases independent of the preserved source batch's earlier 1234 edit. Source 1001 is not reset. The first failed provisioning attempts rolled back SQL; disposable trial directories remain ignored.
+- `python -m unittest datavalidation_app.test_store -v` passed. The hooks integration round trip passed on disposable batch `45868930`, including invalid/blocked values, both operator-message hooks, publication on pause, fresh reopen, and final unlocked DONE with 1234/5678 in Jet. The test verified the source Jet hash unchanged. `Test-LegacyScriptRule.ps1 -ExpectHooks -BatchId 45868930` separately passed all five original compiled field-verifier decisions/messages. The source two-document preflight passed with 1001 READY/unlocked.
+- Launched a separate fresh hooks clone for manual testing, `83036771`, in the visible Optimo Data Validation desktop app. Its initial READY row was observed. Opened the loopback document-fixture Monitor as well; its separate login requires the local operator credentials. Personal instructions remain in ignored docs/TESTING.md.
+
+Next development task from Henri is field-value transformations. First establish one bounded assignment/transformation in the original compiled verifier and record the resulting value, validation order and message behaviour. Then implement only that evidenced transformation in the replacement and independently verify the transformed value survives Jet publication and reopen. Existing message hooks do not yet implement assignment; this launch/checkpoint does not claim otherwise.
+
 ## 27 November supplied demo videos — first-pass visual map
 
 Received three MP4s (approximately 108 minutes total) in the supplied ZIP. Inspected one-minute screen samples across all three and selected full-resolution keyframes. Audio was not transcribed or assessed; brief actions may remain unobserved. The sanitized observations, elapsed-video timestamps, coverage comparison and next scope are in [DEMO-WORKFLOW.md](DEMO-WORKFLOW.md). Videos, frames and hashed inventory remain ignored under `.local/demo-videos/2026-11-27`.

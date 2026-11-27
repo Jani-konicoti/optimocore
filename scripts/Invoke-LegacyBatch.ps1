@@ -81,12 +81,16 @@ BEGIN
     CREATE TABLE dbo.ReaStandaloneBlockedReferenceCodes (Code char(4) NOT NULL PRIMARY KEY);
     INSERT dbo.ReaStandaloneBlockedReferenceCodes (Code) VALUES ('0000');
 END;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications ON;
 INSERT dbo.Applications (IDApplication,IDArea,Active,Name,Description,Customer)
 SELECT @app,IDArea,Active,N'Optimo scripted validation fixture',N'Synthetic reference lookup',Customer
 FROM dbo.Applications WHERE IDApplication=2;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications OFF;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process ON;
 INSERT dbo.Process (IDProcess,IDApplication,ProcessName,Description,ProcessType,[Start],Start0,Exe,EndInt,EndErr,EndCor,EndFai,EndFor,Parameters)
 SELECT @app,@app,ProcessName,Description,ProcessType,[Start],Start0,Exe,EndInt,EndErr,EndCor,EndFai,EndFor,Parameters
 FROM dbo.Process WHERE IDApplication=2 AND IDProcess=2;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process OFF;
 INSERT dbo.Fields (IDApplication,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,OnCheck,PreProc,PostProc)
 OUTPUT INSERTED.IDField
 SELECT @app,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,@oncheck,@pre,@post
@@ -122,6 +126,21 @@ function Invoke-Batch($Request) {
         foreach ($name in 'Data.mdb', 'reference.tif', 'reference-2.tif') {
             Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $directory
         }
+        # New demonstration clones start pending even when the source retains
+        # an earlier accepted edit. Only this newly copied Jet file is changed.
+        $cloneData = Join-Path $directory 'Data.mdb'
+        $cloneRows = @(Read-Documents $cloneData)
+        if ($cloneRows.Count -ne 2 -or ($cloneRows.RecNum -join ',') -ne '1,2' -or
+            ($cloneRows.IDDoc -join ',') -ne '1,2' -or @($cloneRows | Where-Object FieldName -cne 'REFERENCE').Count) {
+            throw [ArgumentException]::new('Expected two reference records in the demonstration source.')
+        }
+        $jet = Open-Jet $cloneData $true
+        try {
+            $cmd = $jet.CreateCommand()
+            $cmd.CommandText = "UPDATE [Data] SET FieldValue=IIF(RecNum=1,'ABCD','WXYZ'),Status=1 WHERE FieldName='REFERENCE'"
+            if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected two pending demonstration records.' }
+            $cmd.Dispose()
+        } finally { $jet.Dispose() }
         $application = 2
         if ($Request.action -ne 'create') {
             $application = [int]$id
