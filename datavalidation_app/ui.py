@@ -1,8 +1,9 @@
 import sqlite3
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
+from tkinter import simpledialog, ttk
 
+from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -11,6 +12,65 @@ except ImportError:
     Image = ImageTk = None
 
 FIXTURE_IMAGES = Path(__file__).resolve().parents[1] / '.local' / 'documents' / '1001'
+
+
+class LookupDialog(simpledialog.Dialog):
+    def __init__(self, parent, prefix, choices):
+        self.prefix = prefix
+        self.choices = choices
+        self.fills_row = 'box_code' in choices[0]
+        super().__init__(parent, title='Choose a reference')
+
+    def body(self, parent):
+        content = ttk.Frame(parent, padding=(12, 8))
+        content.pack(fill='both', expand=True)
+        ttk.Label(content, text=f'{len(self.choices)} matches for {self.prefix}').pack(anchor='w')
+        if self.fills_row:
+            ttk.Label(content, text='The selected row saves both the reference and box code.').pack(anchor='w', pady=(2, 0))
+        results = ttk.Frame(content)
+        results.pack(fill='both', expand=True, pady=(8, 0))
+        columns = ('code', 'box_code', 'description') if self.fills_row else ('code', 'description')
+        self.table = ttk.Treeview(results, columns=columns, show='headings',
+                                  selectmode='browse', height=min(8, len(self.choices)))
+        self.table.heading('code', text='Reference')
+        self.table.heading('description', text='Description')
+        self.table.column('code', width=95, stretch=False)
+        if self.fills_row:
+            self.table.heading('box_code', text='Box code')
+            self.table.column('box_code', width=80, stretch=False)
+        self.table.column('description', width=260)
+        self.table.pack(side='left', fill='both', expand=True)
+        scroll = ttk.Scrollbar(results, orient='vertical', command=self.table.yview)
+        scroll.pack(side='right', fill='y')
+        self.table.configure(yscrollcommand=scroll.set)
+        for choice in self.choices:
+            self.table.insert('', 'end', iid=choice['code'], values=tuple(choice[key] for key in columns))
+        first = self.choices[0]['code']
+        self.table.selection_set(first)
+        self.table.focus(first)
+        self.table.bind('<Double-1>', self.accept_row)
+        return self.table
+
+    def buttonbox(self):
+        controls = ttk.Frame(self, padding=(16, 0, 16, 12))
+        controls.pack(fill='x')
+        ttk.Button(controls, text='Cancel', command=self.cancel).pack(side='right')
+        label = 'Save selected values' if self.fills_row else 'Use selected'
+        ttk.Button(controls, text=label, command=self.ok).pack(side='right', padx=(0, 8))
+        self.bind('<Return>', self.ok)
+        self.bind('<Escape>', self.cancel)
+
+    def accept_row(self, event):
+        row = self.table.identify_row(event.y)
+        if row:
+            self.table.selection_set(row)
+            self.ok()
+
+    def validate(self):
+        return bool(self.table.selection())
+
+    def apply(self):
+        self.result = self.table.selection()[0]
 
 
 class ValidationApp:
@@ -23,6 +83,8 @@ class ValidationApp:
         self.records = []
         self.scan = None
         self.scan_preview = None
+        self.field_inputs = {}
+        self.field_buttons = {}
         self.value = tk.StringVar()
         root.title('Optimo Data Validation')
         root.geometry('1120x720')
@@ -46,7 +108,7 @@ class ValidationApp:
         self.queue.heading('#0', text='Batch')
         self.queue.heading('state', text='State')
         self.queue.column('#0', width=144, minwidth=130)
-        self.queue.column('state', width=92, minwidth=86)
+        self.queue.column('state', width=155 if legacy else 92, minwidth=86)
         self.queue.pack(fill='x')
         self.queue.bind('<<TreeviewSelect>>', self.update_open_button)
         self.queue.bind('<Double-1>', lambda _: self.run(self.open_batch))
@@ -78,9 +140,13 @@ class ValidationApp:
 
         editor = ttk.Frame(review, padding=(0, 14, 0, 0))
         editor.pack(fill='x')
-        ttk.Label(editor, text='Reference number', style='Section.TLabel').pack(anchor='w')
-        ttk.Label(editor, text='Enter the four digits shown on the document.').pack(anchor='w', pady=(2, 7))
-        field = ttk.Frame(editor)
+        self.single_editor = ttk.Frame(editor)
+        self.single_editor.pack(fill='x')
+        self.multi_editor = ttk.Frame(editor)
+        ttk.Label(self.single_editor, text='Reference number', style='Section.TLabel').pack(anchor='w')
+        self.entry_help = ttk.Label(self.single_editor)
+        self.entry_help.pack(anchor='w', pady=(2, 7))
+        field = ttk.Frame(self.single_editor)
         field.pack(fill='x')
         self.entry = ttk.Entry(field, width=18, textvariable=self.value, font=('Segoe UI', 12))
         self.entry.pack(side='left', ipady=3)
@@ -100,6 +166,9 @@ class ValidationApp:
         self.finish_button.pack(side='right')
         self.pause_button = ttk.Button(footer, text='Pause batch', command=lambda: self.run(self.pause))
         self.pause_button.pack(side='right', padx=(0, 6))
+        if self.legacy:
+            self.export_button = ttk.Button(footer, text='Export PDFs', command=lambda: self.run(self.export_pdfs))
+            self.export_button.pack(side='right', padx=(0, 6))
         self.refresh()
 
     def run(self, action):
@@ -113,17 +182,20 @@ class ValidationApp:
 
     def update_open_button(self, _=None):
         selection = self.queue.selection()
-        state = self.queue.set(selection[0], 'state') if selection else ''
-        self.open_button.configure(text={'Paused': 'Resume batch', 'Done': 'Review batch'}.get(state, 'Open batch'),
+        state = self.batch_states.get(selection[0]) if selection else None
+        self.open_button.configure(text={'PAUSED': 'Resume batch', 'DONE': 'Review batch',
+                                         'EXPORTED': 'Review batch'}.get(state, 'Open batch'),
                                    state='normal' if selection else 'disabled')
 
     def refresh(self, message=''):
         batches = self.workspace.batches()
-        names = {'READY': 'Ready', 'IN_VALIDATION': 'In review', 'PAUSED': 'Paused', 'DONE': 'Done'}
+        names = {'READY': 'Ready', 'IN_VALIDATION': 'In review', 'PAUSED': 'Paused', 'DONE': 'Done',
+                 'EXPORTED': 'Exported'}
+        self.batch_states = {str(b['id']): b['state'] for b in batches}
         wanted = self.queue.selection() or tuple(str(b['id']) for b in batches[:1])
         for batch in batches:
             key = str(batch['id'])
-            values = (names[batch['state']],)
+            values = (batch.get('sql_state', names[batch['state']]),)
             if self.queue.exists(key):
                 self.queue.item(key, values=values)
             else:
@@ -132,6 +204,9 @@ class ValidationApp:
             self.queue.selection_set(wanted)
         self.update_open_button()
         batch = next((b for b in batches if b['id'] == self.batch_id), None)
+        self.lookup_fill = bool(batch and batch.get('lookup_fill'))
+        self.entry_help.configure(text='Enter one to four digits to look up a reference.'
+                                  if batch and batch.get('picker') else 'Enter the four digits shown on the document.')
         self.records = self.workspace.documents(self.batch_id) if batch else []
         self.active = bool(batch and batch['state'] == 'IN_VALIDATION' and batch.get('editable', True))
         self.position = self.position or (batch['position'] if batch else None)
@@ -142,10 +217,14 @@ class ValidationApp:
                                   values=('Confirmed' if document['status'] == 0 else 'Pending',))
         if self.position:
             self.documents.selection_set(str(self.position))
-        self.summary.configure(text=(f"Batch {self.batch_id}  ·  {names[batch['state']]}  ·  "
-                                     f"{batch['confirmed']} of {batch['total']} confirmed" if batch else 'Select a batch to begin.'))
+        self.summary.configure(text=(f"Batch {self.batch_id}  ·  {batch.get('sql_state', names[batch['state']])}  ·  "
+                                     f"{batch['confirmed']} of {batch['total']} documents confirmed"
+                                     if batch else 'Select a batch to begin.'))
         self.pause_button.configure(state='normal' if self.active else 'disabled')
         self.finish_button.configure(state='normal' if self.active and batch['total'] == batch['confirmed'] else 'disabled')
+        if self.legacy:
+            can_export = batch and batch['state'] == 'DONE' and not batch['locked']
+            self.export_button.configure(state='normal' if can_export else 'disabled')
         self.render_record(message)
 
     def render_record(self, message=''):
@@ -172,11 +251,62 @@ class ValidationApp:
         editable = record and self.active and not preview_error
         self.entry.configure(state='normal' if editable else 'readonly')
         self.confirm_button.configure(state='normal' if editable else 'disabled')
+        self.render_field_rows(record.get('fields', []) if record else [], editable)
         self.previous.configure(state='normal' if record and self.position > 1 else 'disabled')
         self.next.configure(state='normal' if record and self.position < len(self.records) else 'disabled')
         self.note.configure(text=preview_error or message, foreground='#94252f' if preview_error else '#245946')
         self.show_field_message('')
         self.draw_document()
+
+    def render_field_rows(self, fields, editable):
+        for widget in self.multi_editor.winfo_children():
+            widget.destroy()
+        self.field_inputs.clear()
+        self.field_buttons.clear()
+        self.lookup_field_id = next((f['id'] for f in fields if f['name'] == 'REFERENCE'), None) if self.lookup_fill else None
+        if len(fields) < 2:
+            self.multi_editor.pack_forget()
+            self.single_editor.pack(fill='x', before=self.note)
+            return
+        self.single_editor.pack_forget()
+        self.multi_editor.pack(fill='x', before=self.note)
+        self.multi_editor.columnconfigure(1, weight=1)
+        ttk.Label(self.multi_editor, text='Document fields', style='Section.TLabel').grid(
+            row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+        for row, field in enumerate(fields, start=1):
+            field_id = field['id']
+            value = tk.StringVar(value=field['value'])
+            label = field['label'] or field['name']
+            ttk.Label(self.multi_editor, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=3)
+            entry = ttk.Entry(self.multi_editor, textvariable=value, width=12,
+                              state='normal' if editable else 'readonly')
+            entry.grid(row=row, column=1, sticky='ew', pady=3)
+            entry.bind('<Return>', lambda _, key=field_id: self.run(lambda: self.confirm_field(key)))
+            status = 'Confirmed' if field['status'] == 0 else 'Pending'
+            ttk.Label(self.multi_editor, text=status).grid(row=row, column=2, sticky='w', padx=8)
+            action = 'Find and fill' if field_id == self.lookup_field_id else 'Confirm'
+            button = ttk.Button(self.multi_editor, text=action,
+                                command=lambda key=field_id: self.run(lambda: self.confirm_field(key)))
+            button.configure(state='normal' if editable else 'disabled')
+            button.grid(row=row, column=3, pady=3)
+            self.field_inputs[field_id] = value
+            self.field_buttons[field_id] = button
+
+    def confirm_field(self, field_id):
+        if self.field_buttons[field_id].instate(('disabled',)):
+            return
+        fills_row = field_id == self.lookup_field_id
+        drafts = {} if fills_row else {key: value.get() for key, value in self.field_inputs.items() if key != field_id}
+        saved, field_message = self.confirm_value(self.field_inputs[field_id].get(), field_id=field_id)
+        if not saved:
+            self.field_buttons[field_id].focus_set()
+            return
+        self.refresh('Reference and box code saved to the working copy.' if fills_row else
+                     'Field saved to the working copy. Pause or complete to publish.')
+        self.show_field_message(field_message or '')
+        for key, value in drafts.items():
+            self.field_inputs[key].set(value)
+        self.field_buttons[field_id].focus_set()
 
     def show_field_message(self, message):
         self.field_message.configure(text=message)
@@ -220,11 +350,13 @@ class ValidationApp:
         if not selection:
             return
         batch_id = int(selection[0])
-        if self.queue.set(selection[0], 'state') != 'Done':
+        if self.batch_states[selection[0]] not in ('DONE', 'EXPORTED'):
             self.workspace.open_batch(batch_id)
         self.batch_id, self.position = batch_id, None
         self.refresh()
-        if self.active:
+        if self.active and self.field_buttons:
+            next(iter(self.field_buttons.values())).focus_set()
+        elif self.active:
             self.entry.focus_set()
             self.entry.selection_range(0, 'end')
 
@@ -245,11 +377,26 @@ class ValidationApp:
 
     def confirm(self):
         if self.confirm_button.instate(('!disabled',)):
-            field_message = self.workspace.confirm(self.batch_id, self.position, self.value.get())
+            saved, field_message = self.confirm_value(self.value.get())
+            if not saved:
+                self.entry.focus_set()
+                return
             message = ('Reference saved to the working copy. Pause or complete to publish.'
                        if self.legacy else 'Reference confirmed and saved.')
             self.refresh(message)
             self.show_field_message(field_message or '')
+
+    def confirm_value(self, value, **options):
+        result = self.workspace.confirm(self.batch_id, self.position, value, **options)
+        if isinstance(result, list):
+            selected = LookupDialog(self.root, value, result).result
+            if selected is None:
+                self.note.configure(text='Lookup canceled. No changes saved.', foreground='#36504a')
+                return False, ''
+            chosen = next(row for row in result if row['code'] == selected)
+            result = self.workspace.confirm(self.batch_id, self.position, value, selection=selected,
+                                            selection_box=chosen.get('box_code'), **options)
+        return True, result
 
     def pause(self):
         self.workspace.pause(self.batch_id)
@@ -258,3 +405,7 @@ class ValidationApp:
     def finish(self):
         self.workspace.finish(self.batch_id)
         self.refresh('Batch complete. All references are saved.')
+
+    def export_pdfs(self):
+        destination = export_batch(self.workspace)
+        self.refresh(f'Batch exported. PDFs and export log are in the local legacy-pdf/{destination.name} folder.')
