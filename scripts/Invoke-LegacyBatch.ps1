@@ -214,6 +214,19 @@ function Record-Export($Batch, $Phase, $Documents) {
 }
 
 function Invoke-Batch($Request) {
+    if ($Request.action -eq 'monitor-list') {
+        $status = if ($null -eq $Request.status) { $null } else { [string]$Request.status }
+        if ($null -ne $status -and ([string]::IsNullOrWhiteSpace($status) -or $status.Length -gt 128)) {
+            throw [ArgumentException]::new('Choose a status from the Monitor list.')
+        }
+        $rows = @(Read-Rows (New-Command @'
+SELECT IDBatch AS id,Name AS name,Status AS sql_status
+FROM dbo.Batches WHERE (@status IS NULL OR Status=@status)
+ORDER BY IDBatch
+'@ @{status=$(if ($null -eq $status) { [DBNull]::Value } else { $status })}))
+        $states = @(Read-Rows (New-Command 'SELECT DISTINCT Status AS name FROM dbo.Batches WHERE Status IS NOT NULL ORDER BY Status'))
+        return @{batches=$rows; statuses=@($states | ForEach-Object { $_.name })}
+    }
     if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill') {
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -467,7 +480,7 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $id = [string]$request.id
-    if ($id -notmatch '^[1-9][0-9]{7}$' -or $request.action -notin 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','read','published','open','confirm','pause','finish','record-export') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','read','published','open','confirm','pause','finish','record-export') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

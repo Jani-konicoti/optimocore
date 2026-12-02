@@ -3,6 +3,7 @@ from tkinter import Tk
 
 from datavalidation_app.legacy import CUSTOM_STATUSES, LegacyWorkspace
 from datavalidation_app.pdf_export import export_batch
+from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError, Workspace
 from datavalidation_app.ui import ValidationApp
 
@@ -14,6 +15,7 @@ if __name__ == '__main__':
                       help='Create or reopen a disposable SQL Server and Jet fixture batch.')
     mode.add_argument('--export-pdf', metavar='BATCH_ID', type=int,
                       help='Export a completed isolated legacy batch to PDFs.')
+    mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
     parser.add_argument('--process-id', type=int, help='Set or verify the selected legacy process ID.')
     parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
@@ -28,6 +30,16 @@ if __name__ == '__main__':
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
+        if args.monitor:
+            root = Tk()
+            root.title('Optimo Monitor')
+            root.geometry('1120x720')
+            root.minsize(800, 500)
+            panel = MonitorPanel(root)
+            panel.pack(fill='both', expand=True)
+            panel.refresh()
+            root.mainloop()
+            raise SystemExit(0)
         if args.export_pdf is not None:
             destination = export_batch(LegacyWorkspace(args.export_pdf, **selectors))
             print(f'Exported PDFs to {destination}')

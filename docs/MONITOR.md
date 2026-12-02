@@ -1,5 +1,16 @@
 # Monitor.exe findings
 
+## 2 December standalone batch list and status-filter trace
+
+Fresh REA selected-type record `ev_f5082b18c9fce9a50f8c2828d1842f3785a227d586b3601c8140985a0ffe5a96` has complete selected-type coverage for `ForService.frmMainMonitor`. It is bound to Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Complete raw evidence is ignored at `.local/evidence/monitor-status-list-2026-12-02.json`. Video 1's batch grid/status selector is the workflow reference (the local visual map identifies 06:00–07:00 and 42:00).
+
+- `DBCaricaComboStati` (`0x06000417`) loads application-scoped STATUS definitions. REA anchors at IL 362/480 load the queries (string tokens `0x70009a74` and `0x70009b26`). The CIL-backed reconstruction fills the status list using Name, including a blank choice; the status-change dropdown separately uses MinPower.
+- `SearchingBatch` (`0x0600041c`) loads `SELECT ` and ` FROM batches WITH (NOLOCK) ` at IL 2762/2773 (`0x7000b0f1`, `0x7000b101`). At IL 4109/7788 it loads the equality-filter fragments (`0x7000b2c7`, `0x7000b5a9`). The reconstruction ties these to trimmed `ComboBoxStati.Text` and combines application/other filters. At IL 8991 (`0x7000b64f`) a branch excludes three NASCOSTO variants. The row-version query is anchored at IL 9299 (`0x7000b75e`). `CercaBatch` (`0x0600041d`) orchestrates searching. These are static observations, not a new native vendor acceptance claim.
+
+The standalone replacement adds a read-only SQL Monitor tab and `--monitor` entrypoint. Its fixed query projects IDBatch, Name and Status. A parameterized optional equality predicate implements the selected status; an explicit All statuses option removes that predicate. Options come from current SQL batch statuses, with EXPORTED always offered even when empty. No display-phase mapping is applied to SQL status values.
+
+Deliberate differences: this fixture Monitor shows all rows in the marked isolated database, including source 1001, with no write controls. It does not implement original area/user-profile permissions, client/job filters, paging, hidden-status exclusions, or mutations. It uses a normal read rather than NOLOCK. Open export log displays the exact local JSON in a read-only application window rather than launching a file association. Paths come from a validated numeric ID under the fixed local export root, never from SQL or a log entry. Missing/mismatched/unreadable logs show a message. EXPORTED and the JSON/PDF export contract are replacement fixture behaviour; no proprietary-exporter equivalence is implied.
+
 ## Identity and evidence
 
 - Version 3.4.9.73; x86, 32-bit required, CIL, .NET Framework 4.0.

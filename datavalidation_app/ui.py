@@ -4,6 +4,7 @@ from pathlib import Path
 from tkinter import simpledialog, ttk
 
 from datavalidation_app.pdf_export import export_batch
+from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -92,7 +93,16 @@ class ValidationApp:
 
         ttk.Style().configure('Title.TLabel', font=('Segoe UI', 21, 'bold'))
         ttk.Style().configure('Section.TLabel', font=('Segoe UI', 13, 'bold'))
-        frame = ttk.Frame(root, padding=(24, 18))
+        parent = root
+        if legacy:
+            self.tabs = ttk.Notebook(root)
+            self.tabs.pack(fill='both', expand=True)
+            parent = ttk.Frame(self.tabs)
+            self.tabs.add(parent, text='Data Validation')
+            self.monitor = MonitorPanel(self.tabs)
+            self.tabs.add(self.monitor, text='Monitor')
+            self.tabs.bind('<<NotebookTabChanged>>', self.refresh_monitor)
+        frame = ttk.Frame(parent, padding=(24, 18))
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Data Validation', style='Title.TLabel').pack(anchor='w')
         description = 'Isolated SQL Server and Jet fixture' if legacy else 'Local workspace · Synthetic documents'
@@ -170,6 +180,10 @@ class ValidationApp:
             self.export_button = ttk.Button(footer, text='Export PDFs', command=lambda: self.run(self.export_pdfs))
             self.export_button.pack(side='right', padx=(0, 6))
         self.refresh()
+
+    def refresh_monitor(self, _=None):
+        if self.tabs.select() == str(self.monitor):
+            self.monitor.refresh()
 
     def run(self, action):
         try:

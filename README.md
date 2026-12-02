@@ -36,6 +36,10 @@ Run `python -m datavalidation_app --legacy-fixture new-fill` to try filling both
 
 After completing an isolated legacy batch, choose **Export PDFs** or run `python -m datavalidation_app --export-pdf BATCH_ID`. Use the same process options if the batch uses a custom process. The export reads the published Jet document-to-scan mapping and saves one PDF per document and `export-log.json` under `.local/legacy-pdf/BATCH_ID`. Each TIFF frame becomes a PDF page. SQL moves the unlocked batch to `EXPORTED` only after verifying the complete saved set against the log. A retry verifies existing output and preserves it. Older PDF-only directories lack the export log needed for this transition. PDF creation requires Pillow and ReportLab (`python -m pip install Pillow reportlab` if needed). The fixture test also requires pypdf and runs with `python -m datavalidation_app.test_legacy --pdf`.
 
+The legacy desktop app also has a **Monitor** tab. It lists batch ID, name and the actual SQL status from the marked local fixture. Choose **All statuses** or a specific status (including **EXPORTED**) and **Refresh** to reread SQL. A selected batch's **Open export log** action opens its `.local/legacy-pdf/BATCH_ID/export-log.json` in a read-only viewer; missing or invalid logs produce a clear message. `python -m datavalidation_app --monitor` opens this list on its own without acquiring a batch or launching the proprietary Monitor. The SQLite-only demo stays independent of SQL.
+
+Monitor is read-only and scoped to the synthetic fixture. It does not reproduce vendor authentication, area/profile permissions, hidden-status exclusions, or batch mutations. `python -m datavalidation_app.test_monitor_legacy` checks a new disposable clone through DONE, PDF export and EXPORTED, including both filters and the log viewer. `python -m unittest datavalidation_app.test_monitor -v` checks missing, malformed and mismatched logs and path handling without SQL.
+
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.
 
 ## Reproduce on Windows
