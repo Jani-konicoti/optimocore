@@ -9,18 +9,27 @@ from pathlib import Path
 from datavalidation_app.store import WorkflowError
 
 BRIDGE = Path(__file__).resolve().parents[1] / 'scripts' / 'Invoke-LegacyBatch.ps1'
+CUSTOM_STATUSES = ('To correct', 'In correction', 'Correction interrupted', 'Ready for export')
 
 
 class LegacyWorkspace:
-    def __init__(self, batch_id):
+    def __init__(self, batch_id, *, process_name=None, process_id=None):
         self.batch_id = batch_id
+        self.process_name = process_name
+        self.process_id = process_id
         self.snapshot = None
 
     @classmethod
-    def create(cls, *, scripted=False, hooks=False):
-        workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
-        action = 'create-hooks' if hooks else 'create-scripted' if scripted else 'create'
-        workspace.request(action)
+    def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False,
+               process_name=None, process_id=None, statuses=None):
+        workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
+                        process_name=process_name, process_id=process_id)
+        if statuses is not None:
+            workspace.request('create-workflow', statuses=statuses)
+        else:
+            action = ('create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
+                      'create-hooks' if hooks else 'create-scripted' if scripted else 'create')
+            workspace.request(action)
         return workspace
 
     def request(self, action, **arguments):
@@ -29,7 +38,8 @@ class LegacyWorkspace:
             completed = subprocess.run(
                 [str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
                  'RemoteSigned', '-File', str(BRIDGE)],
-                input=json.dumps(dict(action=action, id=self.batch_id, **arguments)),
+                input=json.dumps(dict(action=action, id=self.batch_id, process_name=self.process_name,
+                                      process_id=self.process_id, **arguments)),
                 encoding='utf-8', capture_output=True, check=True, timeout=35,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
@@ -60,9 +70,12 @@ class LegacyWorkspace:
         self.require_batch(batch_id)
         self.request('open')
 
-    def confirm(self, batch_id, position, value):
+    def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None):
         self.require_batch(batch_id)
-        result = self.request('confirm', position=position, value=value)
+        result = self.request('confirm', position=position, value=value, selection=selection,
+                              selection_box=selection_box, field_id=field_id)
+        if 'choices' in result:
+            return result['choices']
         message = result['field_message']
         if 'error' in result:
             raise WorkflowError(result['error'], field_message=message)

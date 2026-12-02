@@ -2,21 +2,28 @@
 
 import argparse
 import hashlib
+import json
+import secrets
 from pathlib import Path
 from tkinter import Tk
+from unittest.mock import patch
 
-from datavalidation_app.legacy import LegacyWorkspace
-from datavalidation_app.ui import ValidationApp
+from datavalidation_app.legacy import CUSTOM_STATUSES, LegacyWorkspace
+from datavalidation_app.pdf_export import OUTPUT_ROOT, export_batch
+from datavalidation_app.store import WorkflowError
+from datavalidation_app.ui import LookupDialog, ValidationApp
 
 
-def check_published(workspace, state, locked, expected):
+def check_published(workspace, state, locked, expected, sql_states):
     published = workspace.request('published')
     batch = published['batch']
     assert (batch['state'], batch['locked']) == (state, locked), batch
+    assert batch['sql_state'] == sql_states[state], batch
     assert [(row['value'], row['status']) for row in published['documents']] == expected
 
 
-def exercise(workspace):
+def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *, verify_export=False):
+    sql_states = dict(zip(('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), statuses, strict=True))
     source = Path('.local/documents/1001/Data.mdb')
     with source.open('rb') as stream:
         before = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -26,7 +33,26 @@ def exercise(workspace):
         app = ValidationApp(root, workspace, legacy=True)
         scripted = workspace.snapshot['batch']['scripted']
         hooks = workspace.snapshot['batch']['hooks']
-        check_published(workspace, 'READY', False, [('ABCD', 1), ('WXYZ', 1)])
+        if workspace.process_id is not None:
+            batch = workspace.snapshot['batch']
+            assert batch['process_id'] == workspace.process_id != batch['application_id']
+            wrong_process = LegacyWorkspace(workspace.batch_id, process_name=workspace.process_name,
+                                            process_id=workspace.process_id + 1)
+            try:
+                wrong_process.batches()
+            except WorkflowError as error:
+                assert 'configured process ID' in str(error), error
+            else:
+                raise AssertionError('Invalid process ID was accepted.')
+        check_published(workspace, 'READY', False, [('ABCD', 1), ('WXYZ', 1)], sql_states)
+        if verify_export:
+            try:
+                export_batch(workspace)
+            except WorkflowError as error:
+                assert 'Complete and unlock' in str(error), error
+            else:
+                raise AssertionError('An incomplete batch exported.')
+            assert not (OUTPUT_ROOT / str(workspace.batch_id)).exists()
         app.open_button.invoke()
         assert app.active and app.value.get() == 'ABCD' and app.scan is not None
         app.confirm_button.invoke()
@@ -50,22 +76,26 @@ def exercise(workspace):
         assert 'saved' in app.note.cget('text'), app.note.cget('text')
         if hooks:
             assert app.field_message.cget('text') == 'REFERENCE CHECK PASSED.'
-        check_published(workspace, 'IN_VALIDATION', True, [('ABCD', 1), ('WXYZ', 1)])
+        check_published(workspace, 'IN_VALIDATION', True, [('ABCD', 1), ('WXYZ', 1)], sql_states)
         app.next.invoke()
         assert app.position == 2 and app.scan is not None and app.value.get() == 'WXYZ'
         app.pause_button.invoke()
-        check_published(workspace, 'PAUSED', False, [('1234', 0), ('WXYZ', 1)])
+        check_published(workspace, 'PAUSED', False, [('1234', 0), ('WXYZ', 1)], sql_states)
+        assert app.open_button.cget('text') == 'Resume batch'
+        assert app.queue.set(str(workspace.batch_id), 'state') == sql_states['PAUSED']
     finally:
         root.destroy()
 
     # A new app and bridge instance reread SQL status and the server-side Jet file.
-    workspace = LegacyWorkspace(workspace.batch_id)
+    workspace = LegacyWorkspace(workspace.batch_id, process_name=workspace.process_name,
+                                process_id=workspace.process_id)
     root = Tk()
     root.withdraw()
     try:
         app = ValidationApp(root, workspace, legacy=True)
         app.open_button.invoke()
         assert app.active and app.position == 2
+        check_published(workspace, 'IN_VALIDATION', True, [('1234', 0), ('WXYZ', 1)], sql_states)
         app.previous.invoke()
         assert app.value.get() == '1234'
         app.next.invoke()
@@ -78,13 +108,286 @@ def exercise(workspace):
         if hooks:
             assert app.field_message.cget('text') == 'REFERENCE CHECK PASSED.'
         app.finish_button.invoke()
-        check_published(workspace, 'DONE', False, [('1234', 0), ('5678', 0)])
+        check_published(workspace, 'DONE', False, [('1234', 0), ('5678', 0)], sql_states)
+        assert app.open_button.cget('text') == 'Review batch'
+        app.open_button.invoke()
+        assert not app.active
+        if verify_export:
+            assert app.export_button.instate(('!disabled',))
+            check_export_failures(workspace, sql_states)
+            app.export_button.invoke()
+            assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
+            assert app.export_button.instate(('disabled',))
+            check_export(workspace)
+            check_published(workspace, 'EXPORTED', False, [('1234', 0), ('5678', 0)],
+                            {'EXPORTED': 'EXPORTED'})
+            assert app.open_button.cget('text') == 'Review batch'
     finally:
         root.destroy()
     with source.open('rb') as stream:
         assert hashlib.file_digest(stream, 'sha256').hexdigest() == before
     mode = 'PreProc/PostProc' if hooks else 'scripted' if scripted else 'script-free'
-    print(f'PASS: {mode} legacy batch {workspace.batch_id} reached unlocked DONE with both Jet values persisted.')
+    status = 'EXPORTED' if verify_export else sql_states['DONE']
+    print(f"PASS: {mode} legacy batch {workspace.batch_id} reached unlocked {status} "
+          'with both Jet values persisted.')
+
+
+def check_export_failures(workspace, sql_states):
+    from reportlab.pdfgen.canvas import Canvas
+
+    destination = OUTPUT_ROOT / str(workspace.batch_id)
+    try:
+        workspace.request('record-export')
+    except WorkflowError as error:
+        assert 'export log are required' in str(error), error
+    else:
+        raise AssertionError('SQL marked a batch exported with no PDFs.')
+
+    original_save = Canvas.save
+    saved_count = 0
+
+    def fail_second_save(canvas):
+        nonlocal saved_count
+        saved_count += 1
+        if saved_count == 2:
+            raise OSError('Simulated write failure')
+        original_save(canvas)
+
+    with patch.object(Canvas, 'save', fail_second_save):
+        try:
+            export_batch(workspace)
+        except WorkflowError as error:
+            assert 'Could not export' in str(error), error
+        else:
+            raise AssertionError('A partial PDF set was exported.')
+    assert not destination.exists()
+    check_published(workspace, 'DONE', False, [('1234', 0), ('5678', 0)], sql_states)
+
+    request = workspace.request
+
+    def fail_status_update(action, **options):
+        if action == 'record-export':
+            assert sorted(path.name for path in destination.iterdir()) == [
+                'document-0001.pdf', 'document-0002.pdf', 'export-log.json',
+            ]
+            raise WorkflowError('Simulated SQL failure.')
+        return request(action, **options)
+
+    with patch.object(workspace, 'request', side_effect=fail_status_update):
+        try:
+            export_batch(workspace)
+        except WorkflowError as error:
+            assert 'SQL did not mark the batch exported' in str(error), error
+        else:
+            raise AssertionError('The interrupted SQL update reported export success.')
+    check_published(workspace, 'DONE', False, [('1234', 0), ('5678', 0)], sql_states)
+    print('PASS: missing PDFs, a failed write, and an interrupted status update all preserved DONE.')
+
+
+def check_export(workspace):
+    from PIL import Image, ImageChops, ImageSequence
+    from pypdf import PdfReader
+
+    destination = OUTPUT_ROOT / str(workspace.batch_id)
+    documents = workspace.request('published')['documents']
+    paths = sorted(destination.glob('*.pdf'))
+    assert sorted(file.name for file in destination.iterdir()) == [
+        'document-0001.pdf', 'document-0002.pdf', 'export-log.json',
+    ]
+    log = json.loads((destination / 'export-log.json').read_text(encoding='utf-8'))
+    assert (log['batch_id'], log['event']) == (workspace.batch_id, 'pdfs_saved')
+    digests = []
+    for file, document in zip(paths, documents, strict=True):
+        reader = PdfReader(file)
+        assert reader.metadata.title == f"Batch {workspace.batch_id} / Document {document['position']}"
+        with Image.open(document['image']) as scan:
+            assert len(reader.pages) == scan.n_frames
+            for page, frame in zip(reader.pages, ImageSequence.Iterator(scan), strict=True):
+                assert len(page.images) == 1
+                exported = page.images[0].image.convert('RGB')
+                assert exported.size == frame.size
+                assert ImageChops.difference(exported, frame.convert('RGB')).getbbox() is None
+        digests.append(hashlib.sha256(file.read_bytes()).hexdigest())
+    assert [doc['pdf_sha256'] for doc in log['documents']] == digests
+    assert export_batch(workspace) == destination
+    assert [hashlib.sha256(file.read_bytes()).hexdigest() for file in paths] == digests
+    print(f'PASS: batch {workspace.batch_id} has two matching PDFs and an export log. A repeat export kept the file hashes.')
+
+
+def exercise_multiple_fields(workspace):
+    source = Path('.local/documents/1001/Data.mdb')
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, workspace, legacy=True)
+        app.open_button.invoke()
+        assert app.active and app.scan is not None and len(app.records) == 2
+        fields = {item['name']: item['id'] for item in app.records[0]['fields']}
+        reference, box = fields['REFERENCE'], fields['BOX_CODE']
+        assert set(app.field_inputs) == {reference, box} and reference != box
+        app.field_buttons[reference].invoke()
+        assert 'exactly four digits' in app.note.cget('text')
+        app.field_inputs[box].set('1234')
+        app.field_buttons[box].invoke()
+        assert 'exactly three digits' in app.note.cget('text')
+        pending = workspace.request('read')['documents'][0]
+        assert [(f['value'], f['status']) for f in pending['fields']] == [('ABCD', 1), ('BAD', 1)]
+        app.field_inputs[box].set('101')
+        app.field_inputs[reference].set('1234')
+        app.field_buttons[reference].invoke()
+        assert app.field_inputs[box].get() == '101'
+        app.pause_button.invoke()
+        published = workspace.request('published')
+        assert published['batch']['state'] == 'PAUSED' and not published['batch']['locked']
+        assert [(f['value'], f['status']) for f in published['documents'][0]['fields']] == [('1234', 0), ('BAD', 1)]
+        assert published['documents'][0]['status'] == 1 and published['batch']['confirmed'] == 0
+    finally:
+        root.destroy()
+
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, LegacyWorkspace(workspace.batch_id), legacy=True)
+        app.open_button.invoke()
+        assert app.active and app.position == 1
+        assert app.field_inputs[reference].get() == '1234' and app.field_inputs[box].get() == 'BAD'
+        app.field_inputs[box].set('101')
+        app.field_buttons[box].invoke()
+        assert app.records[0]['status'] == 0
+        app.next.invoke()
+        app.field_inputs[reference].set('5678')
+        app.field_buttons[reference].invoke()
+        assert app.finish_button.instate(('disabled',))
+        app.field_inputs[box].set('202')
+        app.field_buttons[box].invoke()
+        assert app.finish_button.instate(('!disabled',))
+        app.finish_button.invoke()
+        published = workspace.request('published')
+        assert published['batch']['state'] == 'DONE' and not published['batch']['locked']
+        assert [[(f['name'], f['value'], f['status']) for f in doc['fields']] for doc in published['documents']] == [
+            [('REFERENCE', '1234', 0), ('BOX_CODE', '101', 0)],
+            [('REFERENCE', '5678', 0), ('BOX_CODE', '202', 0)],
+        ]
+    finally:
+        root.destroy()
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    print(f'PASS: batch {workspace.batch_id} persisted four individually confirmed fields across two Jet documents.')
+
+
+def exercise_picker(workspace):
+    source = Path('.local/documents/1001/Data.mdb')
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, workspace, legacy=True)
+        fill = workspace.snapshot['batch']['lookup_fill']
+        assert workspace.snapshot['batch']['picker'] or fill
+        app.open_button.invoke()
+        assert app.active and app.scan is not None
+        field_ids = {field['name']: field['id'] for field in app.records[0]['fields']}
+        reference, box = field_ids['REFERENCE'], field_ids.get('BOX_CODE')
+
+        def submit(prefix):
+            if fill:
+                app.field_inputs[reference].set(prefix)
+                app.field_buttons[reference].invoke()
+            else:
+                app.value.set(prefix)
+                app.confirm_button.invoke()
+
+        def field_values(document):
+            return [(f['value'], f['status']) for f in document['fields']]
+
+        pending = [('ABCD', 1), ('BAD', 1)] if fill else [('ABCD', 1)]
+        submit('99')
+        assert 'No matching references' in app.note.cget('text')
+        first = workspace.request('read')['documents'][0]
+        assert field_values(first) == pending
+        if fill:
+            submit('77')
+            assert 'invalid box code' in app.note.cget('text')
+            assert field_values(workspace.request('read')['documents'][0]) == pending
+
+        def confirm_with_picker(code):
+            seen = []
+            shown_box_codes = []
+
+            def operate_dialog():
+                dialog = next((w for w in root.winfo_children()
+                               if isinstance(w, LookupDialog) and w.winfo_viewable()), None)
+                if dialog is None:
+                    root.after(25, operate_dialog)
+                    return
+                seen.extend(dialog.table.get_children())
+                if 'box_code' in dialog.table['columns']:
+                    shown_box_codes.extend(dialog.table.set(key, 'box_code') for key in seen)
+                if code in seen:
+                    dialog.table.selection_set(code)
+                    dialog.ok()
+                else:
+                    dialog.cancel()
+
+            job = root.after(25, operate_dialog)
+            try:
+                submit('12')
+            finally:
+                root.after_cancel(job)
+            assert seen == ['1234', '1256'], seen
+            assert shown_box_codes == (['101', '306'] if fill else [])
+
+        confirm_with_picker(None)
+        assert 'Lookup canceled' in app.note.cget('text')
+        first = workspace.request('read')['documents'][0]
+        assert field_values(first) == pending
+        try:
+            workspace.confirm(workspace.batch_id, 1, '12', selection='5678', field_id=reference)
+        except WorkflowError as error:
+            assert 'no longer available' in str(error)
+        else:
+            raise AssertionError('A nonmatching selection was accepted.')
+        if fill:
+            try:
+                workspace.confirm(workspace.batch_id, 1, '12', selection='1256', selection_box='999', field_id=reference)
+            except WorkflowError as error:
+                assert 'result changed' in str(error)
+            else:
+                raise AssertionError('A lookup row with stale displayed values was accepted.')
+            assert field_values(workspace.request('read')['documents'][0]) == pending
+            app.field_inputs[box].set('999')
+        confirm_with_picker('1256')
+        if fill:
+            assert app.field_inputs[reference].get() == '1256' and app.field_inputs[box].get() == '306'
+            assert field_values(workspace.request('read')['documents'][0]) == [('1256', 0), ('306', 0)]
+            assert field_values(workspace.request('published')['documents'][0]) == pending
+            app.pause_button.invoke()
+            paused = workspace.request('published')
+            assert paused['batch']['state'] == 'PAUSED' and not paused['batch']['locked']
+            assert field_values(paused['documents'][0]) == [('1256', 0), ('306', 0)]
+            app.open_button.invoke()
+            assert app.position == 2
+        else:
+            assert app.value.get() == '1256'
+            app.next.invoke()
+        submit('56')
+        if fill:
+            assert app.field_inputs[reference].get() == '5678', app.note.cget('text')
+            assert app.field_inputs[box].get() == '202'
+        else:
+            assert app.value.get() == '5678', app.note.cget('text')
+        app.finish_button.invoke()
+        check_published(workspace, 'DONE', False, [('1256', 0), ('5678', 0)],
+                        {'DONE': 'DONE'})
+        if fill:
+            assert [field_values(doc) for doc in workspace.request('published')['documents']] == [
+                [('1256', 0), ('306', 0)], [('5678', 0), ('202', 0)],
+            ]
+    finally:
+        root.destroy()
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    saved = '1256 / 306 and 5678 / 202' if fill else '1256 and 5678'
+    print(f'PASS: batch {workspace.batch_id}; zero and cancel left Jet unchanged; matched values {saved} persisted.')
 
 
 if __name__ == '__main__':
@@ -93,9 +396,27 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--scripted', action='store_true', help='Create a new scripted lookup fixture batch.')
     modes.add_argument('--hooks', action='store_true', help='Create a fixture batch with PreProc and PostProc messages.')
+    modes.add_argument('--workflow', action='store_true', help='Create a fixture batch with a different process ID and status names.')
+    modes.add_argument('--picker', action='store_true', help='Create a fixture batch with lookup results.')
+    modes.add_argument('--multi', action='store_true', help='Create a fixture batch with two fields per document.')
+    modes.add_argument('--fill', action='store_true', help='Create a fixture batch with multi-field lookup fill.')
+    modes.add_argument('--pdf', action='store_true', help='Run the completed-batch PDF export fixture test.')
     args = parser.parse_args()
-    if args.batch_id and (args.scripted or args.hooks):
+    if args.batch_id and (args.scripted or args.hooks or args.workflow or args.picker or args.multi or args.fill):
         parser.error('Omit creation options when testing a specific existing batch.')
-    workspace = LegacyWorkspace(args.batch_id) if args.batch_id else LegacyWorkspace.create(scripted=args.scripted, hooks=args.hooks)
+    if args.workflow:
+        workspace = LegacyWorkspace.create(process_name='Fixture correction', process_id=300000000 + secrets.randbelow(90000000),
+                                           statuses=CUSTOM_STATUSES)
+        print(f'Configured process {workspace.process_id}.', flush=True)
+    else:
+        workspace = LegacyWorkspace(args.batch_id) if args.batch_id else LegacyWorkspace.create(
+            scripted=args.scripted, hooks=args.hooks, picker=args.picker, multi=args.multi, fill=args.fill)
     print(f'Testing isolated legacy batch {workspace.batch_id}.', flush=True)
-    exercise(workspace)
+    if args.multi:
+        exercise_multiple_fields(workspace)
+    elif args.picker or args.fill:
+        exercise_picker(workspace)
+    elif args.workflow:
+        exercise(workspace, CUSTOM_STATUSES)
+    else:
+        exercise(workspace, verify_export=args.pdf)

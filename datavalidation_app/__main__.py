@@ -1,23 +1,49 @@
 from argparse import ArgumentParser
 from tkinter import Tk
 
-from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.legacy import CUSTOM_STATUSES, LegacyWorkspace
+from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.store import WorkflowError, Workspace
 from datavalidation_app.ui import ValidationApp
 
 
 if __name__ == '__main__':
     parser = ArgumentParser(description='Standalone Optimo Data Validation')
-    parser.add_argument('--legacy-fixture', metavar='MODE_OR_BATCH_ID',
-                        help='Create or reopen a disposable SQL Server and Jet fixture batch.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--legacy-fixture', metavar='MODE_OR_BATCH_ID',
+                      help='Create or reopen a disposable SQL Server and Jet fixture batch.')
+    mode.add_argument('--export-pdf', metavar='BATCH_ID', type=int,
+                      help='Export a completed isolated legacy batch to PDFs.')
+    parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
+    parser.add_argument('--process-id', type=int, help='Set or verify the selected legacy process ID.')
+    parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
+                        help='SQL status names for a new-workflow fixture batch.')
     args = parser.parse_args()
+    selectors = dict(process_name=args.process_name, process_id=args.process_id)
+    if args.statuses and args.legacy_fixture != 'new-workflow':
+        parser.error('--statuses requires --legacy-fixture new-workflow.')
+    if any(value is not None for value in selectors.values()) and (
+        not (args.legacy_fixture or args.export_pdf)
+        or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill')
+    ):
+        parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
-        if args.legacy_fixture in ('new', 'new-scripted', 'new-hooks'):
+        if args.export_pdf is not None:
+            destination = export_batch(LegacyWorkspace(args.export_pdf, **selectors))
+            print(f'Exported PDFs to {destination}')
+            raise SystemExit(0)
+        if args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi', 'new-fill'):
             workspace = LegacyWorkspace.create(scripted=args.legacy_fixture == 'new-scripted',
-                                               hooks=args.legacy_fixture == 'new-hooks')
+                                               hooks=args.legacy_fixture == 'new-hooks',
+                                               picker=args.legacy_fixture == 'new-picker',
+                                               multi=args.legacy_fixture == 'new-multi',
+                                               fill=args.legacy_fixture == 'new-fill',
+                                               statuses=(args.statuses or CUSTOM_STATUSES)
+                                               if args.legacy_fixture == 'new-workflow' else None,
+                                               **selectors)
             print(f'Created isolated legacy batch {workspace.batch_id}.')
         elif args.legacy_fixture:
-            workspace = LegacyWorkspace(int(args.legacy_fixture))
+            workspace = LegacyWorkspace(int(args.legacy_fixture), **selectors)
         else:
             workspace = Workspace()
     except (ValueError, WorkflowError) as error:
