@@ -17,7 +17,7 @@ def exercise():
     folder = Path('.local/ocr-prefill-demo')
     folder.mkdir(exist_ok=True)
     for name, label in [('01-clear.tif', 'Reference number: 1234'),
-                        ('02-missing.tif', 'No reference available'),
+                        ('02-missing.tif', 'Reference number: 4321 (OCR result missing)'),
                         ('03-ambiguous.tif', 'Reference number: 5678')]:
         image = Image.new('RGB', (1000, 600), 'white')
         draw = ImageDraw.Draw(image)

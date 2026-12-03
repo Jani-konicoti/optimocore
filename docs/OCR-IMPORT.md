@@ -26,7 +26,17 @@ Filename matching is case-insensitive and independent of row order. An omitted T
 
 A result containing exactly four ASCII digits prefills FieldValue. Missing or ambiguous text leaves FieldValue blank. Every field starts at Status 1, including clear prefills, and must be confirmed by the operator. Confirmation still uses the existing format rule. Passing that rule does not prove a number matches its scan. An incorrect but well-formed OCR reading remains a human review responsibility.
 
-OCRValue retains the imported text and OCRStatus stays 1 as provenance; operator correction changes FieldValue and Status, preserving OCRValue. These two provenance columns are a standalone convention, not inferred writes by the original importer. Pause and completion use the existing Jet publication path. Import without --ocr-results continues to create blank pending fields. Multi-frame TIFFs share one document reference.
+OCRValue retains the imported text and OCRStatus stays 1 for ordinary results as provenance; operator correction changes FieldValue and Status, preserving OCRValue. These two provenance columns are a standalone convention, not inferred writes by the original importer. Pause and completion use the existing Jet publication path. Import without --ocr-results continues to create blank pending fields. Multi-frame TIFFs share one document reference.
+
+### Explicitly missing reference
+
+Use `scan-02.tif||missing` only when an upstream process or a person has established that the reference is unavailable. This differs from an omitted/blank OCR result, which means recognition supplied no text and still permits manual correction from the scan. A missing flag cannot be inferred just from OCR failure. The app does not read the words on the image itself.
+
+Explicitly missing references stay blank and pending. The document list shows **Reference missing**, the entry is read-only, and confirmation is disabled. The bridge rejects any attempted confirmation, including a correctly formatted number. Completion and export remain blocked until the missing document is resolved. Pause the batch for resolution; this checkpoint offers no override or invented replacement value. A verified corrected input can be imported as a new batch without the missing flag.
+
+The standalone convention uses OCRStatus 2 for an explicit missing reference, OCRStatus 1 for ordinary OCR suggestions, and Status 1 for both pending cases. The flag survives Jet publication, reopen and document splitting. This is requested replacement behavior, not a recovered vendor status mapping. Previously imported batches are not retroactively classified; import a fresh batch with the explicit missing row to exercise the block.
+
+`python -m datavalidation_app.test_missing_reference` checks disabled UI controls, backend rejection of blank/valid/invalid input, blocked completion, split inheritance and pause/reopen persistence. Its local demo files are under `.local/missing-reference-demo`.
 
 Run `python -m unittest datavalidation_app.test_ocr_import -v` for result-file checks, `python -m datavalidation_app.test_ocr_legacy` for the opt-in SQL/Jet/Tk persistence test, and `python -m datavalidation_app.test_legacy --import-tiffs` for the existing importer regression.
 

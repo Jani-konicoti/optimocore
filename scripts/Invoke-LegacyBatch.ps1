@@ -72,7 +72,7 @@ function Write-PageOrder($Path, [int]$Document, [string]$Order, [bool]$Exists, $
         $cmd.Transaction = $tx
         try {
             if ($Split) {
-                $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) SELECT ?,?,IDField,FieldName,FieldValue,1,ImageName FROM [Data] WHERE RecNum=? AND IDDoc=? AND IDField<>0'
+                $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) SELECT ?,?,IDField,FieldName,FieldValue,1,ImageName,OCRValue,OCRStatus FROM [Data] WHERE RecNum=? AND IDDoc=? AND IDField<>0'
                 $null = $cmd.Parameters.AddWithValue('newRec',[int]$Split.record)
                 $null = $cmd.Parameters.AddWithValue('newDoc',[int]$Split.document)
                 $null = $cmd.Parameters.AddWithValue('oldRec',[int]$Split.sourceRecord)
@@ -297,6 +297,8 @@ function Import-TiffFolder($ScanPaths, $References) {
         if (@($References).Count -ne $scans.Count) { throw 'OCR results must match the TIFF count.' }
         foreach ($reference in $References) {
             if ($reference.value -isnot [string] -or $reference.ocr_value -isnot [string] -or
+                $reference.missing -isnot [bool] -or
+                ($reference.missing -and ($reference.value -ne '' -or $reference.ocr_value -ne '')) -or
                 $reference.value -cnotmatch '^(?:[0-9]{4})?$' -or $reference.ocr_value.Length -gt 255 -or
                 $reference.ocr_value -match '[\r\n\x00]' -or
                 ($reference.value -ne '' -and $reference.value -cne $reference.ocr_value)) {
@@ -322,18 +324,20 @@ function Import-TiffFolder($ScanPaths, $References) {
             $cmd = $jet.CreateCommand()
             $cmd.CommandText = 'DELETE FROM [Data]'
             $null = $cmd.ExecuteNonQuery()
-            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE',?,1,?,?,1)"
+            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE',?,1,?,?,?)"
             $record = $cmd.Parameters.AddWithValue('record',1)
             $document = $cmd.Parameters.AddWithValue('document',1)
             $null = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
             $value = $cmd.Parameters.Add('value',[Data.OleDb.OleDbType]::VarWChar,255)
             $image = $cmd.Parameters.Add('image',[Data.OleDb.OleDbType]::VarWChar,255)
             $ocrValue = $cmd.Parameters.Add('ocrValue',[Data.OleDb.OleDbType]::VarWChar,255)
+            $ocrStatus = $cmd.Parameters.Add('ocrStatus',[Data.OleDb.OleDbType]::Integer)
             for ($i=0; $i -lt $scans.Count; $i++) {
                 Assert-LocalItem $scans[$i]
                 $record.Value = $document.Value = $i + 1
                 $value.Value = if ($null -eq $References) { '' } else { $References[$i].value }
                 $ocrValue.Value = if ($null -eq $References) { '' } else { $References[$i].ocr_value }
+                $ocrStatus.Value = if ($null -ne $References -and $References[$i].missing) { 2 } else { 1 }
                 $image.Value = 'import-page-{0}.tif' -f ($i + 1)
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
@@ -714,6 +718,9 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $targetId = if ($null -eq $Request.field_id) { $fields[0].IDField } else { [int]$Request.field_id }
             $target = $row.fields | Where-Object id -eq $targetId
             if (-not $target) { throw [ArgumentException]::new('That field is not available on this document.') }
+            if ($target.name -ceq 'REFERENCE' -and $target.ocr_status -eq 2) {
+                return @{error='Reference missing on this document. Confirmation is blocked; pause the batch for resolution.'; field_message=''}
+            }
             $fillsRow = $fill -and $target.name -ceq 'REFERENCE'
             if ($picker -or $fillsRow) {
                 if (-not [regex]::IsMatch($value, '\A[0-9]{1,4}\z')) {

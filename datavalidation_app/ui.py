@@ -262,8 +262,8 @@ class ValidationApp:
         self.update_open_button()
         batch = next((b for b in batches if b['id'] == self.batch_id), None)
         self.lookup_fill = bool(batch and batch.get('lookup_fill'))
-        self.entry_help.configure(text='Enter one to four digits to look up a reference.'
-                                  if batch and batch.get('picker') else 'Enter the four digits shown on the document.')
+        self.entry_hint = ('Enter one to four digits to look up a reference.'
+                           if batch and batch.get('picker') else 'Enter the four digits shown on the document.')
         self.records = self.workspace.documents(self.batch_id) if batch else []
         self.active = bool(batch and batch['state'] == 'IN_VALIDATION' and batch.get('editable', True))
         if not self.active:
@@ -273,7 +273,8 @@ class ValidationApp:
         for document in self.records:
             key = str(document['position'])
             self.documents.insert('', 'end', iid=key, text=f'Document {key}',
-                                  values=('Confirmed' if document['status'] == 0 else 'Pending',))
+                                  values=('Reference missing' if self.reference_missing(document) else
+                                          'Confirmed' if document['status'] == 0 else 'Pending',))
         if self.position:
             self.documents.selection_set(str(self.position))
         self.summary.configure(text=(f"Batch {self.batch_id}  ·  {batch.get('sql_state', names[batch['state']])}  ·  "
@@ -285,6 +286,11 @@ class ValidationApp:
             can_export = batch and batch['state'] == 'DONE' and not batch['locked']
             self.export_button.configure(state='normal' if can_export else 'disabled')
         self.render_record(message)
+
+    @staticmethod
+    def reference_missing(record):
+        return bool(record and any(field.get('name') == 'REFERENCE' and field.get('ocr_status') == 2
+                                   for field in record.get('fields', [])))
 
     def render_record(self, message=''):
         record = next((d for d in self.records if d['position'] == self.position), None)
@@ -306,13 +312,18 @@ class ValidationApp:
                     preview_error = 'Cannot display this TIFF. Check that Pillow and the fixture image are available.'
         self.title.configure(text=f'Document {self.position} of {len(self.records)}' if record else 'Document review')
         self.value.set(record['value'] if record else '')
-        editable = record and self.active and not preview_error
+        missing = self.reference_missing(record)
+        editable = record and self.active and not preview_error and not missing
         self.entry.configure(state='normal' if editable else 'readonly')
         self.confirm_button.configure(state='normal' if editable else 'disabled')
         self.render_field_rows(record.get('fields', []) if record else [], editable)
         self.previous.configure(state='normal' if record and self.position > 1 else 'disabled')
         self.next.configure(state='normal' if record and self.position < len(self.records) else 'disabled')
-        self.note.configure(text=preview_error or message, foreground='#94252f' if preview_error else '#245946')
+        missing_message = 'Reference missing on this document. Confirmation is blocked; pause the batch for resolution.'
+        self.entry_help.configure(text='No reference is available. Do not enter an invented number.' if missing else
+                                  self.entry_hint)
+        self.note.configure(text=preview_error or (missing_message if missing else message),
+                            foreground='#94252f' if preview_error or missing else '#245946')
         self.show_field_message('')
         self.update_scan_page_controls()
         self.update_thumbnail_selection()
