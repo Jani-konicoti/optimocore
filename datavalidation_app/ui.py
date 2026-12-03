@@ -3,7 +3,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import simpledialog, ttk
 
-from datavalidation_app.pdf_export import export_batch
+from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
 
@@ -84,6 +84,14 @@ class ValidationApp:
         self.records = []
         self.scan = None
         self.scan_preview = None
+        self.scan_document = None
+        self.scan_pages = []
+        self.page_index = self.page_count = 0
+        self.document_drafts = {}
+        self.thumbnail_buttons = {}
+        self.thumbnail_drag = None
+        self.thumbnail_drop_target = None
+        self.thumbnail_selection = tk.StringVar(master=root)
         self.field_inputs = {}
         self.field_buttons = {}
         self.value = tk.StringVar()
@@ -144,9 +152,44 @@ class ValidationApp:
         self.next.pack(side='right')
         self.previous = ttk.Button(toolbar, text='Previous', command=lambda: self.run(lambda: self.move(-1)))
         self.previous.pack(side='right', padx=(0, 6))
-        self.preview = tk.Canvas(review, height=270, background='#e5ebea', highlightthickness=0)
+        self.review_tabs = ttk.Notebook(review)
+        self.review_tabs.pack(fill='both', expand=True)
+        self.scan_tab = ttk.Frame(self.review_tabs)
+        self.thumbnail_tab = ttk.Frame(self.review_tabs)
+        self.review_tabs.add(self.scan_tab, text='Scan')
+        self.review_tabs.add(self.thumbnail_tab, text='Thumbnails')
+        self.review_tabs.bind('<<NotebookTabChanged>>', self.show_thumbnails)
+        self.thumbnail_drag_hint = ttk.Label(self.thumbnail_tab, text='Drag a page onto another thumbnail to move it.')
+        thumbnail_canvas = tk.Canvas(self.thumbnail_tab, height=270, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(self.thumbnail_tab, orient='vertical', command=thumbnail_canvas.yview)
+        scrollbar.pack(side='right', fill='y')
+        thumbnail_canvas.pack(side='left', fill='both', expand=True)
+        thumbnail_canvas.configure(yscrollcommand=scrollbar.set)
+        self.thumbnail_grid = ttk.Frame(thumbnail_canvas, padding=8)
+        thumbnail_window = thumbnail_canvas.create_window(0, 0, window=self.thumbnail_grid, anchor='nw')
+        thumbnail_canvas.bind('<Configure>', lambda event: thumbnail_canvas.itemconfigure(
+            thumbnail_window, width=event.width))
+        self.thumbnail_grid.bind('<Configure>', lambda _: thumbnail_canvas.configure(
+            scrollregion=thumbnail_canvas.bbox('all')))
+        for column in range(3):
+            self.thumbnail_grid.columnconfigure(column, weight=1)
+        self.thumbnail_hint = ttk.Label(self.thumbnail_grid, text='Open a batch to see its thumbnails.')
+        self.thumbnail_hint.grid(row=0, column=0, columnspan=3, sticky='w')
+        self.preview = tk.Canvas(self.scan_tab, height=270, background='#e5ebea', highlightthickness=0)
         self.preview.pack(fill='both', expand=True)
         self.preview.bind('<Configure>', lambda _: self.draw_document())
+        self.page_controls = ttk.Frame(self.scan_tab)
+        self.page_label = ttk.Label(self.page_controls)
+        self.page_label.pack(side='left')
+        self.split_button = ttk.Button(self.page_controls, text='Split before this page',
+                                       command=lambda: self.run(self.split_document))
+        if self.legacy:
+            self.split_button.pack(side='left', padx=12)
+        self.next_scan_page = ttk.Button(self.page_controls, text='Next page', command=lambda: self.move_scan_page(1))
+        self.next_scan_page.pack(side='right')
+        self.previous_scan_page = ttk.Button(self.page_controls, text='Previous page',
+                                             command=lambda: self.move_scan_page(-1))
+        self.previous_scan_page.pack(side='right', padx=(0, 6))
 
         editor = ttk.Frame(review, padding=(0, 14, 0, 0))
         editor.pack(fill='x')
@@ -223,6 +266,8 @@ class ValidationApp:
                                   if batch and batch.get('picker') else 'Enter the four digits shown on the document.')
         self.records = self.workspace.documents(self.batch_id) if batch else []
         self.active = bool(batch and batch['state'] == 'IN_VALIDATION' and batch.get('editable', True))
+        if not self.active:
+            self.thumbnail_drag_hint.pack_forget()
         self.position = self.position or (batch['position'] if batch else None)
         self.documents.delete(*self.documents.get_children())
         for document in self.records:
@@ -244,22 +289,21 @@ class ValidationApp:
     def render_record(self, message=''):
         record = next((d for d in self.records if d['position'] == self.position), None)
         self.scan = None
+        self.page_count = 0
         preview_error = ''
-        if record and record.get('image'):
+        paths = self.record_scan_paths(record) if record else ()
+        document = (self.batch_id, self.position, paths)
+        if document != self.scan_document:
+            self.page_index = 0
+            self.scan_document = document
+        self.scan_pages = self.record_scan_pages(record) if record else []
+        self.page_count = len(self.scan_pages)
+        if self.scan_pages:
             try:
-                if Image is None:
-                    raise OSError
-                with Image.open(record['image']) as image:
-                    self.scan = image.convert('RGB')
-            except OSError:
-                preview_error = 'Cannot display this TIFF. Check that Pillow and the fixture image are available.'
-        elif record and Image is not None and self.batch_id == 1001 and self.position in (1, 2):
-            name = 'reference.tif' if self.position == 1 else 'reference-2.tif'
-            try:
-                with Image.open(FIXTURE_IMAGES / name) as image:
-                    self.scan = image.convert('RGB')
-            except OSError:
-                pass  # The built-in synthetic sheet also runs on a clean checkout.
+                self.load_scan_page(min(self.page_index, self.page_count - 1))
+            except (OSError, EOFError):
+                if record.get('image'):
+                    preview_error = 'Cannot display this TIFF. Check that Pillow and the fixture image are available.'
         self.title.configure(text=f'Document {self.position} of {len(self.records)}' if record else 'Document review')
         self.value.set(record['value'] if record else '')
         editable = record and self.active and not preview_error
@@ -270,7 +314,240 @@ class ValidationApp:
         self.next.configure(state='normal' if record and self.position < len(self.records) else 'disabled')
         self.note.configure(text=preview_error or message, foreground='#94252f' if preview_error else '#245946')
         self.show_field_message('')
+        self.update_scan_page_controls()
+        self.update_thumbnail_selection()
         self.draw_document()
+
+    def record_scan_paths(self, record):
+        if record.get('images'):
+            return tuple(record['images'])
+        if record.get('image'):
+            return (record['image'],)
+        if self.batch_id == 1001 and record['position'] in (1, 2):
+            name = 'reference.tif' if record['position'] == 1 else 'reference-2.tif'
+            return (FIXTURE_IMAGES / name,)
+        return ()
+
+    def scan_frame_count(self, path):
+        if Image is not None:
+            try:
+                with Image.open(path) as image:
+                    return max(1, getattr(image, 'n_frames', 1))
+            except (OSError, EOFError):
+                pass
+        return 1
+
+    def record_scan_pages(self, record):
+        if record.get('pages'):
+            return [(page['image'], page['frame']) for page in record['pages']]
+        pages = [(path, index) for path in self.record_scan_paths(record) for index in range(self.scan_frame_count(path))]
+        return order_pages(pages, record.get('page_order'))
+
+    def load_scan_page(self, index):
+        if Image is None:
+            raise OSError('Pillow is unavailable.')
+        path, frame = self.scan_pages[index]
+        with Image.open(path) as image:
+            image.seek(frame)
+            self.scan = image.convert('RGB')
+        self.page_index = index
+
+    def update_scan_page_controls(self):
+        if self.page_count <= 1:
+            self.page_controls.pack_forget()
+            return
+        self.page_controls.pack(after=self.preview, fill='x', pady=(6, 0))
+        self.page_label.configure(text=f'Page {self.page_index + 1} of {self.page_count}')
+        self.previous_scan_page.configure(state='normal' if self.page_index > 0 else 'disabled')
+        self.next_scan_page.configure(state='normal' if self.page_index + 1 < self.page_count else 'disabled')
+        self.split_button.configure(state='normal' if self.active and self.page_index > 0 else 'disabled')
+
+    def move_scan_page(self, delta):
+        self.show_scan_page(self.page_index + delta)
+
+    def show_scan_page(self, index):
+        if not 0 <= index < self.page_count:
+            return
+        try:
+            self.load_scan_page(index)
+        except (OSError, EOFError):
+            self.page_label.configure(text=f'Cannot display page {index + 1}.')
+            return
+        self.update_scan_page_controls()
+        self.update_thumbnail_selection()
+        self.draw_document()
+
+    def update_thumbnail_selection(self):
+        self.thumbnail_selection.set(f'{self.position}:{self.page_index}')
+
+    def show_thumbnails(self, _=None):
+        if (self.review_tabs.select() != str(self.thumbnail_tab) or not self.records
+                or self.thumbnail_buttons):
+            return
+        self.thumbnail_hint.grid_remove()
+        self.thumbnail_grid.master.yview_moveto(0)
+        tile = 0
+        for record in self.records:
+            position = record['position']
+            pages = self.record_scan_pages(record)
+            frames = [self.thumbnail_frame(path, frame) for path, frame in pages] or ['']
+            if self.legacy and self.active and len(frames) > 1:
+                self.thumbnail_drag_hint.pack(before=self.thumbnail_grid.master, side='bottom',
+                                              anchor='w', padx=8, pady=(4, 6))
+            for index, photo in enumerate(frames):
+                button = ttk.Radiobutton(self.thumbnail_grid, text=f'Doc {position} · Page {index + 1}',
+                                         style='Toolbutton', compound='top', image=photo,
+                                         variable=self.thumbnail_selection, value=f'{position}:{index}',
+                                         command=lambda doc=position, page=index: self.run(
+                                             lambda: self.open_thumbnail(doc, page)))
+                button.preview_image = photo
+                button.grid(row=tile // 3, column=tile % 3, sticky='nsew', padx=4, pady=4)
+                self.thumbnail_buttons[position, index] = button
+                if self.legacy and len(frames) > 1:
+                    button.bind('<ButtonPress-1>', lambda event, key=(position, index): self.begin_thumbnail_drag(event, key))
+                    button.bind('<B1-Motion>', self.move_thumbnail_drag)
+                    button.bind('<ButtonRelease-1>', self.end_thumbnail_drag)
+                tile += 1
+
+    def begin_thumbnail_drag(self, event, key):
+        event.widget.focus_set()
+        self.thumbnail_drag = (key, event.x_root, event.y_root)
+        return 'break'
+
+    def thumbnail_target(self, event, source):
+        x, y = event.x_root, event.y_root
+        canvas = self.thumbnail_grid.master
+        left, top = canvas.winfo_rootx(), canvas.winfo_rooty()
+        if not (left <= x < left + canvas.winfo_width() and top <= y < top + canvas.winfo_height()):
+            return None
+        for key, button in self.thumbnail_buttons.items():
+            left, top = button.winfo_rootx(), button.winfo_rooty()
+            if left <= x < left + button.winfo_width() and top <= y < top + button.winfo_height():
+                return key
+        return None
+
+    def move_thumbnail_drag(self, event):
+        if self.thumbnail_drag and self.active:
+            source, x, y = self.thumbnail_drag
+            moved = abs(event.x_root - x) + abs(event.y_root - y) >= 6
+            target = self.thumbnail_target(event, source) if moved else None
+            self.highlight_thumbnail_target(target if target != source else None)
+        return 'break'
+
+    def highlight_thumbnail_target(self, key):
+        if self.thumbnail_drop_target is not None:
+            self.thumbnail_buttons[self.thumbnail_drop_target].state(('!pressed',))
+        self.thumbnail_drop_target = key
+        if key is not None:
+            self.thumbnail_buttons[key].state(('pressed',))
+
+    def end_thumbnail_drag(self, event):
+        if self.thumbnail_drag:
+            source, x, y = self.thumbnail_drag
+            target = self.thumbnail_target(event, source)
+            moved = abs(event.x_root - x) + abs(event.y_root - y) >= 6
+            self.thumbnail_drag = None
+            self.highlight_thumbnail_target(None)
+            if target == source and not moved:
+                event.widget.invoke()
+            elif self.active and moved and target is not None and target != source:
+                self.run(lambda: self.reorder_thumbnail(source, target))
+        return 'break'
+
+    def reorder_thumbnail(self, source, target):
+        position, start = source
+        destination, end = target
+        record = next(document for document in self.records if document['position'] == position)
+        displayed = self.scan_pages[self.page_index] if self.scan_pages else None
+        if position != destination or record.get('page_group'):
+            groups = [self.page_keys(document) for document in self.records]
+            previous_groups = self.workspace.snapshot['batch']['grouping']
+            source_pages = groups[position - 1]
+            if position != destination and len(source_pages) <= 1:
+                raise WorkflowError('Each document must keep at least one page.')
+            groups[destination - 1].insert(end, source_pages.pop(start))
+            self.records = self.workspace.regroup_pages(self.batch_id, groups, previous_groups)
+        else:
+            previous = record.get('page_order')
+            order = list(previous or range(len(self.record_scan_pages(record))))
+            order.insert(end, order.pop(start))
+            record['page_order'] = self.workspace.reorder_pages(self.batch_id, position, order, previous)
+        current = next(document for document in self.records if document['position'] == self.position)
+        self.scan_document = (self.batch_id, self.position, self.record_scan_paths(current))
+        self.scan_pages = self.record_scan_pages(current)
+        self.page_count = len(self.scan_pages)
+        index = self.scan_pages.index(displayed) if displayed in self.scan_pages else min(self.page_index, self.page_count - 1)
+        self.show_scan_page(index)
+        self.update_thumbnail_selection()
+        self.clear_thumbnails()
+        self.show_thumbnails()
+        self.note.configure(text='Page order saved to the working copy. Pause or complete to publish.',
+                            foreground='#245946')
+
+    def page_keys(self, record):
+        if record.get('page_group'):
+            return list(record['page_group'])
+        keys = [f'{scan}:{frame}' for scan, path in zip(record['scan_ids'], record['images'], strict=True)
+                for frame in range(self.scan_frame_count(path))]
+        return order_pages(keys, record.get('page_order'))
+
+    def split_document(self):
+        if self.split_button.instate(('disabled',)) or not self.active or self.page_index == 0:
+            return
+        source = next(record for record in self.records if record['position'] == self.position)
+        draft = self.field_draft(source)
+        groups = [self.page_keys(record) for record in self.records]
+        position = self.workspace.split_document(self.batch_id, self.position, self.page_index, groups,
+                                                 self.workspace.snapshot['batch']['grouping'])
+        if draft:
+            self.document_drafts[source['document']] = draft
+        self.position = position
+        self.clear_thumbnails()
+        self.refresh('Document split. Review and confirm the new document fields.')
+        self.apply_field_draft(draft)
+
+    def field_draft(self, record):
+        inputs = self.field_inputs or {0: self.value}
+        saved = ({field['id']: field['value'] for field in record['fields']}
+                 if self.field_inputs else {0: record['value']})
+        return {key: value.get() for key, value in inputs.items() if value.get() != saved[key]}
+
+    def apply_field_draft(self, draft):
+        inputs = self.field_inputs or {0: self.value}
+        for key, value in draft.items():
+            if key in inputs:
+                inputs[key].set(value)
+
+    def clear_thumbnails(self):
+        for button in self.thumbnail_buttons.values():
+            button.destroy()
+        self.thumbnail_buttons.clear()
+        self.thumbnail_hint.grid()
+        self.thumbnail_drag_hint.pack_forget()
+
+    def thumbnail_frame(self, path, frame):
+        if path and Image is not None:
+            try:
+                with Image.open(path) as source:
+                    source.seek(frame)
+                    preview = source.convert('RGB')
+                    preview.thumbnail((112, 96))
+                tile = Image.new('RGB', (112, 96), '#e5ebea')
+                tile.paste(preview, ((112 - preview.width) // 2, (96 - preview.height) // 2))
+                return ImageTk.PhotoImage(tile, master=self.root)
+            except (OSError, EOFError):
+                pass
+        return ''
+
+    def open_thumbnail(self, position, index):
+        try:
+            if position != self.position:
+                self.show_document(position)
+            if index != self.page_index:
+                self.show_scan_page(index)
+            self.review_tabs.select(self.scan_tab)
+        finally:
+            self.update_thumbnail_selection()
 
     def render_field_rows(self, fields, editable):
         for widget in self.multi_editor.winfo_children():
@@ -366,6 +643,9 @@ class ValidationApp:
         batch_id = int(selection[0])
         if self.batch_states[selection[0]] not in ('DONE', 'EXPORTED'):
             self.workspace.open_batch(batch_id)
+        self.document_drafts.clear()
+        self.clear_thumbnails()
+        self.review_tabs.select(self.scan_tab)
         self.batch_id, self.position = batch_id, None
         self.refresh()
         if self.active and self.field_buttons:
@@ -382,9 +662,15 @@ class ValidationApp:
     def show_document(self, position):
         if self.active:
             self.workspace.select_document(self.batch_id, position)
+            if self.position is not None and self.position != position:
+                record = next(document for document in self.records if document['position'] == self.position)
+                self.document_drafts[record.get('document', self.position)] = self.field_draft(record)
         self.position = position
         self.documents.selection_set(str(position))
         self.render_record()
+        if self.active:
+            record = next(document for document in self.records if document['position'] == position)
+            self.apply_field_draft(self.document_drafts.pop(record.get('document', position), {}))
 
     def move(self, delta):
         self.show_document(self.position + delta)
@@ -414,10 +700,12 @@ class ValidationApp:
 
     def pause(self):
         self.workspace.pause(self.batch_id)
+        self.document_drafts.clear()
         self.refresh('Batch paused. Confirmed references are saved.')
 
     def finish(self):
         self.workspace.finish(self.batch_id)
+        self.document_drafts.clear()
         self.refresh('Batch complete. All references are saved.')
 
     def export_pdfs(self):

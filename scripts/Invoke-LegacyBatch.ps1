@@ -40,6 +40,57 @@ function Read-Documents($Path) {
     } finally { $jet.Dispose() }
 }
 
+function Get-PageOrderTable($Jet) {
+    @($Jet.GetSchema('Tables').Rows | Where-Object TABLE_NAME -eq 'StandalonePageOrder').Count
+}
+
+function Read-PageOrders($Path) {
+    $orders = @{}
+    $jet = Open-Jet $Path $false
+    try {
+        if (Get-PageOrderTable $jet) {
+            $cmd = $jet.CreateCommand()
+            $cmd.CommandText = 'SELECT IDDoc,OrderSpec FROM [StandalonePageOrder]'
+            foreach ($row in (Read-Rows $cmd)) {
+                $orders[[int]$row.IDDoc] = if ($row.IDDoc -eq 0) { [string]$row.OrderSpec }
+                else { ,@($row.OrderSpec.Split(',') | ForEach-Object { [int]$_ }) }
+            }
+        }
+    } finally { $jet.Dispose() }
+    return $orders
+}
+
+function Write-PageOrder($Path, [int]$Document, [string]$Order, [bool]$Exists, $Split) {
+    $jet = Open-Jet $Path $true
+    try {
+        $cmd = $jet.CreateCommand()
+        if (-not (Get-PageOrderTable $jet)) {
+            $cmd.CommandText = 'CREATE TABLE [StandalonePageOrder] (IDDoc LONG PRIMARY KEY, OrderSpec MEMO)'
+            $null = $cmd.ExecuteNonQuery()
+        }
+        $tx = $jet.BeginTransaction()
+        $cmd.Transaction = $tx
+        try {
+            if ($Split) {
+                $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) SELECT ?,?,IDField,FieldName,FieldValue,1,ImageName FROM [Data] WHERE RecNum=? AND IDDoc=? AND IDField<>0'
+                $null = $cmd.Parameters.AddWithValue('newRec',[int]$Split.record)
+                $null = $cmd.Parameters.AddWithValue('newDoc',[int]$Split.document)
+                $null = $cmd.Parameters.AddWithValue('oldRec',[int]$Split.sourceRecord)
+                $null = $cmd.Parameters.AddWithValue('oldDoc',[int]$Split.sourceDocument)
+                if ($cmd.ExecuteNonQuery() -ne $Split.fieldCount) { throw 'Could not copy the split document fields.' }
+                $cmd.Parameters.Clear()
+            }
+            $cmd.CommandText = if ($Exists) { 'UPDATE [StandalonePageOrder] SET OrderSpec=? WHERE IDDoc=?' }
+            else { 'INSERT INTO [StandalonePageOrder] (OrderSpec,IDDoc) VALUES (?,?)' }
+            $null = $cmd.Parameters.Add('OrderSpec',[Data.OleDb.OleDbType]::LongVarWChar)
+            $cmd.Parameters[0].Value = $Order
+            $null = $cmd.Parameters.AddWithValue('IDDoc',$Document)
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not store the page order.' }
+            $tx.Commit()
+        } finally { $tx.Dispose(); $cmd.Dispose() }
+    } finally { $jet.Dispose() }
+}
+
 function Assert-LocalItem($Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw [ArgumentException]::new('The fixture cannot use linked files or directories.')
@@ -189,7 +240,8 @@ function Record-Export($Batch, $Phase, $Documents) {
         $entries = @($log.documents | Where-Object document -eq $document.document)
         $pdfPath = Join-Path $folder $name
         if ($entries.Count -ne 1 -or $entries[0].pdf -cne $name -or
-            $entries[0].source -cne [IO.Path]::GetFileName($document.image) -or $entries[0].pages -lt 1 -or
+            $entries[0].source -cne [IO.Path]::GetFileName($document.image) -or
+            $entries[0].pages -lt $document.images.Count -or
             -not (Test-Path -LiteralPath $pdfPath -PathType Leaf)) {
             throw [ArgumentException]::new('The export log is missing an expected document PDF.')
         }
@@ -197,6 +249,26 @@ function Record-Export($Batch, $Phase, $Documents) {
         if ((Get-ExportFileHash $pdfPath) -ne $entries[0].pdf_sha256 -or
             (Get-ExportFileHash $document.image) -ne $entries[0].source_sha256) {
             throw [ArgumentException]::new('A published PDF or its source scan does not match the export log.')
+        }
+        if ($document.images.Count -gt 1) {
+            $scans = @($entries[0].sources)
+            if ($scans.Count -ne $document.images.Count) {
+                throw [ArgumentException]::new('The export log is missing grouped source scans.')
+            }
+            for ($i = 0; $i -lt $scans.Count; $i++) {
+                $image = $document.images[$i]
+                if ($scans[$i].source -cne [IO.Path]::GetFileName($image) -or
+                    $scans[$i].source_sha256 -ne (Get-ExportFileHash $image)) {
+                    throw [ArgumentException]::new('A grouped source scan does not match the export log.')
+                }
+            }
+        }
+        if (($document.page_order -join ',') -cne ($entries[0].page_order -join ',')) {
+            throw [ArgumentException]::new('The PDF page order does not match the published batch.')
+        }
+        if (($document.page_group -join ',') -cne ($entries[0].page_group -join ',') -or
+            ($document.page_group -and $entries[0].pages -ne $document.page_group.Count)) {
+            throw [ArgumentException]::new('The PDF page grouping does not match the published batch.')
         }
         $stream = [IO.File]::OpenRead($pdfPath)
         try {
@@ -213,21 +285,128 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
+function Import-TiffFolder($ScanPaths) {
+    $scans = @($ScanPaths)
+    if (-not $scans.Count -or @($scans | Where-Object {
+            $_ -isnot [string] -or $_ -notmatch '^[A-Za-z]:[\\/].+\.tiff?$' -or
+            -not (Test-Path -LiteralPath $_ -PathType Leaf)
+        }).Count) {
+        throw [ArgumentException]::new('Choose existing local TIFF files to import.')
+    }
+    $template = Join-Path $sourceDir 'Data.mdb'
+    Assert-LocalItem $sourceDir
+    Assert-LocalItem $template
+    $templateRows = @(Read-Documents $template)
+    if ($templateRows.Count -ne 2 -or @($templateRows | Where-Object FieldName -cne 'REFERENCE').Count) {
+        throw [ArgumentException]::new('The reference fixture template is missing its document fields.')
+    }
+    $stage = Join-Path $copies ('.import-' + [Guid]::NewGuid().ToString('N'))
+    $installed = $false
+    $null = New-Item -ItemType Directory -Path $stage
+    try {
+        $database = Join-Path $stage 'Data.mdb'
+        Copy-Item -LiteralPath $template -Destination $database
+        $jet = Open-Jet $database $true
+        try {
+            $cmd = $jet.CreateCommand()
+            $cmd.CommandText = 'DELETE FROM [Data]'
+            $null = $cmd.ExecuteNonQuery()
+            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE','',1,?,'',1)"
+            $record = $cmd.Parameters.AddWithValue('record',1)
+            $document = $cmd.Parameters.AddWithValue('document',1)
+            $null = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
+            $image = $cmd.Parameters.Add('image',[Data.OleDb.OleDbType]::VarWChar,255)
+            for ($i=0; $i -lt $scans.Count; $i++) {
+                Assert-LocalItem $scans[$i]
+                $record.Value = $document.Value = $i + 1
+                $image.Value = 'import-page-{0}.tif' -f ($i + 1)
+                Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
+                if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
+            }
+            $cmd.Dispose()
+        } finally { $jet.Dispose() }
+        [IO.Directory]::Move($stage,$directory)
+        $installed = $true
+        $cmd = New-Command @'
+INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
+SELECT @id,IDApplication,Customer,Job,N'Imported TIFF batch',N'READY',@path,@count,@count,@count,@note,DestUser
+FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
+'@ @{id=$id; path="$directory\"; count=$scans.Count; note=$importMarker}
+        if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
+    } catch {
+        $discard = if ($installed) { $directory } else { $stage }
+        foreach ($file in (Get-ChildItem -LiteralPath $discard -File -Force)) {
+            Remove-Item -LiteralPath $file.FullName -Force
+        }
+        [IO.Directory]::Delete($discard)
+        throw
+    }
+    return @{id=[int]$id}
+}
+
 function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-list') {
-        $status = if ($null -eq $Request.status) { $null } else { [string]$Request.status }
-        if ($null -ne $status -and ([string]::IsNullOrWhiteSpace($status) -or $status.Length -gt 128)) {
-            throw [ArgumentException]::new('Choose a status from the Monitor list.')
+        $filters = @{}
+        foreach ($filter in 'status', 'client', 'job', 'batch_search') {
+            $value = $Request.$filter
+            $maxLength = if ($filter -eq 'status') { 128 } else { 255 }
+            if ($null -ne $value -and ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value) -or $value.Length -gt $maxLength)) {
+                $label = if ($filter -eq 'batch_search') { 'batch ID' } else { $filter }
+                throw [ArgumentException]::new("Enter a valid $label filter.")
+            }
+            $filters[$filter] = if ($null -eq $value) { [DBNull]::Value } else { $value }
         }
+        foreach ($bound in 'date_from', 'date_to') {
+            $value = $Request.$bound
+            if ($null -ne $value) {
+                $parsed = [datetime]::MinValue
+                if ($value -isnot [string] -or -not [datetime]::TryParseExact(
+                        $value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture,
+                        [Globalization.DateTimeStyles]::None, [ref]$parsed)) {
+                    throw [ArgumentException]::new('Enter dates as YYYY-MM-DD.')
+                }
+            }
+            $filters[$bound] = if ($null -eq $value) { [DBNull]::Value } else { $value }
+        }
+        if ($Request.date_from -and $Request.date_to -and $Request.date_from -gt $Request.date_to) {
+            throw [ArgumentException]::new('The start date must be on or before the end date.')
+        }
+        $page = $Request.page
+        $pageSize = $Request.page_size
+        if ($page -isnot [int] -or $page -lt 1 -or $pageSize -isnot [int] -or $pageSize -lt 1 -or $pageSize -gt 100) {
+            throw [ArgumentException]::new('Choose a valid Monitor page.')
+        }
+        $filters.offset = ([long]$page - 1) * $pageSize
+        $filters.limit = $pageSize + 1
+        if ($null -ne $Request.descending -and $Request.descending -isnot [bool]) {
+            throw [ArgumentException]::new('Choose a valid Batch ID sort direction.')
+        }
+        $filters.descending = [bool]$Request.descending
         $rows = @(Read-Rows (New-Command @'
-SELECT IDBatch AS id,Name AS name,Status AS sql_status
-FROM dbo.Batches WHERE (@status IS NULL OR Status=@status)
-ORDER BY IDBatch
-'@ @{status=$(if ($null -eq $status) { [DBNull]::Value } else { $status })}))
-        $states = @(Read-Rows (New-Command 'SELECT DISTINCT Status AS name FROM dbo.Batches WHERE Status IS NOT NULL ORDER BY Status'))
-        return @{batches=$rows; statuses=@($states | ForEach-Object { $_.name })}
+SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
+       Status AS sql_status,COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date
+FROM dbo.Batches
+CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
+WHERE (@status IS NULL OR Status=@status)
+  AND (@client IS NULL OR Customer=@client)
+  AND (@job IS NULL OR Job=@job)
+  AND (@batch_search IS NULL OR CHARINDEX(@batch_search,IDBatch)>0)
+  AND (@date_from IS NULL OR dates.batch_day>=CONVERT(date,@date_from,23))
+  AND (@date_to IS NULL OR dates.batch_day<=CONVERT(date,@date_to,23))
+ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
+         CASE WHEN @descending=1 THEN IDBatch END DESC
+OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
+'@ $filters))
+        $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize)}
+        foreach ($option in @{statuses='Status'; clients='Customer'; jobs='Job'}.GetEnumerator()) {
+            $column = $option.Value
+            $choices = @(Read-Rows (New-Command "SELECT DISTINCT $column AS name FROM dbo.Batches WHERE $column <> N'' ORDER BY $column"))
+            $result[$option.Key] = @($choices | ForEach-Object { $_.name })
+        }
+        return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped') {
+        $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
             $states = @($Request.statuses | ForEach-Object { [string]$_ })
@@ -261,34 +440,41 @@ ORDER BY IDBatch
             $cmd = $jet.CreateCommand()
             $cmd.CommandText = "UPDATE [Data] SET FieldValue=IIF(RecNum=1,'ABCD','WXYZ'),Status=1 WHERE FieldName='REFERENCE'"
             if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected two pending demonstration records.' }
+            if ($grouped) {
+                Copy-Item -LiteralPath (Join-Path $directory 'reference-2.tif') -Destination (Join-Path $directory 'reference-page-3.tif')
+                $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) VALUES (3,1,0,'PAGE','',0,'reference-page-3.tif')"
+                if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not add the grouped fixture scan.' }
+            }
             $cmd.Dispose()
         } finally { $jet.Dispose() }
         $application = 2
-        if ($Request.action -ne 'create') {
+        if ($Request.action -notin 'create','create-grouped') {
             $application = [int]$id
             $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]}
             New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,@app,Customer,Job,@name,@ready,@path,NDoc,NPag,NImg,@note,DestUser
+SELECT @id,@app,Customer,Job,@name,@ready,@path,NDoc,NPag+@extra,NImg+@extra,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; app=$application; ready=$states[0]; name='Reference review'; path="$directory\"; note=$marker}
+'@ @{id=$id; app=$application; ready=$states[0]; name='Reference review'; path="$directory\"; note=$marker; extra=[int]$grouped}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Batch clone insert failed.' }
         return @{ id = [int]$id }
     }
 
+    if ($Request.action -eq 'import-tiff-folder') { return Import-TiffFolder $Request.scan_paths }
     $batch = @(Read-Rows (New-Command @'
-SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,
+SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
 FROM dbo.Batches b WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.Process p ON p.IDApplication=b.IDApplication AND p.ProcessName=@processName
-WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note=@note
-'@ @{id=$id; app=[int]$id; note=$marker; processName=$processName}))
+WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@importNote)
+'@ @{id=$id; app=[int]$id; note=$marker; importNote=$importMarker; processName=$processName}))
     if ($batch.Count -ne 1 -or $batch[0].Path.TrimEnd('\') -ne $directory) {
         throw [ArgumentException]::new('Expected an app-created fixture batch and one matching named process.')
     }
     $batch = $batch[0]
+    $imported = $batch.Note -ceq $importMarker
     if ($processId -and $batch.IDProcess -ne $processId) {
         throw [ArgumentException]::new('The named process does not match the configured process ID.')
     }
@@ -335,33 +521,158 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note=@note
     $pre = Read-MessageHook ([string]$fields[0].PreProc)
     $post = if (-not $fill) { Read-MessageHook ([string]$fields[0].PostProc) }
     $rows = @(Read-Documents $data)
-    if ($batch.NDoc -ne 2 -or $batch.NPag -ne 2 -or $batch.NImg -ne 2 -or $rows.Count -ne (2 * $fields.Count)) {
-        throw [ArgumentException]::new('Expected the two numbered fixture documents.')
+    # The standalone fixture reserves field ID 0 for additional scans of an existing document.
+    $pageRows = @($rows | Where-Object IDField -eq 0)
+    $initialDocuments = if ($imported) { [int]$batch.NImg } else { 2 }
+    $scanCount = $initialDocuments + $pageRows.Count
+    if ($initialDocuments -lt 1 -or $batch.NPag -ne $scanCount -or $batch.NImg -ne $scanCount) {
+        throw [ArgumentException]::new('The fixture scan count does not match its Jet records.')
     }
-    $documents = @(foreach ($position in 1,2) {
-        $expectedImage = if ($position -eq 1) { 'reference.tif' } else { 'reference-2.tif' }
-        $image = Join-Path $directory $expectedImage
-        Assert-LocalItem $image
+    $seenPages = @{}
+    foreach ($page in $pageRows) {
+        if ($page.IDDoc -notin 1,2 -or $page.RecNum -le 2 -or $seenPages.ContainsKey($page.RecNum) -or
+            $page.FieldName -cne 'PAGE' -or $page.ImageName -cne ('reference-page-{0}.tif' -f $page.RecNum)) {
+            throw [ArgumentException]::new('The Jet page record does not match a local fixture scan.')
+        }
+        $seenPages[$page.RecNum] = $true
+    }
+    $pageOrders = Read-PageOrders $data
+    $scanPaths = @{}
+    if ($imported) {
+        for ($scanId=1; $scanId -le $initialDocuments; $scanId++) {
+            $scanPaths[[string]$scanId] = Join-Path $directory ('import-page-{0}.tif' -f $scanId)
+        }
+    } else {
+        $scanPaths['1'] = Join-Path $directory 'reference.tif'
+        $scanPaths['2'] = Join-Path $directory 'reference-2.tif'
+    }
+    foreach ($page in $pageRows) {
+        $scanPaths[[string]$page.RecNum] = Join-Path $directory $page.ImageName
+    }
+    $savedGroups = if ($pageOrders[0]) { $pageOrders[0].Split(';') }
+    $documentCount = if ($savedGroups) { @($savedGroups).Count } else { $initialDocuments }
+    if ($documentCount -lt $initialDocuments -or $batch.NDoc -gt $documentCount -or
+        ($data -eq $server -and $batch.NDoc -ne $documentCount) -or
+        ($rows.Count - $pageRows.Count) -ne ($documentCount * $fields.Count)) {
+        throw [ArgumentException]::new('The fixture document count does not match its Jet fields.')
+    }
+    $documentIds = @{}
+    $documents = @(foreach ($position in (1..$documentCount)) {
+        $encoded = if ($savedGroups) { $savedGroups[$position-1] -split '=',2 }
+        $documentId = if (@($encoded).Count -eq 2) { [int]$encoded[0] } else { $position }
+        if ($documentIds.ContainsKey($documentId)) { throw [ArgumentException]::new('The grouping repeats a document ID.') }
+        $documentIds[$documentId] = $true
+        $fieldRows = @($rows | Where-Object { $_.IDDoc -eq $documentId -and $_.IDField -ne 0 })
+        $records = @($fieldRows.RecNum | Select-Object -Unique)
+        if ($records.Count -ne 1 -or $fieldRows.Count -ne $fields.Count) {
+            throw [ArgumentException]::new('The grouping does not match the document field records.')
+        }
         $items = @(foreach ($field in $fields) {
-            $entries = @($rows | Where-Object { $_.RecNum -eq $position -and $_.IDDoc -eq $position -and $_.IDField -eq $field.IDField })
-            if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or $entries[0].Status -notin 0,1 -or $entries[0].ImageName -cne $expectedImage) {
+            $entries = @($fieldRows | Where-Object IDField -eq $field.IDField)
+            if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or $entries[0].Status -notin 0,1) {
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status}
         })
         $status = if ($items | Where-Object status -ne 0) { 1 } else { 0 }
-        @{position=$position; document=$position; value=$items[0].value; status=$status; image=$image; fields=$items}
+        $order = $pageOrders[$documentId]
+        $group = $null
+        $pages = $null
+        $scanIds = $null
+        if ($savedGroups) {
+            $group = $encoded[-1].Split(',')
+            $pages = @(foreach ($key in $group) {
+                $parts = $key.Split(':')
+                $scan = $scanPaths[$parts[0]]
+                Assert-LocalItem $scan
+                @{image=$scan; frame=[int]$parts[1]}
+            })
+            $images = @($pages.image | Select-Object -Unique)
+            $order = $null
+        } else {
+            $primary = $scanPaths[[string]$documentId]
+            if ($records[0] -ne $documentId -or
+                @($fieldRows | Where-Object ImageName -cne ([IO.Path]::GetFileName($primary))).Count) {
+                throw [ArgumentException]::new('The Jet record does not match its primary fixture scan.')
+            }
+            $scanIds = @($documentId) + @($pageRows | Where-Object IDDoc -eq $documentId | ForEach-Object { [int]$_.RecNum })
+            $images = @(foreach ($scanId in $scanIds) {
+                $scan = $scanPaths[[string]$scanId]
+                Assert-LocalItem $scan
+                $scan
+            })
+        }
+        @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; image=$images[0];
+          images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages}
     })
     switch ($Request.action) {
         'record-export' { return (Record-Export $batch $phase $documents) }
+        { $_ -in 'regroup-pages','split-document' } {
+            $groups = @($Request.groups)
+            if ([string]$pageOrders[0] -cne [string]$Request.previous_groups -or
+                $groups.Count -ne $documents.Count -or @($groups | Where-Object { -not $_ -or $_ -isnot [array] }).Count) {
+                throw [ArgumentException]::new('Reopen the batch if the grouping changed. Each document must keep at least one page.')
+            }
+            Add-Type -AssemblyName System.Drawing
+            $expected = @(foreach ($scanId in $scanPaths.Keys) {
+                $scan = [Drawing.Image]::FromFile($scanPaths[$scanId])
+                try {
+                    $count = $scan.GetFrameCount([Drawing.Imaging.FrameDimension]::Page)
+                    for ($i = 0; $i -lt $count; $i++) { "${scanId}:$i" }
+                } finally { $scan.Dispose() }
+            })
+            $actual = @(foreach ($group in $groups) { $group })
+            if ((($actual | Sort-Object) -join ',') -cne (($expected | Sort-Object) -join ',')) {
+                throw [ArgumentException]::new('The grouping must include every scan page exactly once.')
+            }
+            $split = $null
+            if ($_ -eq 'split-document') {
+                $source = $documents | Where-Object position -eq $Request.position
+                $at = $Request.split_at
+                if (-not $source -or $at -isnot [int] -or $at -lt 1 -or
+                    $at -ge $groups[$source.position-1].Count) {
+                    throw [ArgumentException]::new('Choose a page after the first page to split the document.')
+                }
+                $split = @{document=1+($documents.document | Measure-Object -Maximum).Maximum;
+                           record=1+($rows.RecNum | Measure-Object -Maximum).Maximum;
+                           sourceRecord=$source.recnum; sourceDocument=$source.document; fieldCount=$fields.Count}
+            }
+            $sections = @(for ($i=0; $i -lt $documents.Count; $i++) {
+                $docId = $documents[$i].document
+                $pagesToSave = $groups[$i]
+                if ($split -and $docId -eq $split.sourceDocument) {
+                    '{0}={1}' -f $docId, ($pagesToSave[0..($at-1)] -join ',')
+                    '{0}={1}' -f $split.document, ($pagesToSave[$at..($pagesToSave.Count-1)] -join ',')
+                } else {
+                    '{0}={1}' -f $docId, ($pagesToSave -join ',')
+                }
+            })
+            Write-PageOrder $work 0 ($sections -join ';') ([bool]$pageOrders[0]) $split
+            return @{document=$(if ($split) { $split.document })}
+        }
+        'reorder-pages' {
+            $document = $documents | Where-Object position -eq $Request.position
+            $order = @($Request.order)
+            if ($savedGroups -or -not $document -or $order.Count -lt 2 -or $order.Count -gt 10000 -or
+                @($order | Where-Object { $_ -isnot [int] }).Count -or
+                (($order | Sort-Object) -join ',') -cne ((0..($order.Count-1)) -join ',') -or
+                ($document.page_order -and $document.page_order.Count -ne $order.Count)) {
+                throw [ArgumentException]::new('Select a valid page order for this document.')
+            }
+            if (($document.page_order -join ',') -cne ($Request.previous_order -join ',')) {
+                throw [ArgumentException]::new('The page order changed. Reopen the batch to see the current order.')
+            }
+            Write-PageOrder $work $document.document ($order -join ',') ([bool]$document.page_order)
+            return @{page_order=$order}
+        }
         { $_ -in 'read','published' } {
             $confirmed = @($documents | Where-Object status -eq 0).Count
             $next = $documents | Where-Object status -ne 0 | Select-Object -First 1
             if (-not $next) { $next = $documents[-1] }
             return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
-                locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; scripted=$scripted;
+                locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; scripted=$scripted; grouping=[string]$pageOrders[0];
                 hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents}
         }
         'open' {
@@ -442,7 +753,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note=@note
                 $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=0,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
                 $valueParameter = $cmd.Parameters.AddWithValue('value',$value)
                 $null = $cmd.Parameters.AddWithValue('user',$operator)
-                $null = $cmd.Parameters.AddWithValue('rec',[int]$row.position)
+                $null = $cmd.Parameters.AddWithValue('rec',[int]$row.recnum)
                 $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
                 $idParameter = $cmd.Parameters.AddWithValue('field',[int]$target.id)
                 $jetTx = $jet.BeginTransaction()
@@ -467,8 +778,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note=@note
             $staged = Join-Path $directory "$publication.pending"
             Copy-Item -LiteralPath $work -Destination $staged
             [IO.File]::Replace($staged, $server, (Join-Path $directory "$publication.backup.mdb"))
-            $parameters = @{state=$state; owner=$operator; station=$station; id=$id}
-            $cmd = New-Command "UPDATE dbo.Batches SET Status=@state,LockUser=N'',LockStation=N'',ModDate=GETDATE(),ModUser=@owner,ModStation=@station WHERE IDBatch=@id" $parameters
+            $parameters = @{state=$state; owner=$operator; station=$station; id=$id; count=$documents.Count}
+            $cmd = New-Command "UPDATE dbo.Batches SET Status=@state,NDoc=@count,LockUser=N'',LockStation=N'',ModDate=GETDATE(),ModUser=@owner,ModStation=@station WHERE IDBatch=@id" $parameters
             $null = $cmd.ExecuteNonQuery()
             return @{}
         }
@@ -480,7 +791,7 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','read','published','open','confirm','pause','finish','record-export') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','confirm','pause','finish','reorder-pages','regroup-pages','split-document','record-export') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -500,6 +811,7 @@ try {
     Assert-LocalItem $copies
     $directory = Join-Path $copies $id
     $marker = 'Optimo standalone legacy fixture copy of batch 1001'
+    $importMarker = 'Optimo standalone legacy TIFF folder import'
     $lookupRule = 'SCRIPTSQL~SQLSERVER~~SELECT Code FROM dbo.ReaStandaloneBlockedReferenceCodes WHERE Code=''{REFERENCE}''~EXISTS'
     $pickerRule = 'SQLSERVER~~dbo.ReaStandaloneLookupResults~Code~LIKE'
     $fillRule = 'SQLSERVER~~dbo.ReaStandaloneFillResults~Code~LIKE'

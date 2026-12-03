@@ -1,5 +1,19 @@
 # DataValidation.exe findings
 
+## Multi-page TIFF review
+
+Video 1 at 26:00 shows pages grouped under a document. REA evidence `ev_2765eab74318a3bbd0367deaf7ddfd2f3047efb1a4e9fbe8f9f547444f2c469a` for DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, anchors the original TIFF page controls. The previous and next handlers (`0x0600036b`, `0x0600036c`) call `GoToPreviousPage` (`0x0600035d`) and `GoToNextPage` (`0x0600035e`) at IL 2. Standalone DataValidation uses separate page controls for frames in a single TIFF and leaves document selection and field drafts in place.
+
+The same REA record covers the thumbnail grid. `CreaMiniature` (`0x06000343`) calls `CreaMiniatura` at IL 154. `Miniatura_Click` (`0x06000342`) reaches `NomeImmagine` and `ApriImmagine` at IL 723 and 733, and `DisplayFromFile` at IL 3125. The standalone Thumbnails tab creates tiles from the frames of each document's TIFF. Clicking a tile opens its document and frame, and draft changes stay in memory until confirmation or the end of the review session.
+
+`PopolaListaThumbnails` (`0x06000350`) selects distinct Jet `RecNum, IDDoc, ImageName` at IL 678 and 944, ordering by `RecNum`. It reads `IDDoc` and `RecNum` separately for document and page captions at IL 4314 and 4360. The standalone grouped fixture follows that relationship by grouping ordered scan records by `IDDoc`. It reserves `IDField=0` and `FieldName=PAGE` for supplemental scans, with the real field rows on the existing primary record. This fixture convention gives the document a single set of editable fields. The PDF exporter reads the same ordered scans and records all source hashes when a document has multiple files.
+
+The same REA record traces thumbnail drag and drop through `Miniatura_MouseDown` (`0x06000345`), `Miniatura_DragEnter` (`0x06000346`), and `Miniatura_DragDrop` (`0x06000347`). The drop handler stages a record using `RecNum=-1` at IL 2103, shifts record numbers at IL 2512 and rewrites `RecNum` and `IDDoc` at IL 2672–2698. The standalone app supports reordering within one document. It stores the selected order in a separate table in the working Jet copy and publishes it with the confirmed fields. The PDF export log records the published order and the status update validates it.
+
+The original drop handler also reads document field values and statuses at IL 1468 and includes a field update at IL 1868. In the standalone fixture, moving a page between documents publishes a batch-wide list of document memberships and page order. It uses scan record and TIFF-frame identities, keeps document field rows stable, and requires every source page to appear exactly once. A cross-document drop inserts before the target and keeps at least one page in each document. The PDF export log carries the grouping used for each output.
+
+The thumbnail handler `Miniatura_Click` (`0x06000342`) calls `CreaNewDoc` (`0x0600033c`) at IL 2345. The split method loads `UPDATE Data SET IDDOC = IDDOC + 1 where recnum >=` at IL 319 (`0x7000ebd9`). The standalone split creates a boundary before the selected page. It inserts new pending field rows and updates page grouping in one Jet transaction. Stable document IDs preserve the source fields and drafts even when the displayed positions of later documents shift.
+
 ## Identity and evidence
 
 - Version 3.4.9.76; x86, 32-bit required, CIL, .NET Framework 4.0.

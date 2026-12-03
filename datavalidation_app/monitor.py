@@ -1,6 +1,8 @@
 """Read-only batch monitoring for the marked local SQL fixture."""
 
 import json
+import os
+import re
 import tkinter as tk
 from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
@@ -10,26 +12,40 @@ from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.store import WorkflowError
 
 ALL_STATUSES = 'All statuses'
+ALL_CLIENTS = 'All clients'
+ALL_JOBS = 'All jobs'
+PAGE_SIZE = 25
+PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
+PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 
 
 class LegacyMonitor:
     def __init__(self):
         self.bridge = LegacyWorkspace(None)
 
-    def batches(self, status=None):
-        return self.bridge.request('monitor-list', status=status)
+    def batches(self, status=None, *, client=None, job=None, batch_search=None, date_from=None, date_to=None,
+                page=1, page_size=PAGE_SIZE, descending=False):
+        return self.bridge.request('monitor-list', status=status, client=client, job=job, batch_search=batch_search,
+                                   date_from=date_from, date_to=date_to, page=page, page_size=page_size,
+                                   descending=descending)
+
+    def _export_directory(self, batch_id):
+        key = str(batch_id)
+        if len(key) > 19 or not key.isascii() or not key.isdecimal() or int(key) <= 0:
+            raise WorkflowError('Select a valid batch to open its export files.')
+        return OUTPUT_ROOT / str(int(key))
+
+    def _check_export_path(self, path):
+        for item in (OUTPUT_ROOT.parent, OUTPUT_ROOT, path.parent, path):
+            if item.is_symlink() or item.is_junction():
+                raise WorkflowError('Local export files and folders cannot be links.')
 
     def export_log(self, batch_id):
-        # SQL paths and log entries never choose the file to open.
         key = str(batch_id)
-        if not key.isascii() or not key.isdecimal() or int(key) <= 0 or len(key) > 19:
-            raise WorkflowError('Select a valid batch to open its export log.')
-        directory = OUTPUT_ROOT / str(int(key))
+        directory = self._export_directory(key)
         path = directory / 'export-log.json'
         try:
-            for item in (OUTPUT_ROOT.parent, OUTPUT_ROOT, directory, path):
-                if item.is_symlink() or item.is_junction():
-                    raise WorkflowError('The local export log cannot be a linked file or directory.')
+            self._check_export_path(path)
             if not path.is_file():
                 raise WorkflowError(f'No export log exists for batch {key}. Export its PDFs first.')
             text = path.read_text(encoding='utf-8')
@@ -42,61 +58,179 @@ class LegacyMonitor:
                 raise
             raise WorkflowError(f'Could not read the export log for batch {key}. Check the local export files.') from error
 
+    def open_export_pdf(self, batch_id, filename):
+        if not PDF_FILENAME.fullmatch(filename):
+            raise WorkflowError('Select a valid exported PDF.')
+        path = self._export_directory(batch_id) / filename
+        try:
+            self._check_export_path(path)
+            if not path.is_file():
+                raise WorkflowError(f'{filename} is missing from the local batch export.')
+            os.startfile(path, 'open')
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1155:
+                import winreg
+
+                for browser in ('chrome.exe', 'msedge.exe'):
+                    try:
+                        key = rf'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{browser}'
+                        executable = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, key)
+                        if os.path.isabs(executable):
+                            os.startfile(executable, 'open', path.as_uri())
+                            return
+                    except OSError:
+                        continue
+            raise WorkflowError(f'Could not open {filename}. Check the file and your PDF app.') from error
+
 
 class MonitorPanel(ttk.Frame):
     def __init__(self, parent, monitor=None):
         super().__init__(parent, padding=(24, 18))
         self.monitor = monitor or LegacyMonitor()
         self.log_window = None
+        self.page = 1
+        self.descending = False
+        self.applied_filters = None
         ttk.Label(self, text='Monitor', font=('Segoe UI', 21, 'bold')).pack(anchor='w')
         ttk.Label(self, text='Batches in the isolated SQL fixture · actual SQL statuses').pack(anchor='w', pady=(3, 16))
         controls = ttk.Frame(self)
-        controls.pack(fill='x', pady=(0, 12))
+        controls.pack(fill='x', pady=(0, 8))
         ttk.Label(controls, text='Status').pack(side='left', padx=(0, 8))
         self.status = tk.StringVar(value=ALL_STATUSES)
         self.status_filter = ttk.Combobox(controls, textvariable=self.status, state='readonly', width=30,
                                          values=(ALL_STATUSES, 'EXPORTED'))
         self.status_filter.pack(side='left')
         self.status_filter.bind('<<ComboboxSelected>>', lambda _: self.refresh())
-        self.refresh_button = ttk.Button(controls, text='Refresh', command=self.refresh)
-        self.refresh_button.pack(side='left', padx=8)
+        ttk.Label(controls, text='Batch ID contains').pack(side='left', padx=(16, 8))
+        self.batch_search = ttk.Entry(controls, width=16)
+        self.batch_search.pack(side='left')
+        self.batch_search.bind('<Return>', lambda _: self.refresh())
         self.log_button = ttk.Button(controls, text='Open export log', command=self.open_export_log, state='disabled')
         self.log_button.pack(side='right')
+        filters = ttk.Frame(self)
+        filters.pack(fill='x', pady=(0, 12))
+        ttk.Label(filters, text='Client').pack(side='left', padx=(0, 8))
+        self.client_filter = ttk.Combobox(filters, width=30, values=(ALL_CLIENTS,))
+        self.client_filter.pack(side='left', padx=(0, 16))
+        self.client_filter.current(0)
+        self.client_filter.bind('<<ComboboxSelected>>', lambda _: self.refresh())
+        self.client_filter.bind('<Return>', lambda _: self.refresh())
+        ttk.Label(filters, text='Job').pack(side='left', padx=(0, 8))
+        self.job_filter = ttk.Combobox(filters, width=30, values=(ALL_JOBS,))
+        self.job_filter.pack(side='left')
+        self.job_filter.current(0)
+        self.job_filter.bind('<<ComboboxSelected>>', lambda _: self.refresh())
+        self.job_filter.bind('<Return>', lambda _: self.refresh())
+        dates = ttk.Frame(self)
+        dates.pack(fill='x', pady=(0, 12))
+        self.date_label = ttk.Label(dates, text='Insertion date (YYYY-MM-DD)')
+        self.date_label.pack(side='left', padx=(0, 12))
+        ttk.Label(dates, text='From').pack(side='left', padx=(0, 6))
+        self.date_from = ttk.Entry(dates, width=13)
+        self.date_from.pack(side='left', padx=(0, 12))
+        self.date_from.bind('<Return>', lambda _: self.refresh())
+        ttk.Label(dates, text='Through').pack(side='left', padx=(0, 6))
+        self.date_to = ttk.Entry(dates, width=13)
+        self.date_to.pack(side='left')
+        self.date_to.bind('<Return>', lambda _: self.refresh())
+        self.clear_filters_button = ttk.Button(dates, text='Clear Filters', command=self.clear_filters)
+        self.clear_filters_button.pack(side='right')
+        self.refresh_button = ttk.Button(dates, text='Refresh', command=self.refresh)
+        self.refresh_button.pack(side='right', padx=(12, 8))
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=('id', 'name', 'status'), show='headings', selectmode='browse')
-        for column, label, width in (('id', 'Batch ID', 135), ('name', 'Name', 480), ('status', 'SQL status', 220)):
+        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'date'),
+                                  show='headings', selectmode='browse')
+        for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
+                                     ('job', 'Job', 200), ('status', 'SQL status', 140),
+                                     ('date', 'Insertion date', 112)):
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=100)
+        self.table.heading('id', text='Batch ID ↑', command=self.toggle_batch_sort)
         self.table.pack(side='left', fill='both', expand=True)
         scrollbar = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
         scrollbar.pack(side='right', fill='y')
         self.table.configure(yscrollcommand=scrollbar.set)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
-        self.note = ttk.Label(self, wraplength=950)
-        self.note.pack(anchor='w', pady=(12, 0))
+        footer = ttk.Frame(self)
+        footer.pack(fill='x', pady=(12, 0))
+        self.next_page = ttk.Button(footer, text='Next', state='disabled', command=lambda: self.refresh(self.page + 1))
+        self.next_page.pack(side='right')
+        self.page_label = ttk.Label(footer, text='Page 1')
+        self.page_label.pack(side='right', padx=12)
+        self.previous_page = ttk.Button(footer, text='Previous', state='disabled',
+                                        command=lambda: self.refresh(self.page - 1))
+        self.previous_page.pack(side='right')
+        self.page_size_selector = ttk.Combobox(footer, state='readonly', width=5, values=PAGE_SIZES)
+        self.page_size_selector.set(str(PAGE_SIZE))
+        self.page_size_selector.pack(side='right', padx=(0, 16))
+        self.page_size_selector.bind('<<ComboboxSelected>>', lambda _: self.refresh())
+        ttk.Label(footer, text='Rows per page').pack(side='right', padx=(0, 8))
+        self.note = ttk.Label(footer, wraplength=300)
+        self.note.pack(side='left')
 
     def update_selection(self):
         self.log_button.configure(state='normal' if self.table.selection() else 'disabled')
 
-    def refresh(self):
+    def clear_filters(self):
+        for selector in (self.status_filter, self.client_filter, self.job_filter):
+            selector.current(0)
+        for entry in (self.batch_search, self.date_from, self.date_to):
+            entry.delete(0, 'end')
+        self.refresh()
+
+    def toggle_batch_sort(self):
+        self.descending = not self.descending
+        self.table.heading('id', text='Batch ID ↓' if self.descending else 'Batch ID ↑')
+        self.refresh()
+
+    def refresh(self, page=1):
+        has_next = False
         try:
             selected = self.table.selection()
             wanted = None if self.status.get() == ALL_STATUSES else self.status.get()
-            result = self.monitor.batches(wanted)
+            date_name = 'Export date' if wanted == 'EXPORTED' else 'Insertion date'
+            self.date_label.configure(text=f'{date_name} (YYYY-MM-DD)')
+            self.table.heading('date', text=date_name)
+            client = self.client_filter.get()
+            job = self.job_filter.get()
+            filters = dict(status=wanted, client=client if client.strip() and client != ALL_CLIENTS else None,
+                           job=job if job.strip() and job != ALL_JOBS else None,
+                           batch_search=self.batch_search.get().strip() or None,
+                           date_from=self.date_from.get().strip() or None,
+                           date_to=self.date_to.get().strip() or None)
+            if filters != self.applied_filters:
+                page = 1
+            result = self.monitor.batches(**filters, page=page, page_size=int(self.page_size_selector.get()),
+                                          descending=self.descending)
+            if not result['batches'] and page > 1:
+                self.refresh()
+                return
+            has_next = result['has_next']
+            self.applied_filters = filters
             states = sorted(set(result['statuses']) | {'EXPORTED'})
             self.status_filter.configure(values=(ALL_STATUSES, *states))
+            self.client_filter.configure(values=(ALL_CLIENTS, *result['clients']))
+            self.job_filter.configure(values=(ALL_JOBS, *result['jobs']))
             self.table.delete(*self.table.get_children())
             for batch in result['batches']:
                 self.table.insert('', 'end', iid=str(batch['id']),
-                                  values=(batch['id'], batch['name'], batch['sql_status']))
+                                  values=(batch['id'], batch['name'], batch['client'], batch['job'],
+                                          batch['sql_status'], batch['batch_date']))
             if selected and self.table.exists(selected[0]):
                 self.table.selection_set(selected[0])
-            self.note.configure(text=f"{len(result['batches'])} batches", foreground='#36504a')
+            count = len(result['batches'])
+            message = '1 batch on this page' if count == 1 else f'{count} batches on this page' if count else '0 batches'
+            self.note.configure(text=message, foreground='#36504a')
         except WorkflowError as error:
             # Clear stale rows on failure rather than presenting old state as current.
             self.table.delete(*self.table.get_children())
             self.note.configure(text=str(error), foreground='#94252f')
+            page = 1
+        self.page = page
+        self.page_label.configure(text=f'Page {page}')
+        self.previous_page.configure(state='normal' if page > 1 else 'disabled')
+        self.next_page.configure(state='normal' if has_next else 'disabled')
         self.update_selection()
 
     def open_export_log(self):
@@ -116,6 +250,35 @@ class MonitorPanel(ttk.Frame):
         self.log_window.title(f'Export log — batch {batch_id}')
         self.log_window.geometry('900x600')
         ttk.Label(self.log_window, text=f'.local/legacy-pdf/{batch_id}/export-log.json', padding=12).pack(anchor='w')
+
+        pdfs = ttk.Frame(self.log_window, padding=(12, 0, 12, 12))
+        pdfs.pack(fill='x')
+        ttk.Label(pdfs, text='Exported PDFs').pack(anchor='w', pady=(0, 4))
+        picker = ttk.Frame(pdfs)
+        picker.pack(fill='x')
+        selection = tk.StringVar(master=self.log_window, value='')
+        filenames = [entry['pdf'] for entry in json.loads(text)['documents']
+                     if isinstance(entry, dict) and isinstance(entry.get('pdf'), str)
+                     and PDF_FILENAME.fullmatch(entry['pdf'])]
+        selected_pdf = ttk.Combobox(picker, textvariable=selection, values=filenames, width=30,
+                                    state='readonly' if filenames else 'disabled')
+        selected_pdf.pack(side='left')
+        if filenames:
+            selected_pdf.current(0)
+        note = ttk.Label(pdfs, text='' if filenames else 'This log has no PDF filenames to open.')
+
+        def open_pdf():
+            filename = selection.get()
+            try:
+                self.monitor.open_export_pdf(batch_id, filename)
+            except WorkflowError as error:
+                note.configure(text=str(error), foreground='#94252f')
+            else:
+                note.configure(text=f'Sent {filename} to your PDF viewer.', foreground='#245946')
+
+        ttk.Button(picker, text='Open PDF', command=open_pdf,
+                   state='normal' if filenames else 'disabled').pack(side='left', padx=(8, 0))
+        note.pack(anchor='w', pady=(4, 0))
         self.log_text = ScrolledText(self.log_window, wrap='none', font=('Consolas', 10))
         self.log_text.pack(fill='both', expand=True, padx=12, pady=(0, 12))
         self.log_text.insert('1.0', text)

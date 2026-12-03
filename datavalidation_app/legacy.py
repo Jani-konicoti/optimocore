@@ -20,16 +20,47 @@ class LegacyWorkspace:
         self.snapshot = None
 
     @classmethod
-    def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False,
+    def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
                process_name=None, process_id=None, statuses=None):
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
                         process_name=process_name, process_id=process_id)
         if statuses is not None:
             workspace.request('create-workflow', statuses=statuses)
         else:
-            action = ('create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
+            action = ('create-grouped' if grouped else 'create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
                       'create-hooks' if hooks else 'create-scripted' if scripted else 'create')
             workspace.request(action)
+        return workspace
+
+    @classmethod
+    def import_tiff_folder(cls, folder):
+        try:
+            from PIL import Image
+        except ImportError as error:
+            raise WorkflowError('TIFF folder import requires Pillow.') from error
+        path = Path(folder)
+        try:
+            scans = sorted((file for file in path.iterdir() if file.is_file()
+                            and file.suffix.lower() in ('.tif', '.tiff')),
+                           key=lambda file: (file.name.casefold(), file.name))
+        except OSError as error:
+            raise WorkflowError('Choose a readable folder containing TIFF files.') from error
+        if not scans:
+            raise WorkflowError('The selected folder contains no TIFF files.')
+        for scan in scans:
+            try:
+                if scan.is_symlink() or scan.is_junction():
+                    raise OSError('Linked scan')
+                with Image.open(scan) as image:
+                    if image.format != 'TIFF':
+                        raise OSError('Unexpected image format')
+                    for frame in range(image.n_frames):
+                        image.seek(frame)
+                        image.load()
+            except (OSError, EOFError, ValueError, Image.DecompressionBombError) as error:
+                raise WorkflowError(f'Cannot import {scan.name} as a readable TIFF.') from error
+        workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
+        workspace.request('import-tiff-folder', scan_paths=[str(scan.resolve()) for scan in scans])
         return workspace
 
     def request(self, action, **arguments):
@@ -69,6 +100,23 @@ class LegacyWorkspace:
     def open_batch(self, batch_id):
         self.require_batch(batch_id)
         self.request('open')
+
+    def reorder_pages(self, batch_id, position, order, previous_order):
+        self.require_batch(batch_id)
+        return self.request('reorder-pages', position=position, order=order, previous_order=previous_order)['page_order']
+
+    def regroup_pages(self, batch_id, groups, previous_groups):
+        self.require_batch(batch_id)
+        self.request('regroup-pages', groups=groups, previous_groups=previous_groups)
+        self.snapshot = self.request('read')
+        return self.snapshot['documents']
+
+    def split_document(self, batch_id, position, page, groups, previous_groups):
+        self.require_batch(batch_id)
+        result = self.request('split-document', position=position, split_at=page, groups=groups,
+                              previous_groups=previous_groups)
+        self.snapshot = self.request('read')
+        return next(doc['position'] for doc in self.snapshot['documents'] if doc['document'] == result['document'])
 
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None):
         self.require_batch(batch_id)

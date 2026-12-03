@@ -16,6 +16,7 @@ if __name__ == '__main__':
     mode.add_argument('--export-pdf', metavar='BATCH_ID', type=int,
                       help='Export a completed isolated legacy batch to PDFs.')
     mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
+    mode.add_argument('--import-tiff-folder', metavar='FOLDER', help='Import and open TIFFs on the isolated fixture.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
     parser.add_argument('--process-id', type=int, help='Set or verify the selected legacy process ID.')
     parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
@@ -26,7 +27,7 @@ if __name__ == '__main__':
         parser.error('--statuses requires --legacy-fixture new-workflow.')
     if any(value is not None for value in selectors.values()) and (
         not (args.legacy_fixture or args.export_pdf)
-        or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill')
+        or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill', 'new-grouped')
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
@@ -44,12 +45,17 @@ if __name__ == '__main__':
             destination = export_batch(LegacyWorkspace(args.export_pdf, **selectors))
             print(f'Exported PDFs to {destination}')
             raise SystemExit(0)
-        if args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi', 'new-fill'):
+        if args.import_tiff_folder:
+            workspace = LegacyWorkspace.import_tiff_folder(args.import_tiff_folder)
+            print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
+        elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
+                                   'new-fill', 'new-grouped'):
             workspace = LegacyWorkspace.create(scripted=args.legacy_fixture == 'new-scripted',
                                                hooks=args.legacy_fixture == 'new-hooks',
                                                picker=args.legacy_fixture == 'new-picker',
                                                multi=args.legacy_fixture == 'new-multi',
                                                fill=args.legacy_fixture == 'new-fill',
+                                               grouped=args.legacy_fixture == 'new-grouped',
                                                statuses=(args.statuses or CUSTOM_STATUSES)
                                                if args.legacy_fixture == 'new-workflow' else None,
                                                **selectors)
@@ -62,7 +68,9 @@ if __name__ == '__main__':
         parser.exit(1, f'{error}\n')
     root = Tk()
     try:
-        ValidationApp(root, workspace, legacy=bool(args.legacy_fixture))
+        app = ValidationApp(root, workspace, legacy=bool(args.legacy_fixture or args.import_tiff_folder))
+        if args.import_tiff_folder:
+            app.run(app.open_batch)
     except WorkflowError as error:
         root.destroy()
         parser.exit(1, f'{error}\n')

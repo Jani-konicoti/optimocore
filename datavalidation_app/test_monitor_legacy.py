@@ -1,5 +1,7 @@
-"""Opt-in SQL/Jet/Tk Monitor round trip; writes only fresh disposable clones."""
+"""Opt-in SQL/Jet/Tk checks for Monitor on the marked isolated fixture."""
 
+from argparse import ArgumentParser
+from datetime import date, timedelta
 import hashlib
 import json
 import os
@@ -12,7 +14,7 @@ from PIL import Image
 from pypdf import PdfReader
 
 from datavalidation_app.legacy import LegacyWorkspace
-from datavalidation_app.monitor import ALL_STATUSES, LegacyMonitor
+from datavalidation_app.monitor import ALL_CLIENTS, ALL_JOBS, ALL_STATUSES, LegacyMonitor, MonitorPanel
 from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.ui import ValidationApp
 
@@ -40,6 +42,7 @@ def exercise():
     try:
         app = ValidationApp(root, workspace, legacy=True)
         monitor = app.monitor
+        monitor.batch_search.insert(0, batch_id)
         monitor.refresh_button.invoke()
         assert monitor.table.set(batch_id, 'status') == 'READY'
         assert monitor.table.set(batch_id, 'id') == batch_id
@@ -100,7 +103,10 @@ def exercise():
         monitor.log_window.destroy()
         monitor.status.set(ALL_STATUSES)
         monitor.refresh_button.invoke()
-        assert monitor.table.exists(batch_id) and monitor.table.exists('1001')
+        assert monitor.table.exists(batch_id)
+        monitor.batch_search.delete(0, 'end')
+        monitor.refresh_button.invoke()
+        assert monitor.table.exists('1001')
         monitor.status.set("DONE' OR 1=1--")
         monitor.refresh_button.invoke()
         assert not monitor.table.get_children(), 'Status filter did not use equality parameters'
@@ -112,6 +118,7 @@ def exercise():
                                         statuses=('Awaiting review', 'Reviewing', 'Review paused', 'Ready for export'))
         assert custom.batches()[0]['process_id'] == custom.process_id != custom.batch_id
         monitor.status.set('Awaiting review')
+        monitor.batch_search.insert(0, str(custom.batch_id))
         monitor.refresh_button.invoke()
         assert monitor.table.set(str(custom.batch_id), 'status') == 'Awaiting review'
         assert fingerprint_source() == before, 'Source batch 1001 or its scans/data changed'
@@ -125,5 +132,191 @@ def exercise():
         root.destroy()
 
 
+def exercise_filters(batch_id):
+    root = Tk()
+    root.withdraw()
+    try:
+        monitor = MonitorPanel(root)
+        monitor.refresh_button.invoke()
+        unfiltered_rows = monitor.table.get_children()
+        assert '1001' in unfiltered_rows
+        monitor.batch_search.insert(0, batch_id)
+        monitor.status.set('EXPORTED')
+        monitor.refresh_button.invoke()
+        assert monitor.table.exists(batch_id), monitor.note.cget('text')
+        client = monitor.table.set(batch_id, 'client')
+        job = monitor.table.set(batch_id, 'job')
+        assert client and client in monitor.client_filter.cget('values')
+        assert job and job in monitor.job_filter.cget('values')
+
+        for chosen_client, chosen_job, expected in (
+            (client, job, True),
+            (client + ' (missing)', job, False),
+            (client, job + ' (missing)', False),
+            (client + ' (missing)', job + ' (missing)', False),
+            ("' OR 1=1--", job, False),
+            (client, job, True),
+            ('', '', True),
+        ):
+            monitor.client_filter.set(chosen_client)
+            monitor.job_filter.set(chosen_job)
+            monitor.refresh_button.invoke()
+            assert monitor.table.exists(batch_id) == expected, monitor.note.cget('text')
+            assert all(monitor.table.set(row, 'status') == 'EXPORTED' for row in monitor.table.get_children())
+            if expected:
+                monitor.table.selection_set(batch_id)
+                monitor.update_selection()
+                assert monitor.log_button.instate(('!disabled',))
+            else:
+                assert monitor.note.cget('text') == '0 batches'
+                assert not monitor.table.selection()
+                assert monitor.log_button.instate(('disabled',))
+
+        monitor.log_button.invoke()
+        log = json.loads(monitor.log_text.get('1.0', 'end-1c'))
+        assert str(log['batch_id']) == batch_id
+        print(f'PASS: EXPORTED batch {batch_id} matched both filters, disappeared on either mismatch, and reopened its log.')
+
+        monitor.client_filter.set(client)
+        monitor.job_filter.set(job)
+        for search, expected in ((batch_id, True), (batch_id[2:6], True),
+                                 (f'{batch_id}0', False), ('%', False), ('', True), (batch_id, True)):
+            monitor.batch_search.delete(0, 'end')
+            monitor.batch_search.insert(0, search)
+            monitor.refresh_button.invoke()
+            assert monitor.table.exists(batch_id) == expected, (search, monitor.note.cget('text'))
+            assert all(monitor.table.set(row, 'status') == 'EXPORTED' for row in monitor.table.get_children())
+            if search == batch_id:
+                assert monitor.table.get_children() == (batch_id,)
+            if not expected:
+                assert monitor.note.cget('text') == '0 batches'
+                assert not monitor.table.selection()
+                assert monitor.log_button.instate(('disabled',))
+        monitor.status.set('DONE')
+        monitor.refresh_button.invoke()
+        assert not monitor.table.get_children()
+        print(f'PASS: EXPORTED batch {batch_id} matched full and partial ID searches and disappeared for nonmatches.')
+
+        monitor.status.set('EXPORTED')
+        monitor.refresh_button.invoke()
+        assert monitor.table.heading('date', 'text') == 'Export date'
+        exported = date.fromisoformat(monitor.table.set(batch_id, 'date'))
+        before = (exported - timedelta(days=1)).isoformat()
+        after = (exported + timedelta(days=1)).isoformat()
+        day = exported.isoformat()
+        for start, end, expected in ((day, day, True), (before, before, False), (after, after, False),
+                                     (day, '', True), ('', day, True), ('', before, False),
+                                     (after, before, False), ('2026-02-30', '', False), ('', '', True)):
+            for field, value in ((monitor.date_from, start), (monitor.date_to, end)):
+                field.delete(0, 'end')
+                field.insert(0, value)
+            monitor.refresh_button.invoke()
+            assert monitor.table.exists(batch_id) == expected, (start, end, monitor.note.cget('text'))
+            assert all(monitor.table.set(row, 'status') == 'EXPORTED' for row in monitor.table.get_children())
+            if start == after and end == before:
+                assert 'start date' in monitor.note.cget('text')
+            elif start == '2026-02-30':
+                assert 'YYYY-MM-DD' in monitor.note.cget('text')
+            elif not expected:
+                assert monitor.note.cget('text') == '0 batches'
+        print(f'PASS: EXPORTED batch {batch_id} matched its export day {day} and disappeared outside the range.')
+
+        monitor.client_filter.set(client + ' (missing)')
+        monitor.job_filter.set(job + ' (missing)')
+        monitor.date_from.insert(0, before)
+        monitor.date_to.insert(0, before)
+        monitor.refresh_button.invoke()
+        assert monitor.note.cget('text') == '0 batches'
+        assert not monitor.table.exists(batch_id)
+        monitor.clear_filters_button.invoke()
+        assert monitor.status.get() == ALL_STATUSES
+        assert monitor.client_filter.get() == ALL_CLIENTS
+        assert monitor.job_filter.get() == ALL_JOBS
+        assert not any(field.get() for field in (monitor.batch_search, monitor.date_from, monitor.date_to))
+        assert monitor.table.heading('date', 'text') == 'Insertion date'
+        assert monitor.table.get_children() == unfiltered_rows
+        assert monitor.page == 1
+        print('PASS: Clear Filters restored the first unfiltered page.')
+
+        paged = MonitorPanel(root)
+        paged.status.set('EXPORTED')
+        paged.refresh_button.invoke()
+        assert paged.page_size_selector.get() == '25'
+        expected_rows = paged.table.get_children()
+        assert batch_id in expected_rows and expected_rows == tuple(sorted(expected_rows))
+        paged.page_size_selector.set('2')
+        paged.page_size_selector.event_generate('<<ComboboxSelected>>')
+        assert paged.previous_page.instate(('disabled',))
+        assert paged.next_page.instate(('!disabled',)), 'Fixture must have at least three exported batches'
+        pages = []
+        target_page = None
+        while True:
+            rows = paged.table.get_children()
+            assert 0 < len(rows) <= 2
+            pages.append(rows)
+            assert all(paged.table.set(row, 'status') == paged.status.get() == 'EXPORTED' for row in rows)
+            assert paged.page_label.cget('text') == f'Page {len(pages)}'
+            if batch_id in rows:
+                target_page = paged.page
+                paged.table.selection_set(batch_id)
+                paged.update_selection()
+                paged.log_button.invoke()
+                assert str(json.loads(paged.log_text.get('1.0', 'end-1c'))['batch_id']) == batch_id
+            if paged.next_page.instate(('disabled',)):
+                break
+            paged.next_page.invoke()
+        assert target_page is not None and tuple(row for rows in pages for row in rows) == expected_rows
+        paged.previous_page.invoke()
+        assert paged.table.get_children() == pages[-2]
+        assert paged.next_page.instate(('!disabled',))
+        paged.batch_search.insert(0, batch_id)
+        paged.next_page.invoke()
+        assert paged.page == 1 and paged.table.get_children() == (batch_id,)
+        assert paged.previous_page.instate(('disabled',)) and paged.next_page.instate(('disabled',))
+        paged.batch_search.delete(0, 'end')
+        paged.refresh_button.invoke()
+        paged.next_page.invoke()
+        assert paged.page == 2
+        paged.page_size_selector.set('50')
+        paged.page_size_selector.event_generate('<<ComboboxSelected>>')
+        assert paged.page == 1 and paged.status.get() == 'EXPORTED'
+        assert paged.table.get_children() == expected_rows
+        assert paged.previous_page.instate(('disabled',)) and paged.next_page.instate(('disabled',))
+        print(f'PASS: EXPORTED batch {batch_id} opened on page {target_page} at 2 rows per page and page 1 at 50.')
+
+        paged.page_size_selector.set('2')
+        paged.page_size_selector.event_generate('<<ComboboxSelected>>')
+        paged.next_page.invoke()
+        sort_command = paged.table.heading('id', 'command')
+        paged.table.tk.call(sort_command)
+        assert paged.page == 1 and paged.status.get() == 'EXPORTED'
+        assert paged.table.heading('id', 'text') == 'Batch ID ↓'
+        descending_rows = expected_rows[::-1]
+        for offset in range(0, len(descending_rows), 2):
+            rows = paged.table.get_children()
+            assert rows == descending_rows[offset:offset + 2]
+            assert all(paged.table.set(row, 'status') == 'EXPORTED' for row in rows)
+            if batch_id in rows:
+                paged.table.selection_set(batch_id)
+                paged.update_selection()
+                paged.log_button.invoke()
+                assert str(json.loads(paged.log_text.get('1.0', 'end-1c'))['batch_id']) == batch_id
+            if offset + 2 < len(descending_rows):
+                paged.next_page.invoke()
+        assert paged.next_page.instate(('disabled',))
+        paged.table.tk.call(sort_command)
+        assert paged.page == 1 and paged.table.get_children() == expected_rows[:2]
+        assert paged.table.heading('id', 'text') == 'Batch ID ↑'
+        print(f'PASS: EXPORTED batch {batch_id} and its log were reachable in both Batch ID sort orders.')
+    finally:
+        root.destroy()
+
+
 if __name__ == '__main__':
-    exercise()
+    parser = ArgumentParser()
+    parser.add_argument('--filter-batch', help='Check filters on an existing exported fixture batch without writing.')
+    args = parser.parse_args()
+    if args.filter_batch:
+        exercise_filters(args.filter_batch)
+    else:
+        exercise()

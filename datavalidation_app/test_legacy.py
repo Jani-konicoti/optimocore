@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from tkinter import Tk
 from unittest.mock import patch
 
@@ -22,11 +23,33 @@ def check_published(workspace, state, locked, expected, sql_states):
     assert [(row['value'], row['status']) for row in published['documents']] == expected
 
 
-def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *, verify_export=False):
+def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *, verify_export=False,
+             verify_pages=False, verify_grouped=False, verify_regroup=False):
     sql_states = dict(zip(('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), statuses, strict=True))
     source = Path('.local/documents/1001/Data.mdb')
     with source.open('rb') as stream:
         before = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if verify_pages:
+        from PIL import Image
+
+        original = source.with_name('reference.tif')
+        original_hash = hashlib.sha256(original.read_bytes()).hexdigest()
+        scan = Path('.local/legacy-validation') / str(workspace.batch_id) / 'reference.tif'
+        document = workspace.request('published')['documents'][0]
+        assert Path(document['image']).resolve() == scan.resolve()
+        second_page = (106, 45, 130)
+        second = Image.new('RGB', (32, 48), second_page)
+        if verify_grouped:
+            extra = scan.with_name('reference-page-3.tif')
+            assert [Path(path).resolve() for path in document['images']] == [scan.resolve(), extra.resolve()]
+            second.save(extra)
+        else:
+            with TemporaryDirectory(dir=scan.parent) as staging:
+                edited = Path(staging) / scan.name
+                with Image.open(scan) as image:
+                    first = image.convert('RGB')
+                first.save(edited, save_all=True, append_images=[second])
+                edited.replace(scan)
     root = Tk()
     root.withdraw()
     try:
@@ -55,6 +78,83 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
             assert not (OUTPUT_ROOT / str(workspace.batch_id)).exists()
         app.open_button.invoke()
         assert app.active and app.value.get() == 'ABCD' and app.scan is not None
+        if verify_pages:
+            assert app.page_label.cget('text') == 'Page 1 of 2'
+            assert app.previous_scan_page.instate(('disabled',))
+            app.value.set('1234')
+            app.next_scan_page.invoke()
+            assert app.page_label.cget('text') == 'Page 2 of 2'
+            assert app.scan.getpixel((0, 0)) == second_page and app.next_scan_page.instate(('disabled',))
+            assert app.position == 1 and app.value.get() == '1234'
+            app.previous_scan_page.invoke()
+            assert app.page_index == 0 and app.value.get() == '1234'
+            app.review_tabs.select(app.thumbnail_tab)
+            root.update()
+            assert set(app.thumbnail_buttons) == {(1, 0), (1, 1), (2, 0)}
+            assert all(button.cget('image') for button in app.thumbnail_buttons.values())
+            if verify_grouped:
+                assert [(Path(path).name, frame) for path, frame in app.scan_pages] == [
+                    ('reference.tif', 0), ('reference-page-3.tif', 0),
+                ]
+                app.thumbnail_buttons[1, 0].invoke()
+                with Image.open(scan) as image:
+                    assert app.scan.tobytes() == image.convert('RGB').tobytes()
+            app.thumbnail_buttons[1, 1].invoke()
+            assert app.review_tabs.select() == str(app.scan_tab)
+            assert app.thumbnail_selection.get() == '1:1'
+            assert app.scan.getpixel((0, 0)) == second_page and app.value.get() == '1234'
+            app.review_tabs.select(app.thumbnail_tab)
+            app.thumbnail_buttons[2, 0].invoke()
+            assert app.position == 2 and app.page_index == 0 and app.value.get() == 'WXYZ'
+            app.value.set('5678')
+            app.review_tabs.select(app.thumbnail_tab)
+            app.thumbnail_buttons[1, 1].invoke()
+            assert app.position == 1 and app.value.get() == '1234'
+            assert app.scan.getpixel((0, 0)) == second_page
+            app.review_tabs.select(app.thumbnail_tab)
+            app.thumbnail_buttons[2, 0].invoke()
+            assert app.position == 2 and app.value.get() == '5678'
+            if not verify_regroup:
+                app.value.set('WXYZ')
+            app.review_tabs.select(app.thumbnail_tab)
+            app.thumbnail_buttons[1, 1].invoke()
+            assert [row['value'] for row in workspace.request('read')['documents']] == ['ABCD', 'WXYZ']
+            if verify_grouped:
+                app.value.set('1234')
+                app.review_tabs.select(app.thumbnail_tab)
+                root.deiconify()
+                root.update()
+                source_tile = app.thumbnail_buttons[1, 1]
+                target = (2, 0) if verify_regroup else (1, 0)
+                target_tile = app.thumbnail_buttons[target]
+                x0 = source_tile.winfo_rootx() + source_tile.winfo_width() // 2
+                y0 = source_tile.winfo_rooty() + source_tile.winfo_height() // 2
+                x1 = target_tile.winfo_rootx() + target_tile.winfo_width() // 2
+                y1 = target_tile.winfo_rooty() + target_tile.winfo_height() // 2
+                source_tile.event_generate('<ButtonPress-1>', rootx=x0, rooty=y0)
+                source_tile.event_generate('<Motion>', state=0x0100, rootx=x1, rooty=y1)
+                assert app.thumbnail_drop_target == target, (app.thumbnail_drag, x0, y0, x1, y1)
+                source_tile.event_generate('<ButtonRelease-1>', rootx=x1, rooty=y1)
+                assert app.position == 1 and app.value.get() == '1234'
+                if verify_regroup:
+                    assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0', '2:0']], app.note.cget('text')
+                    assert set(app.thumbnail_buttons) == {(1, 0), (2, 0), (2, 1)}
+                    assert workspace.request('published')['documents'][0]['page_group'] is None
+                    saved = workspace.request('read')['documents']
+                    assert [doc['value'] for doc in saved] == ['ABCD', 'WXYZ']
+                    app.thumbnail_buttons[2, 0].invoke()
+                    assert app.position == 2 and app.value.get() == '5678'
+                    assert app.scan.getpixel((0, 0)) == second_page
+                    app.value.set('WXYZ')
+                    app.review_tabs.select(app.thumbnail_tab)
+                else:
+                    assert app.records[0]['page_order'] == [1, 0], app.note.cget('text')
+                    assert app.scan.getpixel((0, 0)) == second_page and app.page_index == 0
+                    assert workspace.request('published')['documents'][0]['page_order'] is None
+                app.thumbnail_buttons[1, 0].invoke()
+                assert app.position == 1 and app.value.get() == '1234'
+                root.withdraw()
+            app.value.set('ABCD')
         app.confirm_button.invoke()
         assert 'exactly four digits' in app.note.cget('text')
         if hooks:
@@ -74,13 +174,22 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         app.value.set('1234')
         app.confirm_button.invoke()
         assert 'saved' in app.note.cget('text'), app.note.cget('text')
+        if verify_pages and not verify_regroup:
+            assert app.page_index == (0 if verify_grouped else 1) and app.scan.getpixel((0, 0)) == second_page
         if hooks:
             assert app.field_message.cget('text') == 'REFERENCE CHECK PASSED.'
         check_published(workspace, 'IN_VALIDATION', True, [('ABCD', 1), ('WXYZ', 1)], sql_states)
         app.next.invoke()
         assert app.position == 2 and app.scan is not None and app.value.get() == 'WXYZ'
+        if verify_pages and not verify_regroup:
+            assert app.page_index == 0 and app.page_count == 1
+            assert app.page_controls.winfo_manager() == ''
         app.pause_button.invoke()
         check_published(workspace, 'PAUSED', False, [('1234', 0), ('WXYZ', 1)], sql_states)
+        if verify_regroup:
+            assert [doc['page_group'] for doc in workspace.request('published')['documents']] == [['1:0'], ['3:0', '2:0']]
+        elif verify_grouped:
+            assert workspace.request('published')['documents'][0]['page_order'] == [1, 0]
         assert app.open_button.cget('text') == 'Resume batch'
         assert app.queue.set(str(workspace.batch_id), 'state') == sql_states['PAUSED']
     finally:
@@ -95,9 +204,16 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         app = ValidationApp(root, workspace, legacy=True)
         app.open_button.invoke()
         assert app.active and app.position == 2
+        if verify_regroup:
+            assert app.page_count == 2 and app.scan.getpixel((0, 0)) == second_page
         check_published(workspace, 'IN_VALIDATION', True, [('1234', 0), ('WXYZ', 1)], sql_states)
         app.previous.invoke()
         assert app.value.get() == '1234'
+        if verify_pages and not verify_regroup:
+            assert app.page_label.cget('text') == 'Page 1 of 2'
+            if not verify_grouped:
+                app.next_scan_page.invoke()
+            assert app.scan.getpixel((0, 0)) == second_page
         app.next.invoke()
         app.confirm_button.invoke()
         assert 'exactly four digits' in app.note.cget('text')
@@ -114,7 +230,8 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         assert not app.active
         if verify_export:
             assert app.export_button.instate(('!disabled',))
-            check_export_failures(workspace, sql_states)
+            if not verify_regroup:
+                check_export_failures(workspace, sql_states)
             app.export_button.invoke()
             assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
             assert app.export_button.instate(('disabled',))
@@ -126,6 +243,13 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         root.destroy()
     with source.open('rb') as stream:
         assert hashlib.file_digest(stream, 'sha256').hexdigest() == before
+    if verify_pages:
+        assert hashlib.sha256(original.read_bytes()).hexdigest() == original_hash
+        print(f'PASS: batch {workspace.batch_id} thumbnail clicks selected the right pages and preserved field drafts.')
+        if verify_regroup:
+            print(f'PASS: batch {workspace.batch_id} moved a page to document 2 and published that grouping to Jet and PDF.')
+        elif verify_grouped:
+            print(f'PASS: batch {workspace.batch_id} thumbnail drag persisted [1, 0] through pause, reopen and PDF export.')
     mode = 'PreProc/PostProc' if hooks else 'scripted' if scripted else 'script-free'
     status = 'EXPORTED' if verify_export else sql_states['DONE']
     print(f"PASS: {mode} legacy batch {workspace.batch_id} reached unlocked {status} "
@@ -192,26 +316,172 @@ def check_export(workspace):
     documents = workspace.request('published')['documents']
     paths = sorted(destination.glob('*.pdf'))
     assert sorted(file.name for file in destination.iterdir()) == [
-        'document-0001.pdf', 'document-0002.pdf', 'export-log.json',
+        *(f"document-{doc['position']:04d}.pdf" for doc in documents), 'export-log.json',
     ]
     log = json.loads((destination / 'export-log.json').read_text(encoding='utf-8'))
     assert (log['batch_id'], log['event']) == (workspace.batch_id, 'pdfs_saved')
     digests = []
-    for file, document in zip(paths, documents, strict=True):
+    for file, document, entry in zip(paths, documents, log['documents'], strict=True):
         reader = PdfReader(file)
         assert reader.metadata.title == f"Batch {workspace.batch_id} / Document {document['position']}"
-        with Image.open(document['image']) as scan:
-            assert len(reader.pages) == scan.n_frames
-            for page, frame in zip(reader.pages, ImageSequence.Iterator(scan), strict=True):
-                assert len(page.images) == 1
-                exported = page.images[0].image.convert('RGB')
-                assert exported.size == frame.size
-                assert ImageChops.difference(exported, frame.convert('RGB')).getbbox() is None
+        sources = [Path(path) for path in document.get('images') or (document['image'],)]
+        frames = []
+        for source in sources:
+            with Image.open(source) as scan:
+                frames.extend(frame.convert('RGB') for frame in ImageSequence.Iterator(scan))
+        order = document.get('page_order')
+        assert entry.get('page_order') == order
+        expected_frames = [frames[index] for index in order] if order else frames
+        group = document.get('page_group')
+        assert entry.get('page_group') == group
+        if group:
+            expected_frames = []
+            for page in document['pages']:
+                with Image.open(page['image']) as scan:
+                    scan.seek(page['frame'])
+                    expected_frames.append(scan.convert('RGB'))
+        for page, frame in zip(reader.pages, expected_frames, strict=True):
+            assert len(page.images) == 1
+            exported = page.images[0].image.convert('RGB')
+            assert exported.size == frame.size
+            assert ImageChops.difference(exported, frame).getbbox() is None
+        assert len(reader.pages) == entry['pages'] == len(expected_frames)
+        if len(sources) > 1:
+            assert entry['sources'] == [{'source': source.name,
+                                         'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest()}
+                                        for source in sources]
         digests.append(hashlib.sha256(file.read_bytes()).hexdigest())
     assert [doc['pdf_sha256'] for doc in log['documents']] == digests
     assert export_batch(workspace) == destination
     assert [hashlib.sha256(file.read_bytes()).hexdigest() for file in paths] == digests
-    print(f'PASS: batch {workspace.batch_id} has two matching PDFs and an export log. A repeat export kept the file hashes.')
+    print(f'PASS: batch {workspace.batch_id} has {len(paths)} matching PDFs and an export log. Retry kept their hashes.')
+
+
+def exercise_split(workspace):
+    from PIL import Image
+
+    source = Path('.local/documents/1001/Data.mdb')
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    original = workspace.request('published')['documents']
+    extra = Path(original[0]['images'][1])
+    color = (103, 45, 133)
+    Image.new('RGB', (32, 48), color).save(extra)
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, workspace, legacy=True)
+        app.open_button.invoke()
+        assert app.active and app.split_button.instate(('disabled',))
+        app.value.set('1234')
+        app.confirm_button.invoke()
+        app.next.invoke()
+        app.value.set('5678')
+        app.previous.invoke()
+        app.value.set('4321')
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        app.thumbnail_buttons[1, 1].invoke()
+        assert app.scan.getpixel((0, 0)) == color and app.split_button.instate(('!disabled',))
+        app.split_button.invoke()
+        assert [doc['document'] for doc in app.records] == [1, 3, 2], app.note.cget('text')
+        assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0'], ['2:0']]
+        assert [(doc['value'], doc['status']) for doc in app.records] == [('1234', 0), ('1234', 1), ('WXYZ', 1)]
+        assert app.position == 2 and app.page_index == 0 and app.scan.getpixel((0, 0)) == color
+        assert app.value.get() == '4321' and app.finish_button.instate(('disabled',))
+        app.next.invoke()
+        assert app.value.get() == '5678'
+        app.confirm_button.invoke()
+        app.previous.invoke()
+        assert app.value.get() == '4321'
+        app.value.set('2468')
+        app.confirm_button.invoke()
+        app.previous.invoke()
+        assert app.value.get() == '4321'
+        app.confirm_button.invoke()
+        app.pause_button.invoke()
+        check_published(workspace, 'PAUSED', False, [('4321', 0), ('2468', 0), ('5678', 0)], {'PAUSED': 'PAUSED'})
+    finally:
+        root.destroy()
+
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, LegacyWorkspace(workspace.batch_id), legacy=True)
+        app.open_button.invoke()
+        assert [doc['document'] for doc in app.records] == [1, 3, 2]
+        app.finish_button.invoke()
+        app.export_button.invoke()
+        assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
+        check_published(workspace, 'EXPORTED', False, [('4321', 0), ('2468', 0), ('5678', 0)],
+                        {'EXPORTED': 'EXPORTED'})
+        check_export(workspace)
+    finally:
+        root.destroy()
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+    print(f'PASS: batch {workspace.batch_id} split at the selected thumbnail, kept all drafts, and exported three documents.')
+
+
+def exercise_tiff_import():
+    from PIL import Image
+
+    template = Path('.local/documents/1001/Data.mdb')
+    template_hash = hashlib.sha256(template.read_bytes()).hexdigest()
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        with (folder / 'readme.txt').open('w', encoding='utf-8') as stream:
+            stream.write('Ignore non-TIFF files.')
+        try:
+            LegacyWorkspace.import_tiff_folder(folder)
+        except WorkflowError as error:
+            assert 'no TIFF files' in str(error)
+        else:
+            raise AssertionError('A folder without TIFF files was accepted.')
+        corrupt = folder / 'broken.tif'
+        corrupt.write_text('Not a TIFF.', encoding='utf-8')
+        try:
+            LegacyWorkspace.import_tiff_folder(folder)
+        except WorkflowError as error:
+            assert 'readable TIFF' in str(error)
+        else:
+            raise AssertionError('An invalid scan was accepted.')
+        corrupt.unlink()
+
+        colors = [(173, 45, 30), (32, 102, 170), (68, 119, 52), (145, 38, 168)]
+        Image.new('RGB', (36, 44), colors[3]).save(folder / '03.tif')
+        Image.new('RGB', (36, 44), colors[0]).save(folder / '01.tif')
+        Image.new('RGB', (36, 44), colors[1]).save(folder / '02.TIFF', save_all=True,
+                                                   append_images=[Image.new('RGB', (36, 44), colors[2])])
+        inputs = sorted(folder.glob('0*'))
+        digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs]
+        workspace = LegacyWorkspace.import_tiff_folder(folder)
+        print(f'Testing imported isolated batch {workspace.batch_id}.', flush=True)
+        published = workspace.request('published')
+        assert published['batch']['state'] == 'READY'
+        documents = published['documents']
+        assert [doc['value'] for doc in documents] == ['', '', '']
+        assert [hashlib.sha256(Path(doc['image']).read_bytes()).hexdigest() for doc in documents] == digests
+
+        root = Tk()
+        root.withdraw()
+        try:
+            app = ValidationApp(root, workspace, legacy=True)
+            app.open_button.invoke()
+            assert app.active and len(app.records) == 3 and app.position == 1
+            app.review_tabs.select(app.thumbnail_tab)
+            root.update()
+            for key, color in zip(((1, 0), (2, 0), (2, 1), (3, 0)), colors, strict=True):
+                app.thumbnail_buttons[key].invoke()
+                assert app.position == key[0] and app.page_index == key[1]
+                assert app.scan.getpixel((0, 0)) == color and app.value.get() == ''
+            app.value.set('1234')
+            app.confirm_button.invoke()
+            app.pause_button.invoke()
+            check_published(workspace, 'PAUSED', False, [('', 1), ('', 1), ('1234', 0)], {'PAUSED': 'PAUSED'})
+        finally:
+            root.destroy()
+        assert [hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs] == digests
+    assert hashlib.sha256(template.read_bytes()).hexdigest() == template_hash
+    print(f'PASS: imported batch {workspace.batch_id} opened in DataValidation with three documents and four TIFF pages.')
 
 
 def exercise_multiple_fields(workspace):
@@ -235,6 +505,14 @@ def exercise_multiple_fields(workspace):
         assert [(f['value'], f['status']) for f in pending['fields']] == [('ABCD', 1), ('BAD', 1)]
         app.field_inputs[box].set('101')
         app.field_inputs[reference].set('1234')
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        app.thumbnail_buttons[2, 0].invoke()
+        assert app.position == 2 and app.field_inputs[reference].get() == 'WXYZ'
+        app.review_tabs.select(app.thumbnail_tab)
+        app.thumbnail_buttons[1, 0].invoke()
+        assert app.position == 1 and app.field_inputs[reference].get() == '1234'
+        assert app.field_inputs[box].get() == '101'
         app.field_buttons[reference].invoke()
         assert app.field_inputs[box].get() == '101'
         app.pause_button.invoke()
@@ -401,22 +679,36 @@ if __name__ == '__main__':
     modes.add_argument('--multi', action='store_true', help='Create a fixture batch with two fields per document.')
     modes.add_argument('--fill', action='store_true', help='Create a fixture batch with multi-field lookup fill.')
     modes.add_argument('--pdf', action='store_true', help='Run the completed-batch PDF export fixture test.')
+    modes.add_argument('--pages', action='store_true', help='Create a disposable batch for multipage TIFF review.')
+    modes.add_argument('--grouped', action='store_true', help='Test multiple TIFF files under one document.')
+    modes.add_argument('--regroup', action='store_true', help='Test moving a TIFF page between documents.')
+    modes.add_argument('--split', action='store_true', help='Test splitting a document at a TIFF page.')
+    modes.add_argument('--import-tiffs', action='store_true', help='Import and open a synthetic TIFF folder.')
     args = parser.parse_args()
-    if args.batch_id and (args.scripted or args.hooks or args.workflow or args.picker or args.multi or args.fill):
+    if args.batch_id and (args.scripted or args.hooks or args.workflow or args.picker or args.multi or args.fill
+                          or args.pages or args.grouped or args.regroup or args.split or args.import_tiffs):
         parser.error('Omit creation options when testing a specific existing batch.')
+    if args.import_tiffs:
+        exercise_tiff_import()
+        raise SystemExit(0)
     if args.workflow:
         workspace = LegacyWorkspace.create(process_name='Fixture correction', process_id=300000000 + secrets.randbelow(90000000),
                                            statuses=CUSTOM_STATUSES)
         print(f'Configured process {workspace.process_id}.', flush=True)
     else:
         workspace = LegacyWorkspace(args.batch_id) if args.batch_id else LegacyWorkspace.create(
-            scripted=args.scripted, hooks=args.hooks, picker=args.picker, multi=args.multi, fill=args.fill)
+            scripted=args.scripted, hooks=args.hooks, picker=args.picker, multi=args.multi, fill=args.fill,
+            grouped=args.grouped or args.regroup or args.split)
     print(f'Testing isolated legacy batch {workspace.batch_id}.', flush=True)
-    if args.multi:
+    if args.split:
+        exercise_split(workspace)
+    elif args.multi:
         exercise_multiple_fields(workspace)
     elif args.picker or args.fill:
         exercise_picker(workspace)
     elif args.workflow:
         exercise(workspace, CUSTOM_STATUSES)
     else:
-        exercise(workspace, verify_export=args.pdf)
+        exercise(workspace, verify_export=args.pdf or args.grouped or args.regroup,
+                 verify_pages=args.pages or args.grouped or args.regroup,
+                 verify_grouped=args.grouped or args.regroup, verify_regroup=args.regroup)

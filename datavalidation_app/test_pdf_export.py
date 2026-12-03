@@ -33,8 +33,12 @@ class PdfExportTest(unittest.TestCase):
                 self.assertEqual(list(output.iterdir()), [])
                 workspace.request.assert_called_once_with('published')
                 documents[1]['image'] = str(scan)
+                documents[1]['page_order'] = [1, 0]
                 destination = export_batch(workspace)
                 pdf = PdfReader(destination / 'document-0001.pdf')
                 self.assertEqual(len(pdf.pages), 2)
                 for actual, expected in zip(pdf.pages, pages, strict=True):
+                    self.assertEqual(actual.images[0].image.convert('RGB').getpixel((0, 0)), expected.getpixel((0, 0)))
+                reordered = PdfReader(destination / 'document-0002.pdf')
+                for actual, expected in zip(reordered.pages, reversed(pages), strict=True):
                     self.assertEqual(actual.images[0].image.convert('RGB').getpixel((0, 0)), expected.getpixel((0, 0)))

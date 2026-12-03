@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -12,6 +13,14 @@ from tempfile import TemporaryDirectory
 from datavalidation_app.store import WorkflowError
 
 OUTPUT_ROOT = Path(__file__).resolve().parents[1] / '.local' / 'legacy-pdf'
+
+
+def order_pages(pages, order):
+    if not order:
+        return pages
+    if sorted(order) != list(range(len(pages))):
+        raise WorkflowError('The saved page order does not match the document scans.')
+    return [pages[index] for index in order]
 
 
 def export_batch(workspace):
@@ -37,7 +46,7 @@ def export_batch(workspace):
             raise WorkflowError('The saved PDF set is missing. Restore it before retrying export.')
 
         try:
-            from PIL import Image, ImageSequence
+            from PIL import Image
             from reportlab.lib.utils import ImageReader
             from reportlab.pdfgen.canvas import Canvas
         except ImportError as error:
@@ -49,35 +58,52 @@ def export_batch(workspace):
             entries = []
             for document in documents:
                 position = int(document['position'])
-                source = Path(document['image'])
-                source_bytes = source.read_bytes()
+                sources = [Path(source) for source in document.get('images') or (document['image'],)]
+                source_entries = []
                 path = staging / f'document-{position:04d}.pdf'
-                with Image.open(BytesIO(source_bytes)) as scan, path.open('wb') as stream:
-                    if scan.format != 'TIFF':
-                        raise WorkflowError('The batch contains a scan that is not a TIFF.')
+                with ExitStack() as stack, path.open('wb') as stream:
                     pdf = Canvas(stream, pageCompression=1)
                     pdf.setTitle(f'Batch {batch["id"]} / Document {position}')
-                    pages = 0
-                    for frame in ImageSequence.Iterator(scan):
-                        dpi_x, dpi_y = frame.info.get('dpi', (96, 96))
+                    frames = []
+                    scans = {}
+                    for source in sources:
+                        source_bytes = source.read_bytes()
+                        source_entries.append({'source': source.name,
+                                               'source_sha256': hashlib.sha256(source_bytes).hexdigest()})
+                        scan = stack.enter_context(Image.open(BytesIO(source_bytes)))
+                        if scan.format != 'TIFF':
+                            raise WorkflowError('The batch contains a scan that is not a TIFF.')
+                        scans[source] = scan
+                        frames.extend((scan, index) for index in range(scan.n_frames))
+                    page_order = document.get('page_order')
+                    page_group = document.get('page_group')
+                    pages = ([(scans[Path(page['image'])], page['frame']) for page in document['pages']]
+                             if page_group else order_pages(frames, page_order))
+                    for scan, index in pages:
+                        scan.seek(index)
+                        dpi_x, dpi_y = scan.info.get('dpi', (96, 96))
                         if not all(math.isfinite(dpi) and 36 <= dpi <= 2400 for dpi in (dpi_x, dpi_y)):
                             dpi_x = dpi_y = 96
-                        rgb = frame.convert('RGB')
+                        rgb = scan.convert('RGB')
                         width = rgb.width * 72 / dpi_x
                         height = rgb.height * 72 / dpi_y
                         pdf.setPageSize((width, height))
                         pdf.drawImage(ImageReader(rgb), 0, 0, width=width, height=height)
                         pdf.showPage()
-                        pages += 1
                     pdf.save()
                     stream.flush()
                     os.fsync(stream.fileno())
                 with path.open('rb') as stream:
                     pdf_sha = hashlib.file_digest(stream, 'sha256').hexdigest()
-                entries.append({
-                    'document': int(document['document']), 'source': source.name, 'pdf': path.name, 'pages': pages,
-                    'source_sha256': hashlib.sha256(source_bytes).hexdigest(), 'pdf_sha256': pdf_sha,
-                })
+                entry = {'document': int(document['document']), **source_entries[0],
+                         'pdf': path.name, 'pages': len(pages), 'pdf_sha256': pdf_sha}
+                if page_order:
+                    entry['page_order'] = page_order
+                if page_group:
+                    entry['page_group'] = page_group
+                if len(source_entries) > 1:
+                    entry['sources'] = source_entries
+                entries.append(entry)
             log = {
                 'version': 1, 'batch_id': batch['id'], 'event': 'pdfs_saved',
                 'saved_at_utc': datetime.now(timezone.utc).isoformat(), 'documents': entries,
