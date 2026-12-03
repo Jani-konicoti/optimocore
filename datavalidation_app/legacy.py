@@ -119,6 +119,10 @@ class LegacyWorkspace:
         self.require_batch(batch_id)
         self.request('pause')
 
+    def approve_missing(self, batch_id, position):
+        self.require_batch(batch_id)
+        self.request('approve-missing', position=position)
+
     def finish(self, batch_id):
         self.require_batch(batch_id)
         self.request('finish')

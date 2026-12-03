@@ -97,6 +97,9 @@ def export_batch(workspace):
                     pdf_sha = hashlib.file_digest(stream, 'sha256').hexdigest()
                 entry = {'document': int(document['document']), **source_entries[0],
                          'pdf': path.name, 'pages': len(pages), 'pdf_sha256': pdf_sha}
+                if any(field.get('name') == 'REFERENCE' and field.get('ocr_status') == 3
+                       for field in document.get('fields', [])):
+                    entry['reference_missing'] = True
                 if page_order:
                     entry['page_order'] = page_order
                 if page_group:

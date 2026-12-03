@@ -75,7 +75,7 @@ function Write-PageOrder($Path, [int]$Document, [string]$Order, [bool]$Exists, $
         $cmd.Transaction = $tx
         try {
             if ($Split) {
-                $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) SELECT ?,?,IDField,FieldName,FieldValue,1,ImageName,OCRValue,OCRStatus FROM [Data] WHERE RecNum=? AND IDDoc=? AND IDField<>0'
+                $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) SELECT ?,?,IDField,FieldName,FieldValue,1,ImageName,OCRValue,IIF(OCRStatus=3,2,OCRStatus) FROM [Data] WHERE RecNum=? AND IDDoc=? AND IDField<>0'
                 $null = $cmd.Parameters.AddWithValue('newRec',[int]$Split.record)
                 $null = $cmd.Parameters.AddWithValue('newDoc',[int]$Split.document)
                 $null = $cmd.Parameters.AddWithValue('oldRec',[int]$Split.sourceRecord)
@@ -247,6 +247,11 @@ function Record-Export($Batch, $Phase, $Documents) {
             $entries[0].pages -lt $document.images.Count -or
             -not (Test-Path -LiteralPath $pdfPath -PathType Leaf)) {
             throw [ArgumentException]::new('The export log is missing an expected document PDF.')
+        }
+        $approvedMissing = [bool]@($document.fields | Where-Object { $_.name -ceq 'REFERENCE' -and $_.ocr_status -eq 3 }).Count
+        if (($approvedMissing -and ($entries[0].reference_missing -isnot [bool] -or -not $entries[0].reference_missing)) -or
+            (-not $approvedMissing -and $null -ne $entries[0].reference_missing)) {
+            throw [ArgumentException]::new('The export log does not match the missing-reference review.')
         }
         Assert-LocalItem $pdfPath
         if ((Get-ExportFileHash $pdfPath) -ne $entries[0].pdf_sha256 -or
@@ -594,6 +599,12 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or $entries[0].Status -notin 0,1) {
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
+            if ($field.Name -ceq 'REFERENCE' -and $entries[0].OCRStatus -in 2,3 -and
+                ([string]$entries[0].FieldValue -cne '' -or
+                 ($entries[0].OCRStatus -eq 2 -and $entries[0].Status -ne 1) -or
+                 ($entries[0].OCRStatus -eq 3 -and $entries[0].Status -ne 0))) {
+                throw [ArgumentException]::new('The missing-reference review state is inconsistent.')
+            }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
                 ocr_value=[string]$entries[0].OCRValue
@@ -710,6 +721,24 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $null = $cmd.ExecuteNonQuery()
             return @{}
         }
+        'approve-missing' {
+            $row = $documents | Where-Object position -eq ([int]$Request.position)
+            $target = $row.fields | Where-Object name -CEQ 'REFERENCE'
+            if (-not $row -or -not $target -or $target.ocr_status -notin 2,3 -or $target.value -cne '') {
+                throw [ArgumentException]::new('Only a reference explicitly marked missing and left blank can be approved as missing.')
+            }
+            $jet = Open-Jet $work $true
+            try {
+                $cmd = $jet.CreateCommand()
+                $cmd.CommandText = "UPDATE [Data] SET Status=0,OCRStatus=3,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=? AND FieldValue='' AND OCRStatus IN (2,3)"
+                $null = $cmd.Parameters.AddWithValue('user',$operator)
+                $null = $cmd.Parameters.AddWithValue('rec',[int]$row.recnum)
+                $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
+                $null = $cmd.Parameters.AddWithValue('field',[int]$target.id)
+                if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The missing-reference approval did not match exactly one field.' }
+            } finally { $jet.Dispose() }
+            return @{}
+        }
         'confirm' {
             $value = [string]$Request.value
             $message = Get-HookMessage $pre $value
@@ -721,8 +750,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $targetId = if ($null -eq $Request.field_id) { $fields[0].IDField } else { [int]$Request.field_id }
             $target = $row.fields | Where-Object id -eq $targetId
             if (-not $target) { throw [ArgumentException]::new('That field is not available on this document.') }
-            if ($target.name -ceq 'REFERENCE' -and $target.ocr_status -eq 2) {
-                return @{error='Reference missing on this document. Confirmation is blocked; pause the batch for resolution.'; field_message=''}
+            if ($target.name -ceq 'REFERENCE' -and $target.ocr_status -in 2,3) {
+                return @{error='Reference missing on this document. A number cannot be confirmed; use the missing-reference review action.'; field_message=''}
             }
             $fillsRow = $fill -and $target.name -ceq 'REFERENCE'
             if ($picker -or $fillsRow) {
@@ -819,7 +848,7 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','confirm','pause','finish','reorder-pages','regroup-pages','split-document','record-export') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

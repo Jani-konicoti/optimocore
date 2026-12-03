@@ -206,6 +206,8 @@ class ValidationApp:
         self.entry.bind('<Return>', lambda _: self.run(self.confirm))
         self.confirm_button = ttk.Button(field, text='Confirm reference', command=lambda: self.run(self.confirm))
         self.confirm_button.pack(side='left', padx=(8, 0))
+        self.approve_missing_button = ttk.Button(field, text='Approve as missing',
+                                                  command=lambda: self.run(self.approve_missing))
         self.note = ttk.Label(editor, wraplength=430)
         self.note.pack(anchor='w', pady=(8, 0))
         self.field_message = ttk.Label(editor, wraplength=430)
@@ -273,12 +275,13 @@ class ValidationApp:
         for document in self.records:
             key = str(document['position'])
             self.documents.insert('', 'end', iid=key, text=f'Document {key}',
-                                  values=('Reference missing' if self.reference_missing(document) else
+                                  values=('Reviewed - reference missing' if self.missing_approved(document) else
+                                          'Reference missing' if self.reference_missing(document) else
                                           'Confirmed' if document['status'] == 0 else 'Pending',))
         if self.position:
             self.documents.selection_set(str(self.position))
         self.summary.configure(text=(f"Batch {self.batch_id}  ·  {batch.get('sql_state', names[batch['state']])}  ·  "
-                                     f"{batch['confirmed']} of {batch['total']} documents confirmed"
+                                     f"{batch['confirmed']} of {batch['total']} documents reviewed"
                                      if batch else 'Select a batch to begin.'))
         self.pause_button.configure(state='normal' if self.active else 'disabled')
         self.finish_button.configure(state='normal' if self.active and batch['total'] == batch['confirmed'] else 'disabled')
@@ -289,8 +292,13 @@ class ValidationApp:
 
     @staticmethod
     def reference_missing(record):
-        return bool(record and any(field.get('name') == 'REFERENCE' and field.get('ocr_status') == 2
+        return bool(record and any(field.get('name') == 'REFERENCE' and field.get('ocr_status') in (2, 3)
                                    for field in record.get('fields', [])))
+
+    @staticmethod
+    def missing_approved(record):
+        return bool(record and any(field.get('name') == 'REFERENCE' and field.get('ocr_status') == 3
+                                   and field.get('status') == 0 for field in record.get('fields', [])))
 
     def render_record(self, message=''):
         record = next((d for d in self.records if d['position'] == self.position), None)
@@ -316,10 +324,18 @@ class ValidationApp:
         editable = record and self.active and not preview_error and not missing
         self.entry.configure(state='normal' if editable else 'readonly')
         self.confirm_button.configure(state='normal' if editable else 'disabled')
+        approved = self.missing_approved(record)
+        if missing:
+            self.approve_missing_button.pack(side='left', padx=(8, 0))
+        else:
+            self.approve_missing_button.pack_forget()
+        self.approve_missing_button.configure(state='normal' if missing and self.active and not approved
+                                              and not preview_error else 'disabled')
         self.render_field_rows(record.get('fields', []) if record else [], editable)
         self.previous.configure(state='normal' if record and self.position > 1 else 'disabled')
         self.next.configure(state='normal' if record and self.position < len(self.records) else 'disabled')
-        missing_message = 'Reference missing on this document. Confirmation is blocked; pause the batch for resolution.'
+        missing_message = ('Reviewed with reference missing. The reference is left blank.' if approved else
+                           'Reference missing. Approve as missing to review it with a blank reference, or pause for resolution.')
         self.entry_help.configure(text='No reference is available. Do not enter an invented number.' if missing else
                                   self.entry_hint)
         self.note.configure(text=preview_error or (missing_message if missing else message),
@@ -714,10 +730,18 @@ class ValidationApp:
         self.document_drafts.clear()
         self.refresh('Batch paused. Confirmed references are saved.')
 
+    def approve_missing(self):
+        if self.approve_missing_button.instate(('disabled',)):
+            return
+        self.workspace.approve_missing(self.batch_id, self.position)
+        record = next(document for document in self.records if document['position'] == self.position)
+        self.document_drafts.pop(record.get('document', self.position), None)
+        self.refresh('Reviewed with reference missing. The reference is left blank.')
+
     def finish(self):
         self.workspace.finish(self.batch_id)
         self.document_drafts.clear()
-        self.refresh('Batch complete. All references are saved.')
+        self.refresh('Batch complete. All document reviews are saved.')
 
     def export_pdfs(self):
         destination = export_batch(self.workspace)
