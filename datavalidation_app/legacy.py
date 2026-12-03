@@ -33,7 +33,7 @@ class LegacyWorkspace:
         return workspace
 
     @classmethod
-    def import_tiff_folder(cls, folder):
+    def import_tiff_folder(cls, folder, *, ocr_results=None):
         try:
             from PIL import Image
         except ImportError as error:
@@ -59,8 +59,11 @@ class LegacyWorkspace:
                         image.load()
             except (OSError, EOFError, ValueError, Image.DecompressionBombError) as error:
                 raise WorkflowError(f'Cannot import {scan.name} as a readable TIFF.') from error
+        from datavalidation_app.ocr_import import read_reference_results
+        references = read_reference_results(ocr_results, scans) if ocr_results is not None else None
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
-        workspace.request('import-tiff-folder', scan_paths=[str(scan.resolve()) for scan in scans])
+        workspace.request('import-tiff-folder', scan_paths=[str(scan.resolve()) for scan in scans],
+                          references=references)
         return workspace
 
     def request(self, action, **arguments):

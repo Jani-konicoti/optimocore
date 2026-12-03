@@ -35,7 +35,7 @@ function Read-Documents($Path) {
     $jet = Open-Jet $Path $false
     try {
         $cmd = $jet.CreateCommand()
-        $cmd.CommandText = 'SELECT RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName FROM [Data] ORDER BY RecNum,IDDoc'
+        $cmd.CommandText = 'SELECT RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus FROM [Data] ORDER BY RecNum,IDDoc'
         Read-Rows $cmd
     } finally { $jet.Dispose() }
 }
@@ -285,13 +285,24 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths) {
+function Import-TiffFolder($ScanPaths, $References) {
     $scans = @($ScanPaths)
     if (-not $scans.Count -or @($scans | Where-Object {
             $_ -isnot [string] -or $_ -notmatch '^[A-Za-z]:[\\/].+\.tiff?$' -or
             -not (Test-Path -LiteralPath $_ -PathType Leaf)
         }).Count) {
         throw [ArgumentException]::new('Choose existing local TIFF files to import.')
+    }
+    if ($null -ne $References) {
+        if (@($References).Count -ne $scans.Count) { throw 'OCR results must match the TIFF count.' }
+        foreach ($reference in $References) {
+            if ($reference.value -isnot [string] -or $reference.ocr_value -isnot [string] -or
+                $reference.value -cnotmatch '^(?:[0-9]{4})?$' -or $reference.ocr_value.Length -gt 255 -or
+                $reference.ocr_value -match '[\r\n\x00]' -or
+                ($reference.value -ne '' -and $reference.value -cne $reference.ocr_value)) {
+                throw 'Invalid pending OCR reference.'
+            }
+        }
     }
     $template = Join-Path $sourceDir 'Data.mdb'
     Assert-LocalItem $sourceDir
@@ -311,14 +322,18 @@ function Import-TiffFolder($ScanPaths) {
             $cmd = $jet.CreateCommand()
             $cmd.CommandText = 'DELETE FROM [Data]'
             $null = $cmd.ExecuteNonQuery()
-            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE','',1,?,'',1)"
+            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE',?,1,?,?,1)"
             $record = $cmd.Parameters.AddWithValue('record',1)
             $document = $cmd.Parameters.AddWithValue('document',1)
             $null = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
+            $value = $cmd.Parameters.Add('value',[Data.OleDb.OleDbType]::VarWChar,255)
             $image = $cmd.Parameters.Add('image',[Data.OleDb.OleDbType]::VarWChar,255)
+            $ocrValue = $cmd.Parameters.Add('ocrValue',[Data.OleDb.OleDbType]::VarWChar,255)
             for ($i=0; $i -lt $scans.Count; $i++) {
                 Assert-LocalItem $scans[$i]
                 $record.Value = $document.Value = $i + 1
+                $value.Value = if ($null -eq $References) { '' } else { $References[$i].value }
+                $ocrValue.Value = if ($null -eq $References) { '' } else { $References[$i].ocr_value }
                 $image.Value = 'import-page-{0}.tif' -f ($i + 1)
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
@@ -462,7 +477,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
         return @{ id = [int]$id }
     }
 
-    if ($Request.action -eq 'import-tiff-folder') { return Import-TiffFolder $Request.scan_paths }
+    if ($Request.action -eq 'import-tiff-folder') { return Import-TiffFolder $Request.scan_paths $Request.references }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
@@ -573,7 +588,9 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
-                value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status}
+                value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
+                ocr_value=[string]$entries[0].OCRValue
+                ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
         })
         $status = if ($items | Where-Object status -ne 0) { 1 } else { 0 }
         $order = $pageOrders[$documentId]

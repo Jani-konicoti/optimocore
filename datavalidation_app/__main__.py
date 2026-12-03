@@ -17,11 +17,15 @@ if __name__ == '__main__':
                       help='Export a completed isolated legacy batch to PDFs.')
     mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
     mode.add_argument('--import-tiff-folder', metavar='FOLDER', help='Import and open TIFFs on the isolated fixture.')
+    parser.add_argument('--ocr-results', metavar='FILE',
+                        help='Prefill pending references from UTF-8 filename|reference OCR results.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
     parser.add_argument('--process-id', type=int, help='Set or verify the selected legacy process ID.')
     parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
                         help='SQL status names for a new-workflow fixture batch.')
     args = parser.parse_args()
+    if args.ocr_results and not args.import_tiff_folder:
+        parser.error('--ocr-results requires --import-tiff-folder.')
     selectors = dict(process_name=args.process_name, process_id=args.process_id)
     if args.statuses and args.legacy_fixture != 'new-workflow':
         parser.error('--statuses requires --legacy-fixture new-workflow.')
@@ -46,7 +50,7 @@ if __name__ == '__main__':
             print(f'Exported PDFs to {destination}')
             raise SystemExit(0)
         if args.import_tiff_folder:
-            workspace = LegacyWorkspace.import_tiff_folder(args.import_tiff_folder)
+            workspace = LegacyWorkspace.import_tiff_folder(args.import_tiff_folder, ocr_results=args.ocr_results)
             print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
                                    'new-fill', 'new-grouped'):
