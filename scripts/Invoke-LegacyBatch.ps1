@@ -1,6 +1,9 @@
+param([switch]$Serve)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
 
 function Read-Rows($Command) {
@@ -811,9 +814,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     }
 }
 
+function Invoke-FixtureRequest([string]$RequestJson) {
 try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
-    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
     if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','confirm','pause','finish','reorder-pages','regroup-pages','split-document','record-export') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
@@ -864,4 +868,13 @@ try {
     @{error='Cannot access the isolated SQL Server or Jet batch. Check that the marked fixture is running and the batch files are available.';
       diagnostic=@{line=$_.InvocationInfo.ScriptLineNumber; type=$_.Exception.GetBaseException().GetType().Name;
                    number=$_.Exception.GetBaseException().Number}} | ConvertTo-Json -Compress
+}
+}
+
+if ($Serve) {
+    while ($null -ne ($requestLine = [Console]::ReadLine())) {
+        Invoke-FixtureRequest $requestLine
+    }
+} else {
+    Invoke-FixtureRequest ([Console]::In.ReadToEnd())
 }

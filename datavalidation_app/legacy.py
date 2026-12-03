@@ -1,14 +1,11 @@
 """SQL Server and 32-bit Jet adapter for the marked local document fixture."""
 
-import json
-import os
 import secrets
-import subprocess
 from pathlib import Path
 
+from datavalidation_app.legacy_bridge import bridge
 from datavalidation_app.store import WorkflowError
 
-BRIDGE = Path(__file__).resolve().parents[1] / 'scripts' / 'Invoke-LegacyBatch.ps1'
 CUSTOM_STATUSES = ('To correct', 'In correction', 'Correction interrupted', 'Ready for export')
 
 
@@ -67,22 +64,8 @@ class LegacyWorkspace:
         return workspace
 
     def request(self, action, **arguments):
-        powershell = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
-        try:
-            completed = subprocess.run(
-                [str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
-                 'RemoteSigned', '-File', str(BRIDGE)],
-                input=json.dumps(dict(action=action, id=self.batch_id, process_name=self.process_name,
-                                      process_id=self.process_id, **arguments)),
-                encoding='utf-8', capture_output=True, check=True, timeout=35,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            payload = json.loads(completed.stdout)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            raise WorkflowError('The 32-bit legacy fixture bridge could not complete the request.') from error
-        if 'error' in payload:
-            raise WorkflowError(payload['error'])
-        return payload['result']
+        return bridge.request(dict(action=action, id=self.batch_id, process_name=self.process_name,
+                                   process_id=self.process_id, **arguments))
 
     def batches(self):
         self.snapshot = self.request('read')
