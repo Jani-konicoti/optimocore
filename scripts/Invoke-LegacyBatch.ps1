@@ -44,6 +44,54 @@ function Get-PageOrderTable($Jet) {
     @($Jet.GetSchema('Tables').Rows | Where-Object TABLE_NAME -eq 'StandalonePageOrder').Count
 }
 
+function Get-OcrCorrectionTable($Jet) {
+    @($Jet.GetSchema('Tables').Rows | Where-Object TABLE_NAME -eq 'StandaloneOcrCorrection').Count
+}
+
+function Ensure-OcrCorrectionMetadata($Jet, $Command) {
+    if (-not (Get-OcrCorrectionTable $Jet)) {
+        $Command.CommandText = 'CREATE TABLE [StandaloneOcrCorrection] (CorrectionID COUNTER PRIMARY KEY, IDDoc LONG NOT NULL, PreviousReference TEXT(255) NOT NULL, NewReference TEXT(4) NOT NULL, CorrectedBy TEXT(255), CorrectedUtc DATETIME, CorrectionReason TEXT(255))'
+        $null = $Command.ExecuteNonQuery()
+        return
+    }
+    $columns = $Jet.GetSchema('Columns').Rows | Where-Object TABLE_NAME -eq 'StandaloneOcrCorrection'
+    if ($columns.COLUMN_NAME -notcontains 'CorrectedBy') {
+        $Command.CommandText = 'ALTER TABLE [StandaloneOcrCorrection] ADD COLUMN CorrectedBy TEXT(255)'
+        $null = $Command.ExecuteNonQuery()
+    }
+    if ($columns.COLUMN_NAME -notcontains 'CorrectedUtc') {
+        $Command.CommandText = 'ALTER TABLE [StandaloneOcrCorrection] ADD COLUMN CorrectedUtc DATETIME'
+        $null = $Command.ExecuteNonQuery()
+    }
+    if ($columns.COLUMN_NAME -notcontains 'CorrectionReason') {
+        $Command.CommandText = 'ALTER TABLE [StandaloneOcrCorrection] ADD COLUMN CorrectionReason TEXT(255)'
+        $null = $Command.ExecuteNonQuery()
+    }
+}
+
+function Read-OcrCorrections($Path) {
+    $history = @{}
+    $jet = Open-Jet $Path $false
+    try {
+        if (Get-OcrCorrectionTable $jet) {
+            $cmd = $jet.CreateCommand()
+            $cmd.CommandText = 'SELECT * FROM [StandaloneOcrCorrection] ORDER BY CorrectionID'
+            foreach ($row in (Read-Rows $cmd)) {
+                $doc = [int]$row.IDDoc
+                if (-not $history.ContainsKey($doc)) {
+                    $history[$doc] = [Collections.Generic.List[object]]::new()
+                }
+                $when = if ($row.CorrectedUtc -is [DateTime]) {
+                    $row.CorrectedUtc.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+                } else { '' }
+                $history[$doc].Add(@{previous=[string]$row.PreviousReference; current=[string]$row.NewReference;
+                    corrected_by=[string]$row.CorrectedBy; corrected_utc=$when; reason=[string]$row.CorrectionReason})
+            }
+        }
+    } finally { $jet.Dispose() }
+    return $history
+}
+
 function Read-PageOrders($Path) {
     $orders = @{}
     $jet = Open-Jet $Path $false
@@ -215,6 +263,39 @@ function Get-ExportFileHash([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
+function Save-OcrRerun($Scans, $ScanPaths, [string]$Destination) {
+    $entries = @($Scans.PSObject.Properties)
+    if ($entries.Count -ne $ScanPaths.Count) {
+        throw [ArgumentException]::new('The batch scan list changed during OCR. Run OCR again.')
+    }
+    foreach ($entry in $entries) {
+        $path = $ScanPaths[$entry.Name]
+        if (-not $path -or -not $entry.Value.frames) {
+            throw [ArgumentException]::new('The batch scan list changed during OCR. Run OCR again.')
+        }
+        Assert-LocalItem $path
+        if ((Get-ExportFileHash $path) -ne $entry.Value.sha256) {
+            throw [ArgumentException]::new('A TIFF changed during OCR. Run OCR again.')
+        }
+    }
+    $staged = "$Destination.$([Guid]::NewGuid().ToString('N')).tmp"
+    $backup = "$staged.bak"
+    try {
+        ConvertTo-Json -InputObject $Scans -Depth 9 -Compress |
+            Set-Content -LiteralPath $staged -Encoding UTF8
+        if (Test-Path -LiteralPath $Destination) {
+            Assert-LocalItem $Destination
+            [IO.File]::Replace($staged, $Destination, $backup)
+        } else {
+            [IO.File]::Move($staged, $Destination)
+        }
+    } finally {
+        foreach ($path in $staged, $backup) {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        }
+    }
+}
+
 function Record-Export($Batch, $Phase, $Documents) {
     if ($Phase -notin 'DONE','EXPORTED' -or $Batch.LockUser -or $Batch.LockStation -or
         ($Documents | Where-Object status -ne 0)) {
@@ -315,6 +396,7 @@ function Import-TiffFolder($ScanPaths, $References) {
     $installed = $false
     $null = New-Item -ItemType Directory -Path $stage
     try {
+        $ocrLocations = @{}
         $database = Join-Path $stage 'Data.mdb'
         Copy-Item -LiteralPath $template -Destination $database
         $jet = Open-Jet $database $true
@@ -334,19 +416,27 @@ function Import-TiffFolder($ScanPaths, $References) {
                 $record.Value = $document.Value = $i + 1
                 $value.Value = if ($null -eq $References) { '' } else { $References[$i].value }
                 $ocrValue.Value = if ($null -eq $References) { '' } else { $References[$i].ocr_value }
+                if ($null -ne $References -and $References[$i].locations) {
+                    $ocrLocations[[string]($i + 1)] = @($References[$i].locations)
+                }
                 $image.Value = 'import-page-{0}.tif' -f ($i + 1)
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
             }
             $cmd.Dispose()
         } finally { $jet.Dispose() }
+        if ($ocrLocations.Count) {
+            ConvertTo-Json -InputObject $ocrLocations -Depth 6 -Compress |
+                Set-Content -LiteralPath (Join-Path $stage 'ocr-locations.json') -Encoding UTF8
+        }
         [IO.Directory]::Move($stage,$directory)
         $installed = $true
+        $note = if ($null -eq $References) { $importMarker } else { $ocrImportMarker }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
 SELECT @id,IDApplication,Customer,Job,N'Imported TIFF batch',N'READY',@path,@count,@count,@count,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; path="$directory\"; count=$scans.Count; note=$importMarker}
+'@ @{id=$id; path="$directory\"; count=$scans.Count; note=$note}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
     } catch {
         $discard = if ($installed) { $directory } else { $stage }
@@ -483,13 +573,14 @@ SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.ID
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
 FROM dbo.Batches b WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.Process p ON p.IDApplication=b.IDApplication AND p.ProcessName=@processName
-WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@importNote)
-'@ @{id=$id; app=[int]$id; note=$marker; importNote=$importMarker; processName=$processName}))
+WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@importNote,@ocrImportNote)
+'@ @{id=$id; app=[int]$id; note=$marker; importNote=$importMarker; ocrImportNote=$ocrImportMarker; processName=$processName}))
     if ($batch.Count -ne 1 -or $batch[0].Path.TrimEnd('\') -ne $directory) {
         throw [ArgumentException]::new('Expected an app-created fixture batch and one matching named process.')
     }
     $batch = $batch[0]
-    $imported = $batch.Note -ceq $importMarker
+    $ocrImported = $batch.Note -ceq $ocrImportMarker
+    $imported = $ocrImported -or $batch.Note -ceq $importMarker
     if ($processId -and $batch.IDProcess -ne $processId) {
         throw [ArgumentException]::new('The named process does not match the configured process ID.')
     }
@@ -506,7 +597,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     Assert-LocalItem $server
     if (Test-Path -LiteralPath $work) { Assert-LocalItem $work }
     $owned = $batch.Status -eq $batch.Exe -and $batch.LockUser -eq $operator -and $batch.LockStation -eq $station
-    if ($Request.action -notin 'read','published','open','record-export' -and -not $owned) {
+    if ($Request.action -notin 'read','published','open','reopen','record-export','record-ocr-rerun' -and -not $owned) {
         throw [ArgumentException]::new('Open the batch before making changes.')
     }
     $data = if ($owned -and $Request.action -ne 'published') { $work } else { $server }
@@ -536,9 +627,21 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $pre = Read-MessageHook ([string]$fields[0].PreProc)
     $post = if (-not $fill) { Read-MessageHook ([string]$fields[0].PostProc) }
     $rows = @(Read-Documents $data)
+    $hasOcrResults = $ocrImported -or ($imported -and ($rows | Where-Object {
+        $_.IDField -ne 0 -and $_.OCRValue -isnot [DBNull] -and $_.OCRValue
+    } | Select-Object -First 1))
     # The standalone fixture reserves field ID 0 for additional scans of an existing document.
     $pageRows = @($rows | Where-Object IDField -eq 0)
     $initialDocuments = if ($imported) { [int]$batch.NImg } else { 2 }
+    $ocrLocations = @{}
+    $locationFile = Join-Path $directory 'ocr-locations.json'
+    if ($ocrImported -and (Test-Path -LiteralPath $locationFile -PathType Leaf)) {
+        Assert-LocalItem $locationFile
+        $locations = Get-Content -LiteralPath $locationFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($property in $locations.PSObject.Properties) {
+            $ocrLocations[$property.Name] = @($property.Value)
+        }
+    }
     $scanCount = $initialDocuments + $pageRows.Count
     if ($initialDocuments -lt 1 -or $batch.NPag -ne $scanCount -or $batch.NImg -ne $scanCount) {
         throw [ArgumentException]::new('The fixture scan count does not match its Jet records.')
@@ -563,6 +666,14 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     }
     foreach ($page in $pageRows) {
         $scanPaths[[string]$page.RecNum] = Join-Path $directory $page.ImageName
+    }
+    $rerunPath = Join-Path $directory 'ocr-rerun.json'
+    if ($Request.action -eq 'record-ocr-rerun') {
+        if (-not $owned -and ($batch.LockUser -or $batch.LockStation)) {
+            throw [ArgumentException]::new('This batch is locked by another review.')
+        }
+        Save-OcrRerun $Request.scans $scanPaths $rerunPath
+        return @{}
     }
     $savedGroups = if ($pageOrders[0]) { $pageOrders[0].Split(';') }
     $documentCount = if ($savedGroups) { @($savedGroups).Count } else { $initialDocuments }
@@ -593,6 +704,13 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
         })
         $status = if ($items | Where-Object status -ne 0) { 1 } else { 0 }
+        $ocrOutcome = if ($imported -and $documentId -le $initialDocuments) {
+            $recognized = $items[0].ocr_value
+            if ($recognized -cmatch '^[0-9]{4}$') { 'Prefilled' }
+            elseif ($recognized) { 'Ambiguous' }
+            elseif ($hasOcrResults) { 'Missing' }
+            else { '' }
+        } else { '' }
         $order = $pageOrders[$documentId]
         $group = $null
         $pages = $null
@@ -621,7 +739,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             })
         }
         @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; image=$images[0];
-          images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages}
+          images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
+          ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
     switch ($Request.action) {
         'record-export' { return (Record-Export $batch $phase $documents) }
@@ -684,17 +803,30 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             return @{page_order=$order}
         }
         { $_ -in 'read','published' } {
+            $corrections = Read-OcrCorrections $data
+            foreach ($document in $documents) {
+                if ($corrections.ContainsKey($document.document)) {
+                    $document['ocr_corrections'] = $corrections[$document.document].ToArray()
+                }
+            }
+            $ocrRerun = if (Test-Path -LiteralPath $rerunPath) {
+                Assert-LocalItem $rerunPath
+                [IO.File]::ReadAllText($rerunPath, [Text.Encoding]::UTF8)
+            } else { '' }
             $confirmed = @($documents | Where-Object status -eq 0).Count
             $next = $documents | Where-Object status -ne 0 | Select-Object -First 1
             if (-not $next) { $next = $documents[-1] }
             return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; scripted=$scripted; grouping=[string]$pageOrders[0];
-                hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents}
+                hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents;
+                scan_paths=$scanPaths; ocr_rerun=$ocrRerun}
         }
-        'open' {
-            if ($owned) { return @{} }
-            if ($batch.Status -notin @($batch.StartStatus,$batch.EndInt) -or $batch.LockUser -or $batch.LockStation) {
+        { $_ -in 'open','reopen' } {
+            if ($_ -eq 'open' -and $owned) { return @{} }
+            $canAcquire = if ($_ -eq 'reopen') { $phase -eq 'DONE' }
+                          else { $batch.Status -in @($batch.StartStatus,$batch.EndInt) }
+            if (-not $canAcquire -or $batch.LockUser -or $batch.LockStation) {
                 throw [ArgumentException]::new('This batch is unavailable or locked.')
             }
             Copy-Item -LiteralPath $server -Destination $work -Force
@@ -755,6 +887,21 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
             }
             if ($post) { $message = Get-HookMessage $post $value }
+            $referenceCheck = $Request.reference_check
+            if ($null -ne $referenceCheck -and
+                ($target.name -cne 'REFERENCE' -or $target.status -ne 0 -or
+                 $referenceCheck.value -cne $target.value -or $referenceCheck.mismatch -isnot [bool])) {
+                throw [ArgumentException]::new('The confirmed reference changed. Reopen the batch before confirming again.')
+            }
+            $recordCorrection = $null -ne $referenceCheck -and $referenceCheck.mismatch -and $target.value -cne $value
+            if ($recordCorrection) {
+                if ($null -eq $Request.correction_reason) { return @{reason_required=$true} }
+                $reason = ([string]$Request.correction_reason).Trim()
+                if ($Request.correction_reason -isnot [string] -or -not $reason -or
+                    $reason.Length -gt 255 -or $reason -match '[\x00-\x1F\x7F]') {
+                    return @{error='Enter a correction reason of 1 to 255 characters on one line.'; field_message=$message}
+                }
+            }
             $updates = @(@{id=$target.id; value=$value})
             if ($fillsRow) {
                 $boxField = $row.fields | Where-Object name -CEQ 'BOX_CODE'
@@ -767,6 +914,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $jet = Open-Jet $work $true
             try {
                 $cmd = $jet.CreateCommand()
+                if ($recordCorrection) { Ensure-OcrCorrectionMetadata $jet $cmd }
                 $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=0,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
                 $valueParameter = $cmd.Parameters.AddWithValue('value',$value)
                 $null = $cmd.Parameters.AddWithValue('user',$operator)
@@ -781,8 +929,22 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                         $idParameter.Value = [int]$update.id
                         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Jet update did not match exactly one field.' }
                     }
+                    if ($recordCorrection) {
+                        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+                        try { $correctedBy = $identity.Name } finally { $identity.Dispose() }
+                        if ([string]::IsNullOrWhiteSpace($correctedBy)) { throw 'Could not identify the Windows account.' }
+                        $cmd.Parameters.Clear()
+                        $cmd.CommandText = 'INSERT INTO [StandaloneOcrCorrection] (IDDoc,PreviousReference,NewReference,CorrectedBy,CorrectedUtc,CorrectionReason) VALUES (?,?,?,?,?,?)'
+                        $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
+                        $null = $cmd.Parameters.AddWithValue('previous',$target.value)
+                        $null = $cmd.Parameters.AddWithValue('current',$value)
+                        $null = $cmd.Parameters.AddWithValue('correctedBy',$correctedBy)
+                        $cmd.Parameters.Add('correctedUtc',[Data.OleDb.OleDbType]::Date).Value = [DateTime]::UtcNow
+                        $null = $cmd.Parameters.AddWithValue('correctionReason',$reason)
+                        if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not save the OCR correction history.' }
+                    }
                     $jetTx.Commit()
-                } finally { $jetTx.Dispose() }
+                } finally { $jetTx.Dispose(); $cmd.Dispose() }
             } finally { $jet.Dispose() }
             return @{field_message=$message}
         }
@@ -808,7 +970,7 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','confirm','pause','finish','reorder-pages','regroup-pages','split-document','record-export') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','reopen','confirm','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -829,6 +991,7 @@ try {
     $directory = Join-Path $copies $id
     $marker = 'Optimo standalone legacy fixture copy of batch 1001'
     $importMarker = 'Optimo standalone legacy TIFF folder import'
+    $ocrImportMarker = 'Optimo standalone legacy TIFF folder import with OCR'
     $lookupRule = 'SCRIPTSQL~SQLSERVER~~SELECT Code FROM dbo.ReaStandaloneBlockedReferenceCodes WHERE Code=''{REFERENCE}''~EXISTS'
     $pickerRule = 'SQLSERVER~~dbo.ReaStandaloneLookupResults~Code~LIKE'
     $fillRule = 'SQLSERVER~~dbo.ReaStandaloneFillResults~Code~LIKE'
