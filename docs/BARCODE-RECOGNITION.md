@@ -1,6 +1,20 @@
 # Barcode recognition and document boundaries
 
+## Packaged export that matches a demo label
+
+`Core/ExportProfiles` contains 132 parsed application exports with Applications, Process, Fields and Parameters rows. The original profiles include customer settings. The findings below omit those values. Comparing normalized multiword application names and descriptions against the 70 retained demo images produced one complete alias match, in recording 3 at 25:00 (`exact-25-00.jpg`). The barcode process description also matches that frame. The matching export has SHA-256 `1180d6eeb3894d048204d599dab831abe1127a5692c0b4165ea7e51cedac4ffd`.
+
+| Evidence | Finding |
+| --- | --- |
+| Reader | The export lists an active `CodeReader.NEW/4SERVICE_CodeReader.exe` process. The supplied executable and its archive member both match the indexed REA SHA-256 for **2.0.0.1**. All 17 Process rows share an application ID different from the Applications row, so this is a candidate process configuration for the demo. |
+| Field mapping | The export sets `FileOCRScan` to the barcode result filename and uses a pipe delimiter. The field named by the separator condition has `ReadFileOCRScan=true` and `OCRScanFieldPosition=2`, with ordinary `ReadFileOCR=false`. The field and rule rows share the Applications ID. OCRDataImport's indexed REA record shows the scan-result branch loading and using its scan delimiter in `OCR_Data_Import` (`0x06000005`) and `CaricaCampiSuAccess` (`0x06000007`). |
+| DocGenerator | The export has a field-change rule **02** and a separate `TestaPacco` entry. DocGenerator's indexed `RecuperaTipiSeparazione` (`0x0600002b`, IL 15/26/459/537) excludes `TestaPacco` from its rule query and assigns the configured rule 02 field. `SeparaDocumenti` (`0x06000028`) reads field values and can increment the document ID on this branch. `AggiornaCampiSuAccess` (`0x0600002a`) updates the current Jet record in place. Rule 02 supplies no explicit status 99 setting in this profile. |
+
+The version and rule above describe the packaged export. Other packaged profiles point to different reader builds or rules. No same-batch reader invocation, rule event, ordered barcode output, or paired Jet rows were found in the checked Core logs, archive, templates, or retained demo evidence. The matching export identifies a field-change configuration, but the actual run and the separator page's final retention remain unverified. Request one trace with the executable digest and the same stable scan aliases across the barcode output and before/after Jet rows, including the separator and its neighbors. Include any subsequent output that can establish whether the separator survives export.
+
 ## Supplied Core folder: automatic boundary writer located
+
+The sections below record the earlier binary, launcher and demo passes. The packaged export above provides a candidate job binding that those passes had left open.
 
 The earlier inventory gap applied to the checkout. The user-supplied Core folder contains the recognizer, four CodeReader builds, and `4Service.DocGenerator.exe`. REA 6.10.1 returned complete managed member coverage for these exact builds. All inputs were hash-checked before and after the read-only inspections.
 
