@@ -4,6 +4,7 @@
 
 - Mapped two paths in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). FourServiceLibraries decodes barcode text and coordinates through ZXing. Impaginatore's separate 1D command marks pages with barcodes in existing groups. Its grouping save is a separate action.
 - Recorded the exact hashes, MVIDs, method tokens and REA evidence IDs, including the Monitor pagination and DataValidation field entry points. The missing stage binaries and a redacted expected page mapping are the next inputs for proving automatic boundaries. No executable or fixture data was changed in this static pass.
+- Follow-up REA record `ev_f1ce285e13609b17d2fcb257950b69c1d9f399a84f4c6c6bdf1318993d874221` traces the already assigned Impaginatore group through `ownerIdDoc` into Jet's `IDDoc`. The stage binaries, job dispatch/rule configuration, and labeled before/after page mapping remain missing from the checked project references. The barcode-to-group step is still unverified.
 
 ## Batch-wide correction history implemented
 

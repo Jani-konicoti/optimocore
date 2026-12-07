@@ -19,3 +19,19 @@
 The two new selected-type inspections completed without coverage issues using the locally pinned REA 6.10.1. Raw records remain under ignored `.local/evidence`. Reproduce with `inspect-managed-members --type FourService.BarcodeReading` on the indexed library and `inspect-managed-members --type Impaginatore.FormMain --type Impaginatore.ImageProcessing` on the indexed pagination executable. Use new evidence output paths if retaining another run.
 
 The existing [demonstration notes](DEMO-WORKFLOW.md) show barcode-related fields, groups that span multiple pages, and configured external stages. They do not establish when a barcode creates a boundary or how a separator page is retained. The local checkout did not contain executable files under the expected BarcodeRecognition/RiconoscitoreBarcode or CodeReader names. That is a bounded local inventory result. Next, obtain the exact configured stage binaries and a redacted job rule with one expected input/output page mapping, then trace the decoder output into the function that writes the document IDs. This pass was static and did not run a recognizer or alter fixture data.
+
+## Follow-up: the document ID write
+
+REA inspection of `Impaginatore.Data` completed for the same Impaginatore SHA-256 and MVID listed above (record `ev_f1ce285e13609b17d2fcb257950b69c1d9f399a84f4c6c6bdf1318993d874221`). The observed save path is:
+
+1. `LoadFromMDB` (`0x0600001d`) reads existing rows ordered by `IDDoc`, `RecNum`, and `ID` (IL 25, string `0x700001bf`).
+2. `HandleSave` (`0x0600006e`) reads each page item's group at IL 86, parses its name as an integer at IL 96, and sets the page's `ownerIdDoc` at IL 101. It passes the page list to `SaveToMDB_ADODB` at IL 218.
+3. `SaveToMDB_ADODB` (`0x0600001e`) reads `ownerIdDoc`, rewrites the Jet Data rows from that page list, and includes `RecNum`, `IDDoc`, and `ImageName` in its insert (IL 557/566, strings `0x70000401`/`0x700004c8`). New record membership on this path comes from the editor's assigned group. The already traced barcode command only updates `hasBarcode`; no link from decoded text or that flag to assigning `ownerIdDoc` was established.
+
+The follow-up checked file names in the working tree and ignored references, retained import, processing, dispatch and recognition evidence, and historical Git paths. Standalone mentions of the stage names were found in project notes. Embedded names such as ZXing's `GenericMultipleBarcodeReader` are library symbols. The BatchImporter archive-ingestion trace and BatchProcessor's configured event/script dispatch trace do not name the job's boundary stage. The raw writer record is retained under ignored `.local/evidence/rea-barcode-boundary-writer-2026-12-07.json`.
+
+To close the trace, obtain these items privately:
+
+- The configured BarcodeRecognition/RiconoscitoreBarcode and CodeReader executables or DLLs, or the stage entry point and dependencies if either label refers to a script or embedded module.
+- The demonstrated job's redacted process definitions, invocation arguments, and any rule/template/script that classifies barcode values or passes results between stages. Keep real endpoints and credentials out of the reference.
+- One small ordered TIFF fixture spanning at least two documents, the decoded barcode results by page, and the expected post-stage `ImageName` → `IDDoc`/`RecNum` mapping. It should identify whether each separator is kept, discarded, or attached to an adjacent document. A before/after redacted Jet Data export or stage result file can supply the expected mapping.
