@@ -20,6 +20,10 @@ The default mode uses its own SQLite database at `.local/standalone-validation/w
 
 With the isolated SQL/Jet fixture running, use **Import TIFF Folder** in the batch queue to pick a folder and open the new batch in a review window. Check **Windows OCR** before choosing the folder to prefill clear references. The current workspace stays open.
 
+Use **Import TIFF Files** to select individual `.tif`/`.tiff` documents. Both import actions validate the whole selection before creating a batch, copy the inputs, preserve multi-page TIFFs and open a separate review window. Files are ordered by filename; each file is initially one document. Invalid files reject the selection without creating a partial batch. Import feedback shows failures with retry guidance or the created batch ID. Import runs in the background; the import controls are disabled until it finishes.
+
+The same selected-file workflow is available as `python -m datavalidation_app --import-tiff-files "C:\scans\one.tif" "C:\scans\two.tiff"`. Add `--windows-ocr` or `--ocr-results FILE` as for folder import. The GUI currently offers manual entry or Windows OCR; existing-results files are a CLI option. This is local TIFF import into the isolated fixture, not a server upload or automatic document-boundary detector.
+
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
 Use **OCR filter** above the document list to show one outcome, or choose **All** to restore the full list. Changing the filter keeps the current document and its unfinished edits in the review pane.

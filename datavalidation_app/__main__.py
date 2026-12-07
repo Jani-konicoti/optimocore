@@ -17,6 +17,7 @@ if __name__ == '__main__':
                       help='Export a completed isolated legacy batch to PDFs.')
     mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
     mode.add_argument('--import-tiff-folder', metavar='FOLDER', help='Import and open TIFFs on the isolated fixture.')
+    mode.add_argument('--import-tiff-files', metavar='FILE', nargs='+', help='Import selected TIFF documents on the isolated fixture.')
     ocr = parser.add_mutually_exclusive_group()
     ocr.add_argument('--ocr-results', metavar='FILE',
                      help='Prefill pending references from UTF-8 filename|reference OCR results.')
@@ -29,10 +30,11 @@ if __name__ == '__main__':
     parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
                         help='SQL status names for a new-workflow fixture batch.')
     args = parser.parse_args()
-    if args.ocr_results and not args.import_tiff_folder:
-        parser.error('--ocr-results requires --import-tiff-folder.')
-    if args.windows_ocr and not args.import_tiff_folder:
-        parser.error('--windows-ocr requires --import-tiff-folder.')
+    importing = bool(args.import_tiff_folder or args.import_tiff_files)
+    if args.ocr_results and not importing:
+        parser.error('--ocr-results requires --import-tiff-folder or --import-tiff-files.')
+    if args.windows_ocr and not importing:
+        parser.error('--windows-ocr requires --import-tiff-folder or --import-tiff-files.')
     if args.ocr_results_format and not args.ocr_results:
         parser.error('--ocr-results-format requires --ocr-results.')
     selectors = dict(process_name=args.process_name, process_id=args.process_id)
@@ -58,9 +60,10 @@ if __name__ == '__main__':
             destination = export_batch(LegacyWorkspace(args.export_pdf, **selectors))
             print(f'Exported PDFs to {destination}')
             raise SystemExit(0)
-        if args.import_tiff_folder:
-            workspace = LegacyWorkspace.import_tiff_folder(
-                args.import_tiff_folder, ocr_results=args.ocr_results,
+        if importing:
+            importer = LegacyWorkspace.import_tiff_files if args.import_tiff_files else LegacyWorkspace.import_tiff_folder
+            workspace = importer(
+                args.import_tiff_files or args.import_tiff_folder, ocr_results=args.ocr_results,
                 ocr_results_format=args.ocr_results_format or 'reference', windows_ocr=args.windows_ocr)
             print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
@@ -83,8 +86,8 @@ if __name__ == '__main__':
         parser.exit(1, f'{error}\n')
     root = Tk()
     try:
-        app = ValidationApp(root, workspace, legacy=bool(args.legacy_fixture or args.import_tiff_folder))
-        if args.import_tiff_folder:
+        app = ValidationApp(root, workspace, legacy=bool(args.legacy_fixture or importing))
+        if importing:
             app.run(app.open_batch)
     except WorkflowError as error:
         root.destroy()

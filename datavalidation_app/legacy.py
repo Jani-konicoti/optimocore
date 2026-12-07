@@ -40,21 +40,37 @@ class LegacyWorkspace:
 
     @classmethod
     def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False):
+        path = Path(folder)
+        try:
+            scans = [file for file in path.iterdir() if file.is_file()
+                     and file.suffix.lower() in ('.tif', '.tiff')]
+        except OSError as error:
+            raise WorkflowError('Choose a readable folder containing TIFF files.') from error
+        if not scans:
+            raise WorkflowError('The selected folder contains no TIFF files.')
+        return cls.import_tiff_files(scans, ocr_results=ocr_results,
+                                     ocr_results_format=ocr_results_format, windows_ocr=windows_ocr)
+
+    @classmethod
+    def import_tiff_files(cls, files, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False):
+        """Validate the complete selection before creating a disposable fixture batch."""
         if windows_ocr and ocr_results is not None:
             raise WorkflowError('Choose Windows OCR or an existing OCR results file.')
         try:
             from PIL import Image
         except ImportError as error:
-            raise WorkflowError('TIFF folder import requires Pillow.') from error
-        path = Path(folder)
-        try:
-            scans = sorted((file for file in path.iterdir() if file.is_file()
-                            and file.suffix.lower() in ('.tif', '.tiff')),
-                           key=lambda file: (file.name.casefold(), file.name))
-        except OSError as error:
-            raise WorkflowError('Choose a readable folder containing TIFF files.') from error
+            raise WorkflowError('TIFF import requires Pillow.') from error
+        scans = sorted((Path(file) for file in files),
+                       key=lambda file: (file.name.casefold(), file.name, str(file)))
         if not scans:
-            raise WorkflowError('The selected folder contains no TIFF files.')
+            raise WorkflowError('Select at least one TIFF file.')
+        if any(scan.suffix.lower() not in ('.tif', '.tiff') for scan in scans):
+            raise WorkflowError('Select TIFF files only (.tif or .tiff).')
+        identities = [str(scan.resolve()).casefold() for scan in scans]
+        if len(set(identities)) != len(scans):
+            raise WorkflowError('The same TIFF file was selected more than once.')
+        if ocr_results is not None and len({scan.name.casefold() for scan in scans}) != len(scans):
+            raise WorkflowError('OCR result mapping requires unique TIFF filenames.')
         for scan in scans:
             try:
                 if scan.is_symlink() or scan.is_junction():

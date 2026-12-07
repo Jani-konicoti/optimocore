@@ -191,6 +191,13 @@ class ValidationApp:
             import_controls, text="Import TIFF Folder", command=self.import_folder
         )
         self.import_button.pack(side="left")
+        self.import_files_button = ttk.Button(
+            import_controls, text="Import TIFF Files", command=self.import_files
+        )
+        self.import_files_button.pack(side="left", padx=(8, 0))
+        self.import_pending = None
+        self.import_status = ttk.Label(queue, text="One TIFF per document; multi-page TIFFs stay together.", wraplength=380)
+        self.import_status.pack(anchor="w", pady=(0, 8))
         self.windows_ocr = tk.BooleanVar(master=root)
         self.ocr_checkbox = ttk.Checkbutton(
             import_controls, text="Windows OCR", variable=self.windows_ocr
@@ -405,38 +412,59 @@ class ValidationApp:
         )
 
     def import_folder(self):
+        if self.import_pending is not None:
+            return
         folder = filedialog.askdirectory(
             parent=self.root, title="Choose a TIFF folder", mustexist=True
         )
-        if not folder:
+        if folder:
+            self.begin_import(LegacyWorkspace.import_tiff_folder, folder)
+
+    def import_files(self):
+        if self.import_pending is not None:
             return
-        self.import_button.configure(text="Importing TIFFs…", state="disabled")
-        self.ocr_checkbox.state(("disabled",))
-        worker = ThreadPoolExecutor(max_workers=1)
-        pending = worker.submit(
-            LegacyWorkspace.import_tiff_folder,
-            folder,
-            windows_ocr=self.windows_ocr.get(),
+        files = filedialog.askopenfilenames(
+            parent=self.root, title="Choose TIFF documents",
+            filetypes=(("TIFF documents", "*.tif *.tiff *.TIF *.TIFF"),),
         )
+        if files:
+            self.begin_import(LegacyWorkspace.import_tiff_files, files)
+
+    def begin_import(self, importer, source):
+        self.import_button.configure(state="disabled")
+        self.import_files_button.configure(state="disabled")
+        self.ocr_checkbox.state(("disabled",))
+        self.import_status.configure(text="Importing TIFFs" + (" and running Windows OCR" if self.windows_ocr.get() else "") + "... Please wait.")
+        worker = ThreadPoolExecutor(max_workers=1)
+        self.import_pending = worker.submit(importer, source, windows_ocr=self.windows_ocr.get())
         worker.shutdown(wait=False)
-        self.finish_import(pending)
+        self.finish_import(self.import_pending)
 
     def finish_import(self, pending):
         if not pending.done():
             self.root.after(75, self.finish_import, pending)
             return
-        self.import_button.configure(text="Import TIFF Folder", state="normal")
+        self.import_pending = None
+        self.import_button.configure(state="normal")
+        self.import_files_button.configure(state="normal")
         self.ocr_checkbox.state(("!disabled",))
+        try:
+            workspace = pending.result()
+        except Exception as error:
+            self.import_status.configure(text=f"Import failed: {error}. Choose files or a folder to retry.")
+            return
+        # Creation has succeeded. Keep its ID visible even if opening review fails.
+        self.import_status.configure(text=f"Imported batch {workspace.batch_id}. Opening review...")
 
         def open_imported_batch():
-            workspace = pending.result()
             window = tk.Toplevel(self.root)
             try:
                 review = ValidationApp(window, workspace, legacy=True)
-            except WorkflowError:
+            except Exception:
                 window.destroy()
                 raise
             review.run(review.open_batch)
+            self.import_status.configure(text=f"Imported batch {workspace.batch_id}. Review is open in a separate window.")
 
         self.run(open_imported_batch)
 

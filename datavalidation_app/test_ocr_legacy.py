@@ -19,7 +19,7 @@ from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.ui import ValidationApp
 
 
-def import_with_controls(root, folder):
+def import_with_controls(root, folder, *, files=False):
     parent = ValidationApp(root, Workspace(folder / 'desktop' / 'workspace.sqlite'))
     assert not parent.windows_ocr.get()
     with patch('datavalidation_app.ui.filedialog.askdirectory', return_value=''):
@@ -34,9 +34,11 @@ def import_with_controls(root, folder):
         opened.append(review)
         return review
 
-    with (patch('datavalidation_app.ui.filedialog.askdirectory', return_value=str(folder)),
+    dialog = 'askopenfilenames' if files else 'askdirectory'
+    selection = tuple(str(p) for p in folder.glob('*.tif')) if files else str(folder)
+    with (patch(f'datavalidation_app.ui.filedialog.{dialog}', return_value=selection),
           patch('datavalidation_app.ui.ValidationApp', side_effect=capture_review)):
-        parent.import_button.invoke()
+        (parent.import_files_button if files else parent.import_button).invoke()
         deadline = monotonic() + 120
         while parent.import_button.instate(('disabled',)) and monotonic() < deadline:
             root.update()
@@ -68,7 +70,7 @@ def make_scans(folder):
     return expected_boxes
 
 
-def exercise(folder, *, windows_ocr, desktop):
+def exercise(folder, *, windows_ocr, desktop, files=False):
     before = fingerprint_source()
     expected_boxes = make_scans(folder)
     results = None
@@ -81,7 +83,7 @@ def exercise(folder, *, windows_ocr, desktop):
     root.withdraw()
     try:
         if desktop:
-            app = import_with_controls(root, folder)
+            app = import_with_controls(root, folder, files=files)
             workspace = app.workspace
         else:
             workspace = LegacyWorkspace.import_tiff_folder(
@@ -264,7 +266,7 @@ def exercise(folder, *, windows_ocr, desktop):
               'ocr_outcomes': outcomes, 'filtered_document_positions': [1, 2, 3],
               'selected_candidate': '5679', 'saved': ['1234', '4321', '5679'], 'source_unchanged': True,
               'scope': 'Windows OCR TIFF recognition' if windows_ocr else 'Upstream text import'}
-    report_name = 'desktop-windows-ocr' if desktop else 'windows-ocr' if windows_ocr else 'ocr-standard'
+    report_name = 'files-windows-ocr' if files else 'desktop-windows-ocr' if desktop else 'windows-ocr' if windows_ocr else 'ocr-standard'
     Path(f'.local/evidence/{report_name}-prefill-test.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report), flush=True)
 
@@ -437,12 +439,15 @@ if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--windows-ocr', action='store_true', help='Recognize TIFF pixels with Windows OCR.')
     parser.add_argument('--desktop', action='store_true', help='Use the desktop TIFF import controls.')
+    parser.add_argument('--files', action='store_true', help='Exercise individual TIFF selection with --desktop.')
     parser.add_argument('--rerun', action='store_true', help='Rerun Windows OCR on an older-style batch.')
     args = parser.parse_args()
+    if args.files and not args.desktop:
+        parser.error('--files requires --desktop.')
     if args.desktop and not args.windows_ocr:
         parser.error('--desktop requires --windows-ocr.')
     with TemporaryDirectory(dir='.local', prefix='ocr-prefill-') as directory:
         if args.rerun:
             exercise_rerun(Path(directory))
         else:
-            exercise(Path(directory), windows_ocr=args.windows_ocr, desktop=args.desktop)
+            exercise(Path(directory), windows_ocr=args.windows_ocr, desktop=args.desktop, files=args.files)
