@@ -373,6 +373,20 @@
         "Static inspection and CIL-backed reconstruction only; no original OCRDataImport runtime execution.",
         "Core/OCRDataImport.New executable has the same SHA-256. Backups are not the selected target."
       ]
+    },
+    {
+      "name": "OCR_Sandard/OCR_Standard.exe",
+      "sha256": "7164b7b067b8f735f70ab5d6bb8df96ff5b47f4187df382ec52e1e15ab0656f7",
+      "byte_length": 56832,
+      "assembly_version": "1.0.0.0",
+      "mvid": "829d5eed-63cd-44b6-8884-2f28cd6c71c2",
+      "metadata_coverage": "complete",
+      "artifact_evidence_id": "ev_00ab160a7718239596f69d5be53bbd83ff02718171f56090ea86386b1a477a1f",
+      "member_evidence_id": "ev_79a0b170eca341b1f779a5cb20d5effd6ab2e959df05a98f02350904a0b004d1",
+      "local_evidence_bundle": ".local/evidence/ocr-standard/rea-evidence.json",
+      "limitations": [
+        "Static inspection and CIL-backed reconstruction. EasyView template setup and live recognition are unverified."
+      ]
     }
   ]
 }

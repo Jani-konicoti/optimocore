@@ -380,9 +380,13 @@ def exercise_split(workspace):
         app.value.set('4321')
         app.review_tabs.select(app.thumbnail_tab)
         root.update()
+        thumbnails = tuple(button.preview_image for button in app.thumbnail_buttons.values())
         app.thumbnail_buttons[1, 1].invoke()
         assert app.scan.getpixel((0, 0)) == color and app.split_button.instate(('!disabled',))
         app.split_button.invoke()
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        assert tuple(button.preview_image for button in app.thumbnail_buttons.values()) == thumbnails
         assert [doc['document'] for doc in app.records] == [1, 3, 2], app.note.cget('text')
         assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0'], ['2:0']]
         assert [(doc['value'], doc['status']) for doc in app.records] == [('1234', 0), ('1234', 1), ('WXYZ', 1)]
@@ -459,6 +463,7 @@ def exercise_tiff_import():
         assert published['batch']['state'] == 'READY'
         documents = published['documents']
         assert [doc['value'] for doc in documents] == ['', '', '']
+        assert [doc['ocr_outcome'] for doc in documents] == ['', '', '']
         assert [hashlib.sha256(Path(doc['image']).read_bytes()).hexdigest() for doc in documents] == digests
 
         root = Tk()
@@ -467,6 +472,16 @@ def exercise_tiff_import():
             app = ValidationApp(root, workspace, legacy=True)
             app.open_button.invoke()
             assert app.active and len(app.records) == 3 and app.position == 1
+            assert [app.documents.item(item, 'values') for item in app.documents.get_children()] == [
+                ('Pending', ''), ('Pending', ''), ('Pending', '')]
+            app.ocr_filter.current(2)
+            app.ocr_filter.event_generate('<<ComboboxSelected>>')
+            root.update()
+            assert app.documents.get_children() == () and app.no_ocr_matches.winfo_manager() == 'pack'
+            app.ocr_filter.current(0)
+            app.ocr_filter.event_generate('<<ComboboxSelected>>')
+            root.update()
+            assert app.documents.get_children() == ('1', '2', '3') and not app.no_ocr_matches.winfo_manager()
             app.review_tabs.select(app.thumbnail_tab)
             root.update()
             for key, color in zip(((1, 0), (2, 0), (2, 1), (3, 0)), colors, strict=True):

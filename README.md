@@ -18,11 +18,34 @@ From the repository root, run `python -m datavalidation_app` with Python and Tki
 
 The default mode uses its own SQLite database at `.local/standalone-validation/workspace.sqlite`. It runs independently of the proprietary executable. Run `python -m unittest datavalidation_app.test_store -v` to check the SQLite workflow.
 
+With the isolated SQL/Jet fixture running, use **Import TIFF Folder** in the batch queue to pick a folder and open the new batch in a review window. Check **Windows OCR** before choosing the folder to prefill clear references. The current workspace stays open.
+
+The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
+
+Use **OCR filter** above the document list to show one outcome, or choose **All** to restore the full list. Changing the filter keeps the current document and its unfinished edits in the review pane.
+
+While reviewing an **Ambiguous** document, use **OCR candidates** to fill the reference field from a detected four-digit value. Check it against the scan and click **Confirm reference** to save it.
+New Windows OCR imports show the page beside each located candidate. Selecting one opens that TIFF page and outlines the detected number.
+
+Under **Review batch**, DataValidation opens the first page where OCR found the saved reference and highlights the match. Use **OCR candidates** to inspect other locations while keeping the confirmed reference in the entry.
+
+In completed batches, the **Review** column shows **OCR mismatch** when OCR produced candidates and none matches the saved reference. Choose **Mismatch** in **OCR filter** to show just those documents. Choose **All** to restore the full list.
+
+For an unlocked **DONE** batch with a mismatch, choose **Reopen batch**, check the scan, then confirm the corrected reference and complete the batch again. Completion publishes the correction to Jet.
+
+Enter a reason when confirming an OCR correction. **Correction history** shows the previous and new references, the Windows account, and the UTC confirmation time. Select a history row to read its reason. Completion publishes the history with the correction.
+
+For an older isolated batch, open it and click **Rerun OCR**. Windows OCR refreshes candidates and page highlights while preserving saved Jet references. A single result from a rerun is labeled **Detected**. On completed batches, picking a candidate previews its location and keeps the confirmed reference in the entry.
+
 Run `python -m datavalidation_app --import-tiff-folder "C:\path\to\scans"` to copy the TIFFs in a local folder into a new isolated SQL/Jet batch and open it in DataValidation. Files are imported in filename order, each file becomes one document, and a multi-page TIFF keeps its pages together. Reference fields start blank for manual entry. Use the printed batch ID with `--legacy-fixture` to reopen it.
+
+Add `--windows-ocr` to read the TIFF pages with the local Windows recognizer. If it detects exactly one distinct four-digit number in a document, the reference is prefilled for operator confirmation. If no candidate is detected or several candidates are detected, the field stays blank. The current Windows account needs an OCR language installed.
 
 If an upstream OCR stage has already recognized the reference text, add `--ocr-results "C:\path\to\results.txt"`. Use UTF-8 rows such as `scan-01.tif|1234`, without a header. Clear four-digit results prefill the matching document; missing or ambiguous results leave it blank. All results stay pending for operator confirmation. This imports recognized text and does not run image OCR. See [OCR import evidence and format](docs/OCR-IMPORT.md) for mapping, provenance and limitations.
 
 If a reference is known to be unavailable, use `scan-02.tif||missing` in that results file. The document shows **Reference missing** and rejects any entered number. Choose **Approve as missing** to review it with the value left blank, without a reason field. This allows completion and export once every document is reviewed; the export log records `reference_missing: true`. Approval is explicit: leaving a field blank alone does not review it. An ordinary blank OCR result still allows manual correction. The missing flag is explicit metadata, not automatic interpretation of the scan.
+
+For an existing `OCR_Standard` output file, pass `--ocr-results "C:\path\to\batch.ocr" --ocr-results-format standard`. This reads `filename|template|result` lines and prefills only a single four-digit result.
 
 Use **Previous page** and **Next page** below a scan to browse its document. The **Thumbnails** tab shows pages from both multi-frame TIFFs and separate TIFF files assigned to the same document. Select any thumbnail to open that page. Unconfirmed edits stay in memory while you browse the open batch. Confirm a field to save it. Run `python -m datavalidation_app --legacy-fixture new-grouped` to open a grouped fixture. Tests use `python -m datavalidation_app.test_legacy --grouped` for separate TIFFs and `--pages` for a multi-frame TIFF.
 
