@@ -1,5 +1,10 @@
 # Team handoff - 7 December 2026
 
+## REA barcode trace
+
+- Mapped two paths in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). FourServiceLibraries decodes barcode text and coordinates through ZXing. Impaginatore's separate 1D command marks pages with barcodes in existing groups. Its grouping save is a separate action.
+- Recorded the exact hashes, MVIDs, method tokens and REA evidence IDs, including the Monitor pagination and DataValidation field entry points. The missing stage binaries and a redacted expected page mapping are the next inputs for proving automatic boundaries. No executable or fixture data was changed in this static pass.
+
 ## Batch-wide correction history implemented
 
 - Optimo's read-only **Batch correction history** opens from the document list. It shows the document number (and persistent ID when different), previous/new values, operator, and UTC time. Select a row to read the reason. The list includes documents hidden by the OCR filter and works with active or completed review snapshots. An empty batch history has an explicit empty state, and missing metadata displays as **Not recorded**. The per-document action remains available.
