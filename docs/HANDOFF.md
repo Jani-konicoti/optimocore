@@ -1,5 +1,10 @@
 # Team handoff - 7 December 2026
 
+## REA located DocGenerator's automatic boundary writer
+
+- The supplied Core folder contains RiconoscitoreBarcode 1.0.0.1, four CodeReader builds, and DocGenerator 1.0.0.0. [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md) records exact identities and complete REA member evidence for all six.
+- Riconoscitore emits per-file barcode text. DocGenerator reads configured Jet fields, applies separation rules and writes `Data.IDDoc` per record. OCRDataImport can bridge text into Jet fields, but the demonstrated job's actual process order, active binary and field/rule settings still need a redacted before/after fixture. No target or workflow was executed.
+
 ## REA barcode trace
 
 - Mapped two paths in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). FourServiceLibraries decodes barcode text and coordinates through ZXing. Impaginatore's separate 1D command marks pages with barcodes in existing groups. Its grouping save is a separate action.
