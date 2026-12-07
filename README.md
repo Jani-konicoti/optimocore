@@ -35,6 +35,8 @@ For an unlocked **DONE** batch with a mismatch, choose **Reopen batch**, check t
 
 Enter a reason when confirming an OCR correction. **Correction history** shows the previous and new references, the Windows account, and the UTC confirmation time. Select a history row to read its reason. Completion publishes the history with the correction.
 
+Choose **Batch correction history** below the document list to see recorded corrections for every document in the open batch, including documents hidden by the OCR filter. Select an entry to read its reason. The view reads the batch already on screen and works after completion and reopen. Run `python -m datavalidation_app.test_ocr_legacy --batch-history` to check this on a disposable batch.
+
 For an older isolated batch, open it and click **Rerun OCR**. Windows OCR refreshes candidates and page highlights while preserving saved Jet references. A single result from a rerun is labeled **Detected**. On completed batches, picking a candidate previews its location and keeps the confirmed reference in the entry.
 
 Run `python -m datavalidation_app --import-tiff-folder "C:\path\to\scans"` to copy the TIFFs in a local folder into a new isolated SQL/Jet batch and open it in DataValidation. Files are imported in filename order, each file becomes one document, and a multi-page TIFF keeps its pages together. Reference fields start blank for manual entry. Use the printed batch ID with `--legacy-fixture` to reopen it.

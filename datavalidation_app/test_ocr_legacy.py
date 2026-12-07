@@ -8,7 +8,7 @@ from pathlib import Path
 from subprocess import check_output
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-from tkinter import Tk
+from tkinter import Tk, Toplevel
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageFont
@@ -433,16 +433,102 @@ def exercise_rerun(folder):
     print(f'PASS: batch {batch_id} published and displayed the OCR correction reason with its history.')
 
 
+def exercise_batch_history(folder):
+    before = fingerprint_source()
+    for number in (1, 2):
+        Image.new('RGB', (64, 64), 'white').save(folder / f'{number}.tif')
+    results = folder / 'results.txt'
+    results.write_text('1.tif|1234\n2.tif|5678\n', encoding='utf-8')
+    workspace = LegacyWorkspace.import_tiff_folder(folder, ocr_results=results)
+    batch = workspace.batch_id
+    workspace.open_batch(batch)
+    for position, value in enumerate(('1111', '2222'), 1):
+        workspace.confirm(batch, position, value)
+    workspace.finish(batch)
+
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, workspace, legacy=True)
+        app.open_button.invoke()
+        empty = app.batch_history_button.invoke()
+        assert any(widget.cget('text') == 'No corrections recorded for this batch.'
+                   for widget in root.nametowidget(empty).winfo_children()[0].winfo_children()
+                   if widget.winfo_class() == 'TLabel')
+        root.nametowidget(empty).destroy()
+        app.reopen_button.invoke()
+        for position, reference in enumerate(('1234', '5678'), 1):
+            app.show_document(position)
+            app.value.set(reference)
+            with patch('datavalidation_app.ui.simpledialog.askstring', return_value=f'Checked scan {position}.'):
+                app.confirm_button.invoke()
+        assert app.finish_button.instate(('!disabled',))
+        app.finish_button.invoke()
+        app = ValidationApp(Toplevel(root), LegacyWorkspace(batch), legacy=True)
+        try:
+            app.root.withdraw()
+            app.open_button.invoke()
+            published = app.workspace.request('published')
+            assert published['batch']['state'] == 'DONE'
+            app.ocr_filter.set('Mismatch')
+            app.update_document_list()
+            assert not app.documents.get_children()
+            history = [document['ocr_corrections'][0] for document in published['documents']]
+            assert all(entry['corrected_by'] and entry['corrected_utc'] for entry in history)
+            mdb = Path(published['scan_paths']['1']).with_name('Data.mdb')
+            digest = hashlib.sha256(mdb.read_bytes()).digest()
+            with patch.object(app.workspace, 'request', side_effect=AssertionError('History must use the loaded snapshot')):
+                window = app.root.nametowidget(app.batch_history_button.invoke())
+                content, = window.winfo_children()
+                table, = [widget for widget in content.winfo_children() if widget.winfo_class() == 'Treeview']
+                items = table.get_children()
+                assert [tuple(map(str, table.item(item, 'values'))) for item in items] == [
+                    (str(i), entry['previous'], entry['current'], entry['corrected_by'], entry['corrected_utc'])
+                    for i, entry in enumerate(history, 1)
+                ]
+                assert [(e['previous'], e['current']) for e in history] == [('1111', '1234'), ('2222', '5678')]
+                details, = [widget for widget in content.winfo_children() if widget.winfo_class() == 'TFrame']
+                reason = details.winfo_children()[1]
+                for i, item in enumerate(items, 1):
+                    table.selection_set(item)
+                    table.event_generate('<<TreeviewSelect>>')
+                    assert reason.cget('text') == f'Checked scan {i}.'
+                window.destroy()
+                # Older snapshots may omit any of the audit metadata.
+                app.records[0]['ocr_corrections'] = [{'previous': '1111', 'current': '1234'}]
+                window = app.show_batch_correction_history()
+                content, = window.winfo_children()
+                table, = [widget for widget in content.winfo_children() if widget.winfo_class() == 'Treeview']
+                first = table.get_children()[0]
+                assert table.item(first, 'values')[-2:] == ('Not recorded', 'Not recorded')
+                table.selection_set(first)
+                table.event_generate('<<TreeviewSelect>>')
+                details, = [widget for widget in content.winfo_children() if widget.winfo_class() == 'TFrame']
+                assert details.winfo_children()[1].cget('text') == 'Not recorded'
+                window.destroy()
+            assert hashlib.sha256(mdb.read_bytes()).digest() == digest
+            assert app.workspace.request('published') == published
+        finally:
+            app.root.destroy()
+    finally:
+        root.destroy()
+    assert fingerprint_source() == before
+    print(f'PASS: batch {batch} displayed both corrections after completion and reopen.')
+
+
 if __name__ == '__main__':
     parser = ArgumentParser()
     parser.add_argument('--windows-ocr', action='store_true', help='Recognize TIFF pixels with Windows OCR.')
     parser.add_argument('--desktop', action='store_true', help='Use the desktop TIFF import controls.')
     parser.add_argument('--rerun', action='store_true', help='Rerun Windows OCR on an older-style batch.')
+    parser.add_argument('--batch-history', action='store_true', help='Verify batch-wide correction history.')
     args = parser.parse_args()
     if args.desktop and not args.windows_ocr:
         parser.error('--desktop requires --windows-ocr.')
     with TemporaryDirectory(dir='.local', prefix='ocr-prefill-') as directory:
-        if args.rerun:
+        if args.batch_history:
+            exercise_batch_history(Path(directory))
+        elif args.rerun:
             exercise_rerun(Path(directory))
         else:
             exercise(Path(directory), windows_ocr=args.windows_ocr, desktop=args.desktop)

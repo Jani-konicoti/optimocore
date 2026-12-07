@@ -230,6 +230,11 @@ class ValidationApp:
         self.documents.pack(fill="x")
         self.documents.bind("<<TreeviewSelect>>", self.pick_document)
         if legacy:
+            self.batch_history_button = ttk.Button(
+                queue, text="Batch correction history", state="disabled",
+                command=self.show_batch_correction_history,
+            )
+            self.batch_history_button.pack(anchor="w", pady=(8, 0))
             self.no_ocr_matches = ttk.Label(
                 queue, text="No documents match this filter."
             )
@@ -507,6 +512,7 @@ class ValidationApp:
         self.position = self.position or (batch["position"] if batch else None)
         if self.legacy:
             self.ocr_filter.configure(state="readonly" if self.records else "disabled")
+            self.batch_history_button.configure(state="normal" if self.records else "disabled")
         self.update_document_list()
         self.summary.configure(
             text=(
@@ -715,18 +721,40 @@ class ValidationApp:
 
     def show_ocr_correction_history(self):
         record = next(d for d in self.records if d["position"] == self.position)
-        history = record["ocr_corrections"]
+        self.show_correction_history(
+            f"Correction history · Document {self.position}", record["ocr_corrections"]
+        )
+
+    def show_batch_correction_history(self):
+        history = []
+        for record in self.records:
+            position = record["position"]
+            document_id = record["document"]
+            label = str(position) if position == document_id else f"{position} (ID {document_id})"
+            history.extend(dict(entry, document=label) for entry in record.get("ocr_corrections", ()))
+        return self.show_correction_history(
+            f"Correction history · Batch {self.batch_id}", history, show_document=True
+        )
+
+    def show_correction_history(self, title, history, *, show_document=False):
         window = tk.Toplevel(self.root)
-        window.title(f"Correction history · Document {self.position}")
+        window.title(title)
         window.transient(self.root)
+        window.bind("<Escape>", lambda _: window.destroy())
         content = ttk.Frame(window, padding=16)
         content.pack(fill="both", expand=True)
+        ttk.Button(content, text="Close", command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
+        if not history:
+            ttk.Label(content, text="No corrections recorded for this batch.").pack(anchor="w")
+            return window
         columns = (
             ("previous", "Previous reference", 135),
             ("current", "New reference", 115),
             ("corrected_by", "Corrected by", 220),
             ("corrected_utc", "When (UTC)", 165),
         )
+        if show_document:
+            columns = (("document", "Document", 110), *columns)
         table = ttk.Treeview(
             content,
             columns=tuple(column[0] for column in columns),
@@ -740,7 +768,6 @@ class ValidationApp:
             table.insert(
                 "", "end", values=tuple(entry.get(column) or "Not recorded" for column, _, _ in columns)
             )
-        ttk.Button(content, text="Close", command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
         details = ttk.Frame(content)
         details.pack(side="bottom", fill="x", pady=(10, 0))
         ttk.Label(details, text="Reason").pack(anchor="w")
@@ -763,8 +790,8 @@ class ValidationApp:
             scroll = ttk.Scrollbar(content, orient="vertical", command=table.yview)
             scroll.pack(side="right", fill="y")
             table.configure(yscrollcommand=scroll.set)
-        window.bind("<Escape>", lambda _: window.destroy())
         table.focus_set()
+        return window
 
     def pick_ocr_candidate(self, _):
         index = self.ocr_candidates.current()
