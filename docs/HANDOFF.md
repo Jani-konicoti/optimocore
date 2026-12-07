@@ -1,5 +1,10 @@
 # Team handoff - 7 December 2026
 
+## Disposable rule 02 test
+
+- CodeReader.NEW 2.0.0.1 decoded four synthetic Code 39 TIFFs. The original DocGenerator rule 02 methods then grouped them as `1,1,2,2` in Jet. The third TIFF triggered the split and kept its row and status as the first page of document 2. All TIFF hashes were preserved.
+- [The reproducible probe and captures](BARCODE-RECOGNITION.md#disposable-rule-02-batch) use the matched export's settings and direct method invocation. No SQL connection was opened. Full application execution and downstream export remain unverified.
+
 ## REA located DocGenerator's automatic boundary writer
 
 - The supplied Core folder contains RiconoscitoreBarcode 1.0.0.1, four CodeReader builds, and DocGenerator 1.0.0.0. [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md) records exact identities and complete REA member evidence for all six.

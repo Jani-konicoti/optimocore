@@ -1,5 +1,20 @@
 # Barcode recognition and document boundaries
 
+## Disposable rule 02 batch
+
+The exact CodeReader.NEW **2.0.0.1** and DocGenerator **1.0.0.0** copies below passed a method-level test using the matching export. The probe checked SHA-256 and MVID, loaded the export's barcode settings, and used its pipe delimiter and scan column 2 to populate a synthetic Jet field. It invoked the original reader's `DetectCodes` (`0x06000009`), which wrote the barcode result file through `WriteFileNameBarcodes` (`0x0600000c`). It then invoked the original DocGenerator's `SeparaDocumenti` (`0x06000028`) and `AggiornaCampiSuAccess` (`0x0600002a`) with the rule 02 field setting and a disposable Jet connection.
+
+| Jet row ID | RecNum | ImageName | Decoded value | IDDoc before → after | Status before → after |
+| --- | --- | --- | --- | --- | --- |
+| 7 | 1 | `01-page.tif` | 111111 | 1 → 1 | 1 → 1 |
+| 8 | 2 | `02-page.tif` | 111111 | 1 → 1 | 1 → 1 |
+| 9 | 3 | `03-separator.tif` | 222222 | 1 → 2 | 1 → 1 |
+| 10 | 4 | `04-page.tif` | 222222 | 1 → 2 | 1 → 1 |
+
+The separator was kept as the first page of document 2. Reopening the database read-only confirmed all four row IDs and statuses, and the TIFF hashes matched before and after the Jet stage. This run used local test code for the column mapping and invoked the compiled methods directly. Application startup, the SQL parameter loader, OCRDataImport execution, and downstream export were outside the test. No SQL or production database was opened.
+
+Run [Test-BarcodeRule02.ps1](../scripts/Test-BarcodeRule02.ps1) in 32-bit Windows PowerShell with the supplied Core path and a new GUID. Use `-Phase Reader` first, then run `-Phase Jet` with the same `-CorePath` and `-RunId` in a separate process to isolate the two GdPicture builds. The successful run is under ignored `.local/evidence/barcode-rule02/67c9e1fd217d4da58ae068f89ee4d44a` with `before.csv`, `after.csv`, the barcode results, and the disposable Jet database. Earlier attempts hit the Windows download marker on the copied executables and a reflection argument type error. Both were resolved before the fresh passing run.
+
 ## Packaged export that matches a demo label
 
 `Core/ExportProfiles` contains 132 parsed application exports with Applications, Process, Fields and Parameters rows. The original profiles include customer settings. The findings below omit those values. Comparing normalized multiword application names and descriptions against the 70 retained demo images produced one complete alias match, in recording 3 at 25:00 (`exact-25-00.jpg`). The barcode process description also matches that frame. The matching export has SHA-256 `1180d6eeb3894d048204d599dab831abe1127a5692c0b4165ea7e51cedac4ffd`.
