@@ -5,6 +5,7 @@
 - The supplied Core folder contains RiconoscitoreBarcode 1.0.0.1, four CodeReader builds, and DocGenerator 1.0.0.0. [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md) records exact identities and complete REA member evidence for all six.
 - Riconoscitore emits per-file barcode text. DocGenerator reads configured Jet fields, applies separation rules and writes `Data.IDDoc` per record. OCRDataImport can bridge text into Jet fields, but the demonstrated job's actual process order, active binary and field/rule settings still need a redacted before/after fixture. No target or workflow was executed.
 - Config/launcher follow-up found identical arguments in the NEW and 2.1.0.11 CodeReader samples, so the job's active build remains unknown. Fresh OCRDataImport REA evidence verified positional result-row and field-column mapping. DocGenerator value-match rule 01 is the separator candidate. See the [config and launcher findings](BARCODE-RECOGNITION.md) for the exact local evidence and missing job rows.
+- Demo follow-up screened 70 retained images and found DocGenerator labeled for document separation at recording 3, 25:00. Recording 1, 26:00 shows grouped pages. Neither reference supplies a reader build, the selected job parameters, or a before/after batch. The fresh Configurator REA record identifies the process, field, and application export entry points for obtaining a redacted configuration. See the [demo cross-check](BARCODE-RECOGNITION.md#demo-cross-check).
 
 ## REA barcode trace
 

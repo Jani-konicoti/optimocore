@@ -27,6 +27,20 @@ The remaining inputs are the demonstrated job's redacted process order and activ
 
 For the demonstrated job, the missing evidence is a redacted job/process row naming the reader executable and active settings, the `Applications` and `Fields` rows linking the result-file columns to the separator field, and the selected `DocGenerator` parameter rows. An ordered barcode result file paired with its input scans and post-stage Jet `RecNum, ImageName, IDDoc, Status` would verify the positional mapping and actual separator handling. The supplied tree's database files are empty templates. No launcher or configured endpoint was used in this pass.
 
+## Demo cross-check
+
+Screened 70 retained frames and contact sheets with local OCR. All yielded a page result. The original recordings and the spreadsheet shown on screen were absent from this checkout, so this check covers the retained images. OCR was used to find visible labels, and a missing OCR hit is not evidence that a setting was never shown.
+
+| Retained reference | What it supports | What it leaves open |
+| --- | --- | --- |
+| Recording 3, 25:00, `exact-25-00.jpg` | The process inventory shows barcode entries and lists **DocGenerator** beside **SEPARAZIONE DOCUMENTI**. | The reader's executable path/version, run arguments, and the active `DocGenerator` condition. |
+| Recording 3, 18:00–21:00, exact frames | The workflow shows **CORREGGERE**, **IN CORREZIONE**, and **CORREZIONE INTERROTTA**. The 20:00 frame shows **Parametri**. | The actual OCR field mapping and separator parameter values. |
+| Recording 1, 26:00, `video1-26-00.jpg` | The thumbnails show the resulting grouping of one page in document 1 and two pages in document 2. | The original group assignments, page-order barcode results, why that boundary was created, and whether a separator page survived. |
+
+The separate supplied Configurator 3.4.9.37 has SHA-256 `7b639c578ccc9695feefb16c0540faff39f412c96d4e71e8725f48bfb079cdbf`, MVID `ee4aea41-8278-420f-aafc-64505f150e09`, and complete selected-type REA record `ev_0c3542d2e1a328efba8cff18744c0f40cff416b327d9f5a87262c58115a20350`. `CaricaDatiProcesso` (`0x06000376`) reads Process and Parameters, `CaricaInfoApplicazione` (`0x0600037a`) reads FileOCR, and `VisualizzaCampo` (`0x06000388`) reads ReadFileOCR and OCRFieldPosition. `EsportaApplicazione` (`0x060003b3`) references Parameters, Process, Fields and Applications. These are useful coordinates for requesting a redacted application export. They do not identify the demo's job values because Application Setup in the recording is version 2.4.1.16.
+
+No matched before/after demo batch was found in the checked references. The stored OCR result fixture and Jet test copies are synthetic. The smallest evidence package that would close the remaining questions is a redacted export for the demonstrated job plus one matched trace containing the invoked reader's build or digest, ordered barcode output, and before/after Jet rows with shared scan names and `RecNum`, `IDDoc`, and `Status`. Include the separator itself and the first page on either side.
+
 ## What REA established
 
 | Exact artifact | SHA-256 | MVID | REA member record |
