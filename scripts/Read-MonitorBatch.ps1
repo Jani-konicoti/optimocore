@@ -1,4 +1,4 @@
-# Read-only projection of the marked fixture's published Jet data. No acquire/edit path.
+# Read-only projections of the marked fixture's published data and SQL job definitions.
 # Loaded by Invoke-LegacyBatch.ps1; its connection/transaction and read helpers are reused.
 function Convert-MonitorFields($Rows, $Definitions) {
     $serial = @{}
@@ -21,7 +21,7 @@ function Convert-MonitorFields($Rows, $Definitions) {
     }
 }
 
-function Read-MonitorBatch([string]$BatchId) {
+function Read-MonitorBatchHeader([string]$BatchId) {
     # Normal SQL reads: specifically no UPDLOCK/HOLDLOCK, UPDATE, history or export calls.
     $batches = @(Read-Rows (New-Command @'
 SELECT IDBatch,Name,Status,Path,IDApplication,Note,NDoc,NPag,NImg,
@@ -33,12 +33,51 @@ FROM dbo.Batches WHERE IDBatch=@id
     $source = $BatchId -eq '1001' -and $batch.IDApplication -eq 2
     if (-not $source -and ($batch.Note -notin $marker,$importMarker,$ocrImportMarker -or
                           $batch.IDApplication -notin 2,([int]$BatchId))) {
-        throw [ArgumentException]::new('The explorer supports source 1001 and app-created isolated fixture batches only.')
+        throw [ArgumentException]::new('Monitor inspection supports source 1001 and app-created isolated fixture batches only.')
     }
     $directory = if ($source) { $sourceDir } else { Join-Path $copies $BatchId }
     if ([string]$batch.Path.TrimEnd('\') -cne $directory) {
         throw [ArgumentException]::new('The batch does not point to its expected isolated fixture folder.')
     }
+    return @{batch=$batch; directory=$directory}
+}
+
+function Read-MonitorJob([string]$BatchId) {
+    $selection = Read-MonitorBatchHeader $BatchId
+    $app = @{app=[int]$selection.batch.IDApplication}
+    $jobs = @(Read-Rows (New-Command @'
+SELECT IDApplication AS id, Name AS name, Description AS description, Active AS active
+FROM dbo.Applications WHERE IDApplication=@app
+'@ $app))
+    if ($jobs.Count -ne 1) { throw [ArgumentException]::new('The selected batch has no available job definition.') }
+    $fields = @(Read-Rows (New-Command @'
+SELECT IDField AS id, IDDocument AS document_type, Serial AS serial, Name AS name, Label AS label,
+       Description AS description, CharType AS field_type, Picture AS picture, MaxLength AS max_length,
+       DocField AS document_field, BatchField AS batch_field, FRequired AS required, FEnabled AS enabled,
+       FVisible AS visible, DefaultValue AS default_value, DefaultStatus AS default_status,
+       CASE WHEN CharType=N'L' THEN [List] ELSE N'' END AS list,
+       CONVERT(bit,CASE WHEN DATALENGTH(Source)>0 OR DATALENGTH(PreProc)>0 OR DATALENGTH(OnCheck)>0
+                         OR DATALENGTH(PostProc)>0 OR DATALENGTH(CompiledScript)>0 THEN 1 ELSE 0 END) AS has_rule
+FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
+'@ $app))
+    $processes = @(Read-Rows (New-Command @'
+SELECT IDProcess AS id, ProcessName AS name, Description AS description, ProcessType AS process_type,
+       [Start] AS [start], Start0 AS alternate_start, Exe AS running, EndInt AS interrupted,
+       EndErr AS completed_with_errors, EndCor AS completed, EndFai AS unexpected_exit, EndFor AS forced_exit,
+       CONVERT(bit,CASE WHEN DATALENGTH(Parameters)>0 THEN 1 ELSE 0 END) AS has_parameters
+FROM dbo.Process WHERE IDApplication=@app ORDER BY ProcessName,IDProcess
+'@ $app))
+    $statuses = @(Read-Rows (New-Command @'
+SELECT Name AS name, MinPower AS min_power, Color AS color
+FROM dbo.Status WHERE IDApplication=@app ORDER BY Name,MinPower,Color
+'@ $app))
+    return @{batch_id=$BatchId; job=$jobs[0]; fields=$fields; processes=$processes; statuses=$statuses}
+}
+
+function Read-MonitorBatch([string]$BatchId) {
+    $selection = Read-MonitorBatchHeader $BatchId
+    $batch = $selection.batch
+    $directory = $selection.directory
     if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
         throw [ArgumentException]::new('The published batch folder is missing on this machine.')
     }

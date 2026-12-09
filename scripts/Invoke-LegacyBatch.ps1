@@ -521,6 +521,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
 
 function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
+    if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-list') {
         $filters = @{}
         foreach ($filter in 'status', 'client', 'job', 'batch_search') {
@@ -1117,7 +1118,7 @@ try {
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
     if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -eq 'monitor-batch' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1133,7 +1134,7 @@ try {
     Assert-LocalItem (Join-Path $local 'documents')
     $sourceDir = Join-Path $local 'documents\1001'
     $copies = Join-Path $local 'legacy-validation'
-    if ($request.action -notin 'monitor-list','monitor-batch') {
+    if ($request.action -notin 'monitor-list','monitor-batch','monitor-job') {
         $null = New-Item -ItemType Directory -Path $copies -Force
     }
     if (Test-Path -LiteralPath $copies) { Assert-LocalItem $copies }

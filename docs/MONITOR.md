@@ -1,5 +1,19 @@
 # Monitor.exe findings
 
+## 9 December read-only job inspector
+
+The standalone **Inspect job** action reads the selected fixture batch's application association and SQL field, process and status definitions. **Explore batch** continues to read saved values. The inspector accepts the protected source or an app-created batch, and opens without Jet. Field defaults and transition states are displayed as configured. An empty status catalog stays empty even when a process defines destination strings. Process parameters and field hooks are represented by presence flags. The inspector performs no acquire, write, unlock, permission inference or launch.
+
+The supplied executables were hash-checked before and after a pinned REA 6.10.1 selected-type trace. All three module IDs and declaring types matched. These anchors identify the reference reads and labels.
+
+| Supplied build | SHA-256 and MVID | REA record and method anchors |
+|---|---|---|
+| Monitor 3.4.9.73 | `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, `3f7e6564-3aac-4f67-ac54-6f8b82373506` | `ev_28e43ca4668bbfe17ee46e331a46b60e32d55655322f00ab079a404585066c3d`. `ForService.frmModificaBatch.CaricaDefinizioniCampi` (`0x0600086a`, Fields at IL 173) and `CaricaStati` (`0x06000807`, Process at IL 275). |
+| DataValidation 3.4.9.76 | `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, `d74808a9-03f2-4e3f-b101-c198aff91fa6` | `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046`. `ForService.frmMainDV.CaricaDefinizioniCampi` (`0x06000289`, Fields at IL 78) and `CaricaStati` (`0x0600028c`, Process at IL 1536 and alternate start at IL 994). |
+| Configurator 3.4.9.37 | `7b639c578ccc9695feefb16c0540faff39f412c96d4e71e8725f48bfb079cdbf`, `ee4aea41-8278-420f-aafc-64505f150e09` | `ev_330e644359b70456cb7205e27b606745b13debd55f4ed890b252240b1a155b9c`. `Configurator.frmMainConfigurator.VisualizzaCampo` (`0x06000388`, BatchField/DocField at IL 2707/2889). `CaricaDatiProcesso` (`0x06000376`) exposes the interruption, successful/error completion, unexpected-exit and forced-exit controls. |
+
+Raw REA records are retained under ignored `.local/evidence/rea-job-inspector-*.json`. The standalone check uses real fixture SQL and Tk actions. It does not execute vendor forms or prove vendor scheduling or profile permissions.
+
 ## 9 December read-only standalone batch explorer
 
 The **Explore batch** action opens a published snapshot for the selected Monitor row. A document/page tree drives a saved-field table and TIFF-frame preview; a separate tab displays shared batch fields once. List/date values are displayed as stored, with configured type/format metadata and raw status codes. Fixture status 0 is labeled Confirmed and 1 Pending; other codes and NULL remain visible rather than being revalidated. Saved OCR occurrences navigate to their associated source frames and optionally draw the retained word rectangle. No OCR rerun or field correction happens in this view.

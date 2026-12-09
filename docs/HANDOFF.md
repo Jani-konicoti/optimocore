@@ -1,6 +1,17 @@
 # Team handoff - 9 December 2026
 
-## Current handoff: Rai to Henri — read-only Monitor explorer
+## Current handoff from Henri to Ilir
+
+Henri pulled `main` at `2b900d4b020b3c9737b990168e6d8dc70142dc16`. Monitor now offers **Inspect job** for the selected fixture batch. It opens a SQL-only view of actual field definitions, process definitions and all eight configured transition columns, plus the job's Status rows. **Explore batch** still shows saved values and scans. The inspector works with locked batches and with the published MDB unavailable.
+
+- Before editing, Python 3.12.16 passed all **21** unit tests and the **10** Monitor explorer cases on local batches `17139803`, `82048381` and `90581886`. Existing regressions passed on job fields `72482232`, combined Windows/text OCR `84603168`/`72816005`, selected-file Windows OCR `21302076`, batch-wide history `30645862` and missing-reference approval/export `17908712`.
+- The new inspector passed on locked simple batch `12679519` and paused dropdown/shared-date batch `36286238`. The saved choices and date stayed in the explorer. The inspector showed configured list choices, date format, scopes, transitions and defaults. It also opened with the disposable published MDB temporarily unavailable. Before/after fingerprints matched across **26 SQL tables plus column schema** and **12** targeted Jet/TIFF and batch files. The protected source 1001 and all **716** original Core files matched independently. Original inputs were checked at the approved supplied Core folder because this checkout has no private copy under `.local/input`. Machine-local report: `.local/evidence/monitor-job-acceptance.json`.
+- After implementation, all **21** unit tests and all **10** explorer cases passed again on `42637052`, `22412391` and `42791285`. The Monitor filter, paging, sort and export log checks passed on EXPORTED batch `82048381`. These runs exercised Tk widgets and callbacks through the real loopback fixture.
+- [The exact-build REA records](MONITOR.md#9-december-read-only-job-inspector) cover Monitor, DataValidation and Configurator. Each trace verified SHA-256, MVID, declaring type and selected-type coverage before interpreting tokens. The raw bundles remain ignored locally.
+- Reproduce with Python 3.12+ and the local fixture from README/FIXTURE. Run `python -m datavalidation_app.test_monitor_job_legacy`, or start Monitor with `python -m datavalidation_app --monitor` and select **Inspect job** on a fresh local batch. Shared Git contains the app, tests and sanitized documentation. It does not provision these local batch IDs or carry the data.
+- The fixture inspector exposes configured values and presence flags for rules or process parameters. Permissions, dynamic list sources, scheduler dispatch and the proprietary exporter still need representative evidence. Full vendor parity remains open.
+
+## Previous handoff: Rai to Henri — read-only Monitor explorer
 
 Rai pulled `main` with a clean working tree and recorded starting checkout **`6973621ecbf0a190a95a3a729e879a6f08ed3ba3`**. This section supersedes the previous assignment below. The relay remains **Henri -> Ilir -> Rai -> Henri**, with one owner changing main at a time. Batch-wide correction history is already implemented and must not be rebuilt.
 

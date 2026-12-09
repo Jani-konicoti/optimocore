@@ -17,6 +17,7 @@ ALL_JOBS = 'All jobs'
 PAGE_SIZE = 25
 PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
 PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
+FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
 
 
 class LegacyMonitor:
@@ -30,10 +31,16 @@ class LegacyMonitor:
                                    descending=descending)
 
     def batch_snapshot(self, batch_id):
+        return self._inspect(batch_id, 'monitor-batch')
+
+    def job_definition(self, batch_id):
+        return self._inspect(batch_id, 'monitor-job')
+
+    def _inspect(self, batch_id, action):
         key = str(batch_id)
-        if not re.fullmatch(r'(?:1001|[1-9][0-9]{7})', key, flags=re.ASCII):
+        if not FIXTURE_BATCH_ID.fullmatch(key):
             raise WorkflowError('Select a supported isolated fixture batch.')
-        return LegacyWorkspace(int(key)).request('monitor-batch')
+        return LegacyWorkspace(int(key)).request(action)
 
     def _export_directory(self, batch_id):
         key = str(batch_id)
@@ -95,6 +102,7 @@ class MonitorPanel(ttk.Frame):
         self.monitor = monitor or LegacyMonitor()
         self.log_window = None
         self.explorer_window = None
+        self.job_window = None
         self.page = 1
         self.descending = False
         self.applied_filters = None
@@ -112,10 +120,6 @@ class MonitorPanel(ttk.Frame):
         self.batch_search = ttk.Entry(controls, width=16)
         self.batch_search.pack(side='left')
         self.batch_search.bind('<Return>', lambda _: self.refresh())
-        self.log_button = ttk.Button(controls, text='Open export log', command=self.open_export_log, state='disabled')
-        self.log_button.pack(side='right')
-        self.explore_button = ttk.Button(controls, text='Explore batch', command=self.explore_batch, state='disabled')
-        self.explore_button.pack(side='right', padx=8)
         self.table_explorer = None
         filters = ttk.Frame(self)
         filters.pack(fill='x', pady=(0, 12))
@@ -147,6 +151,14 @@ class MonitorPanel(ttk.Frame):
         self.clear_filters_button.pack(side='right')
         self.refresh_button = ttk.Button(dates, text='Refresh', command=self.refresh)
         self.refresh_button.pack(side='right', padx=(12, 8))
+        actions = ttk.Frame(self)
+        actions.pack(fill='x', pady=(0, 8))
+        self.explore_button = ttk.Button(actions, text='Explore batch', command=self.explore_batch, state='disabled')
+        self.explore_button.pack(side='left')
+        self.job_button = ttk.Button(actions, text='Inspect job', command=self.inspect_job, state='disabled')
+        self.job_button.pack(side='left', padx=8)
+        self.log_button = ttk.Button(actions, text='Open export log', command=self.open_export_log, state='disabled')
+        self.log_button.pack(side='left')
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
         self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'date'),
@@ -182,8 +194,10 @@ class MonitorPanel(ttk.Frame):
         self.note.pack(side='left')
 
     def update_selection(self):
-        self.log_button.configure(state='normal' if self.table.selection() else 'disabled')
-        self.explore_button.configure(state='normal' if self.table.selection() else 'disabled')
+        selection = self.table.selection()
+        self.log_button.configure(state='normal' if selection else 'disabled')
+        self.explore_button.configure(state='normal' if selection else 'disabled')
+        self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
 
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer
@@ -204,6 +218,25 @@ class MonitorPanel(ttk.Frame):
         self.explorer_window.minsize(850, 580)
         self.table_explorer = BatchExplorer(self.explorer_window, self.monitor, snapshot)
         self.table_explorer.pack(fill='both', expand=True)
+
+    def inspect_job(self):
+        from datavalidation_app.monitor_job import JobInspector
+
+        selection = self.table.selection()
+        if not selection:
+            return
+        try:
+            definition = self.monitor.job_definition(selection[0])
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        if self.job_window is not None and self.job_window.winfo_exists():
+            self.job_window.destroy()
+        self.job_window = tk.Toplevel(self)
+        self.job_window.title(f'Read-only job inspector · Batch {selection[0]}')
+        self.job_window.geometry('860x640')
+        self.job_window.minsize(680, 510)
+        JobInspector(self.job_window, definition).pack(fill='both', expand=True)
 
     def clear_filters(self):
         for selector in (self.status_filter, self.client_filter, self.job_filter):
