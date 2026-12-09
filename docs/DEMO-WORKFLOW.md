@@ -44,7 +44,21 @@ This is the working model inferred from the visible screens, not a confirmed uni
 
 One demo frame identifies Monitor as **2.4.9.50**, whereas the supplied indexed target is **3.4.9.73**. Application Setup identifies itself as **2.4.1.16**. DataValidation's exact demo build was not established. Treat the videos as behavioural references; do not transfer method tokens or assume exact build parity.
 
-## Comparison with the current project
+## Implementation gap audit
+
+This follow-up compared the tracked project references and current standalone code with the supplied Core inventory of 36 executable files and 132 application exports. It reviewed the retained frame index and OCR for 70 images from the three recordings and ran fresh selected-type REA inspections of Monitor and DataValidation. The original MP4s were unavailable in this checkout, so the audit uses the previously documented timestamps and retained images. Full footage and audio still need review.
+
+| Priority | Feature | Current coverage and next implementation |
+|---|---|---|
+| 1 | Job-defined fields in DataValidation | Recording 1 at 13:00 and 16:00 shows a date, a document type list and other fields. The matched export has seven fields, two configured lists, five required fields, and both document- and batch-level scope. The standalone bridge accepts a fixed reference field and an optional lookup fixture field. Start with a synthetic profile that renders a list and a date from field metadata, validates each type, and saves both scopes through pause/reopen. |
+| 2 | Barcode and OCR in one import | Barcode-result grouping and PDF export now work through isolated SQL and Jet. Windows OCR and result-file prefills also exist in their own import modes. Add an import path that groups the batch first, then associates recognition results with the grouped documents and their source pages. Keep raw TIFF recognition and watched-folder ingestion as separately verifiable stages. |
+| 3 | Monitor batch data viewer and operations | Recording 3 at 39:00 shows a document/page tree, field values and statuses, and an image viewer. Standalone Monitor has queue filters and export navigation. Add a read-only batch explorer before enabling editing, status/priority changes, assignment, unlock, or process launch. Those mutations need a profile/permission and lock policy. |
+| 4 | Application Setup and process handoff | Recording 3 shows field editing, workflow branches and separate scheduled export. The standalone app has selected fixture transitions and a verified PDF export. A read-only profile preview can expose job fields, statuses and process definitions. A workflow editor and automatic dispatch need a redacted scheduler association and success/failure run traces. The demonstrated job-specific exporter was absent from the Core inventory. |
+| 5 | Operator preferences, acquisition and reporting | The recordings and packages show user preferences, image tools, batch import and reporting surfaces. Prioritize persisted zoom, thumbnail layout and ruler settings for the existing review view. Scanner settings, archive polling, production role behavior and historical reporting need representative fixtures or explicit contracts. |
+
+REA confirmed the exact DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` and MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. Complete selected-type record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046` locates `CreaCampo` (`0x060002bd`), `CaricaItemsCampoCombo` (`0x0600032c`) and `VerificaFormatoCampo` (`0x0600031d`). Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, record `ev_8f347c99b5b013837563576e573c29c6db6023d16b1dc6c8e286227333ea5ea2` locates `CaricaTREEListBoxImmagini` (`0x0600081b`), `CaricaDocumento` (`0x06000822`) and `CaricaDefinizioniCampi` (`0x0600086a`) in the batch editor. These static coordinates support the two proposed slices. The full records remain under ignored `.local/evidence`.
+
+## Comparison at the time of the first video review
 
 | Capability | Current evidence | Remaining acceptance |
 |---|---|---|
@@ -58,7 +72,7 @@ One demo frame identifies Monitor as **2.4.9.50**, whereas the supplied indexed 
 | Import, barcode stages, external processes, export | Configuration and files visible | Required components, redacted input/output pair and runtime checks |
 | Visual parity | Screens are now reference material | Screen-by-screen measurements and state/interaction catalogue; no replacement app has been built |
 
-## Next implementation/test boundary
+## Original implementation/test boundary
 
 First finish the already-prepared native two-document interruption/resume regression. Then build a separate synthetic demo-shaped case with a list, date and lookup field plus a two-page document. Preserve the simple passing case. Do not silently replace the fixture's statuses with demo labels.
 

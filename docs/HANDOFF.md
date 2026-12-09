@@ -1,5 +1,10 @@
 # Team handoff - 9 December 2026
 
+## Reference audit and next implementation
+
+- [The current gap audit](DEMO-WORKFLOW.md#implementation-gap-audit) compares the supplied executables, job exports, retained video evidence and current code. Start with metadata-driven DataValidation fields in a synthetic profile, including a document-level list and a batch-level date, and verify validation and persistence. Combined barcode/OCR import and a read-only Monitor batch explorer are the next bounded slices.
+- The original full-length recordings and the demonstrated job-specific exporter were unavailable on this checkout. The audit used retained visual material and exact-build REA records. Application Setup, scheduler behavior, role rules and live scanning still need representative references or fixtures.
+
 ## Barcode import verified through isolated SQL and PDF export
 
 - Started the existing `optimocore-rea-sql` container on loopback and ran the DataValidation import, review/confirm, completion and export entry points on disposable batch `43149296`. The isolated SQL states were `READY → DONE → EXPORTED`.
