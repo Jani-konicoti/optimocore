@@ -1,5 +1,12 @@
 # Team handoff - 9 December 2026
 
+## Watched-folder ZIP intake verified
+
+- `python -m datavalidation_app --watch-zip-folder FOLDER` polls an existing local drop folder, stages a stable ZIP, and passes its TIFFs through the existing importer. It supports nested TIFF entries and leaves incoming archives untouched. Inside the marked fixture, a SQL receipt keyed by archive SHA-256 commits with the batch. Concurrent watchers and retries resolve the same bytes to the same batch ID.
+- Hash-checked original BatchImporter 1.0.0.1 SHA-256 `355dd3ec441dce2df8736e0f2d5e16efa8239215614626c224d1c9ca7a0bf1c8`, MVID `e352c376-1085-4cd7-9461-31123b98af7f`, complete selected-type REA record `ev_5b99c0389803560928beedcf1b14a373995c4eaa21005ff0e55a2092699c39f7`. `_4Service.BatchImporter.SrvMain.CycleProcess` (`0x06000027`) loads `*.zip` at IL 295/920 and reaches move, extract and SQL registration at IL 1178, 1236 and 1706. `Unzip_FileZip` (`0x0600002b`, IL 78) calls the ZIP extractor. The prototype's SHA-256 receipt and retained drop files are standalone choices.
+- `test_zip_intake_legacy` verified two live watchers racing on one dropped ZIP. Exactly one SQL batch `52772974` appeared as READY with two pending documents. The copied TIFFs matched the expected hashes in order. Restarting with the original ZIP and a renamed copy returned the same batch ID for both, with matching SQL, Jet, TIFF and drop-file fingerprints. Source batch 1001 was unchanged. Twenty-eight unit tests and the existing manual TIFF import test on `23743769` passed.
+- Vendor archive metadata/job routing and automatic scheduler/export dispatch remain open.
+
 ## DataValidation scan preview rotation
 
 - **Rotate preview** now turns the current TIFF frame left, right or 180°, with reset. The orientation is per frame in the current review window. OCR highlights rotate from their original pixel coordinates and the ruler follows the displayed scan. This path preserves source files and the existing PDF export path. [REA evidence](DATAVALIDATION.md#scan-preview-rotation) distinguishes the original viewer and saved-image paths.

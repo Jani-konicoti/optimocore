@@ -113,6 +113,12 @@ Monitor is read-only and scoped to the synthetic fixture. It does not reproduce 
 
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.
 
+### Watched ZIP intake
+
+With the isolated SQL/Jet fixture running, start `python -m datavalidation_app --watch-zip-folder "C:\path\to\drop"`. Drop a ZIP containing TIFFs into the existing folder. For large copies, use a temporary extension and rename to `.zip` when the copy finishes. Each ZIP produces a `READY` batch, with one document per TIFF and references pending review. Use the printed batch ID with `--legacy-fixture` or find it in Monitor. Press **Ctrl+C** to stop watching.
+
+The watcher leaves incoming files in place. It identifies archives by their SHA-256, so identical ZIP bytes resolve to the same batch across names and restarts. TIFFs are read in archive path order, including nested folders. Other entries are ignored. This intake accepts up to 2,048 TIFFs and 2 GiB of archive or expanded TIFF data per ZIP. Run `python -m datavalidation_app.test_zip_intake_legacy` to verify the isolated workflow.
+
 ## Reproduce on Windows
 
 Requirements: Python 3.12+, Git, Windows PowerShell/.NET Framework, and a compatible .NET runtime for optional ILSpy export. The initial machine has .NET 9.0.11; ILSpy runs with major-version roll-forward. No SDK was installed, no global Node was upgraded, and no account credentials were shared.

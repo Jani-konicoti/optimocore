@@ -18,6 +18,7 @@ if __name__ == '__main__':
     mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
     mode.add_argument('--import-tiff-folder', metavar='FOLDER', help='Import and open TIFFs on the isolated fixture.')
     mode.add_argument('--import-tiff-files', metavar='FILE', nargs='+', help='Import selected TIFF documents on the isolated fixture.')
+    mode.add_argument('--watch-zip-folder', metavar='FOLDER', help='Watch a local folder for TIFF ZIPs on the isolated fixture.')
     ocr = parser.add_mutually_exclusive_group()
     ocr.add_argument('--ocr-results', metavar='FILE',
                      help='Prefill pending references from UTF-8 filename|reference OCR results.')
@@ -50,6 +51,13 @@ if __name__ == '__main__':
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
+        if args.watch_zip_folder:
+            from datavalidation_app.zip_intake import watch_zip_folder
+            try:
+                watch_zip_folder(args.watch_zip_folder)
+            except KeyboardInterrupt:
+                pass
+            raise SystemExit(0)
         if args.monitor:
             root = Tk()
             root.title('Optimo Monitor')

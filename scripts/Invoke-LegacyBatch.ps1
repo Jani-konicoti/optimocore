@@ -395,7 +395,25 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash) {
+    if ($null -ne $ArchiveHash) {
+        if ($ArchiveHash -isnot [string] -or $ArchiveHash -cnotmatch '\A[0-9a-f]{64}\z') {
+            throw [ArgumentException]::new('Invalid ZIP archive fingerprint.')
+        }
+        # Serialize the first table creation and archive claim within the batch transaction.
+        $cmd = New-Command @'
+DECLARE @lock int;
+EXEC @lock=sys.sp_getapplock @Resource=N'OptimoStandaloneZipIntake',
+    @LockMode=N'Exclusive', @LockOwner=N'Transaction', @LockTimeout=10000;
+IF @lock < 0 THROW 50000, 'Could not acquire ZIP intake lock.', 1;
+IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
+    CREATE TABLE dbo.ReaStandaloneZipIntake (Sha256 char(64) NOT NULL PRIMARY KEY, IDBatch int NOT NULL UNIQUE);
+'@
+        try { $null = $cmd.ExecuteNonQuery() } finally { $cmd.Dispose() }
+        $cmd = New-Command 'SELECT IDBatch FROM dbo.ReaStandaloneZipIntake WHERE Sha256=@hash' @{hash=$ArchiveHash}
+        try { $existing = $cmd.ExecuteScalar() } finally { $cmd.Dispose() }
+        if ($null -ne $existing) { return @{id=[int]$existing; created=$false} }
+    }
     $scans = @($ScanPaths)
     if (-not $scans.Count -or @($scans | Where-Object {
             $_ -isnot [string] -or $_ -notmatch '^[A-Za-z]:[\\/].+\.tiff?$' -or
@@ -504,10 +522,21 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr) {
         $note = if ($null -eq $References) { $importMarker } else { $ocrImportMarker }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,IDApplication,Customer,Job,N'Imported TIFF batch',N'READY',@path,@documents,@count,@count,@note,DestUser
+SELECT @id,IDApplication,Customer,Job,@name,N'READY',@path,@documents,@count,@count,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; path="$directory\"; documents=$documentCount; count=$scans.Count; note=$note}
-        if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
+'@ @{id=$id; path="$directory\"; documents=$documentCount; count=$scans.Count; note=$note;
+     name=$(if ($null -eq $ArchiveHash) { 'Imported TIFF batch' } else { 'Imported ZIP batch' })}
+        try {
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
+        } finally { $cmd.Dispose() }
+        if ($null -ne $ArchiveHash) {
+            $cmd = New-Command 'INSERT dbo.ReaStandaloneZipIntake (Sha256,IDBatch) VALUES (@hash,@id)' @{
+                hash=$ArchiveHash; id=[int]$id
+            }
+            try {
+                if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not record the ZIP intake receipt.' }
+            } finally { $cmd.Dispose() }
+        }
     } catch {
         $discard = if ($installed) { $directory } else { $stage }
         foreach ($file in (Get-ChildItem -LiteralPath $discard -File -Force)) {
@@ -516,7 +545,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
         [IO.Directory]::Delete($discard)
         throw
     }
-    return @{id=[int]$id}
+    return @{id=[int]$id; created=$true}
 }
 
 function Invoke-Batch($Request) {
@@ -640,7 +669,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
 
     if ($Request.action -eq 'import-tiff-folder') {
-        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
