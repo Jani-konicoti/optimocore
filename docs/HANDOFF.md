@@ -1,5 +1,11 @@
 # Team handoff - 9 December 2026
 
+## DataValidation scan preview rotation
+
+- **Rotate preview** now turns the current TIFF frame left, right or 180°, with reset. The orientation is per frame in the current review window. OCR highlights rotate from their original pixel coordinates and the ruler follows the displayed scan. This path preserves source files and the existing PDF export path. [REA evidence](DATAVALIDATION.md#scan-preview-rotation) distinguishes the original viewer and saved-image paths.
+- All 26 tests passed, including asymmetric frame pixels, OCR coordinates, page navigation, rotation reset, ruler display and source TIFF hashes. The exact-coordinate test exposed a half-pixel offset during development. Scan rendering and highlight positioning now use the same image origin. Isolated Windows OCR batch `36970816` and text OCR batch `78411832` passed the combined import regression with preserved source fingerprints.
+- Next bounded implementation candidate: isolated watched-folder archive intake, using the already traced BatchImporter path. Start with a disposable folder and a batch that is imported once. Saved image edits, wider job-defined fields and rules, role-aware Monitor operations, and scheduler/export handoff remain open. Full vendor parity remains incomplete.
+
 ## DataValidation reading ruler
 
 - Added **Reading ruler** to the Scan tab. It can be moved by click, drag or keyboard and stays aligned when the preview is redrawn. Review preferences persist the guide's color and height. The guide stays behind OCR highlights and is a preview overlay only. The [REA trace](DATAVALIDATION.md#reading-ruler) records the original toggle, rectangle highlighter and movement paths.

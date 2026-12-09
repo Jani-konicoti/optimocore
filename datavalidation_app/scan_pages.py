@@ -26,3 +26,16 @@ def document_scan_pages(record, *, paths=None):
                 pass
         pages.extend((path, frame) for frame in range(count))
     return order_pages(pages, record.get('page_order'))
+
+
+def rotated_box(box, size, turns):
+    """Map original TIFF pixel edges through clockwise quarter turns."""
+    left, top, right, bottom = box
+    width, height = size
+    if turns == 1:
+        return height - bottom, left, height - top, right
+    if turns == 2:
+        return width - right, height - bottom, width - left, height - top
+    if turns == 3:
+        return top, width - right, bottom, width - left
+    return box

@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Scan preview rotation
+
+In the hash-checked DataValidation build (SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`), the right, 180° and left controls in `ForService.frmImageBrowser` (`0x060000fd`, `0x060000fe`, `0x060000ff`) reach `RotateImage`. See complete REA record `ev_5105b82eeed1537cbe4a12d9765cbe7bfd96d025a81cea0afcbf62c4fea58b5f`. In `ForService.frmMainDV`, `RotateImage` (`0x06000305`) reaches annotation rotation at IL 1183 and viewer rotation at IL 3725. `InizializzaLavorazione` (`0x0600029a`, IL 1586) reads the `SAVEROTATIONINDV` literal, and the captured build includes TIFF/PDF write paths. See record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046`.
+
+The prototype implements preview rotation and reset per physical TIFF frame in the open review window. OCR boxes are transformed from original pixel coordinates, and the reading ruler follows the new image bounds. Saved image rotation, annotation editing and export rotation require separate tests of the original write behavior.
+
 ## Reading ruler
 
 The supplied DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` was verified before and after a complete REA inspection of `ForService.frmImageBrowser`. MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, record `ev_5105b82eeed1537cbe4a12d9765cbe7bfd96d025a81cea0afcbf62c4fea58b5f`. The ruler toggle calls `AbilitazioneRighello` (`0x06000103`), which can add or remove the guide. The add path (`0x06000105`, IL 103) calls GdPicture's rectangle highlighter method. In the same build, `frmMainDV.SpostaRighello` (`0x060002aa`, IL 1109, record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046`) repositions the ruler. The options trace below shows height and color controls in `ButtonOk_Click`.

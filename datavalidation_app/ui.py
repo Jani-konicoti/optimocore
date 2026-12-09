@@ -12,7 +12,7 @@ from datavalidation_app.ocr_import import (
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
-from datavalidation_app.scan_pages import document_scan_pages
+from datavalidation_app.scan_pages import document_scan_pages, rotated_box
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
 
@@ -116,6 +116,7 @@ class ValidationApp:
         self.records = []
         self.scan = None
         self.scan_preview = None
+        self.preview_rotations = {}
         self.scan_document = None
         self.ocr_highlight = None
         self.ocr_choices = []
@@ -316,13 +317,21 @@ class ValidationApp:
         self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
         self.scan_viewport = ttk.Frame(self.scan_tab)
         self.scan_viewport.pack(fill="both", expand=True)
-        ruler_controls = ttk.Frame(self.scan_viewport)
-        ruler_controls.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        scan_tools = ttk.Frame(self.scan_viewport)
+        scan_tools.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
         self.ruler_button = ttk.Checkbutton(
-            ruler_controls, text="Reading ruler", variable=self.ruler_visible, command=self.toggle_reading_ruler
+            scan_tools, text="Reading ruler", variable=self.ruler_visible, command=self.toggle_reading_ruler
         )
         self.ruler_button.pack(side="left")
-        self.ruler_hint = ttk.Label(ruler_controls, text="Click, drag, or use ↑ / ↓ to move the ruler.")
+        self.rotate_button = ttk.Menubutton(scan_tools, text="Rotate preview", state="disabled")
+        self.rotation_menu = tk.Menu(self.rotate_button, tearoff=False)
+        for label, turns in (("Rotate left", -1), ("Rotate right", 1), ("Rotate 180°", 2)):
+            self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
+        self.rotation_menu.add_separator()
+        self.rotation_menu.add_command(label="Reset rotation", command=lambda: self.rotate_preview(0))
+        self.rotate_button.configure(menu=self.rotation_menu)
+        self.rotate_button.pack(side="right")
+        self.ruler_hint = ttk.Label(scan_tools, text="Click, drag, or use ↑ / ↓ to move the ruler.")
         self.preview = tk.Canvas(
             self.scan_viewport, height=270, background="#e5ebea", highlightthickness=0
         )
@@ -987,6 +996,19 @@ class ValidationApp:
         self.preview.xview_moveto(0)
         self.preview.yview_moveto(0)
 
+    def rotate_preview(self, turns):
+        if self.scan is None:
+            return
+        page = self.scan_pages[self.page_index]
+        angle = (self.preview_rotations.get(page, 0) + turns) % 4 if turns else 0
+        if angle:
+            self.preview_rotations[page] = angle
+        else:
+            self.preview_rotations.pop(page, None)
+        self.preview.xview_moveto(0)
+        self.preview.yview_moveto(0)
+        self.draw_document()
+
     def update_scan_page_controls(self):
         if self.page_count <= 1:
             self.page_controls.pack_forget()
@@ -1380,6 +1402,9 @@ class ValidationApp:
         self.preview.delete("all")
         self.scan_preview = None
         w, h = self.preview.winfo_width(), self.preview.winfo_height()
+        turns = self.preview_rotations.get(self.scan_pages[self.page_index], 0) if self.scan is not None else 0
+        self.rotate_button.configure(state="normal" if self.scan is not None else "disabled")
+        self.rotation_menu.entryconfigure("Reset rotation", state="normal" if turns else "disabled")
         if self.scan is None or w <= 32 or h <= 24:
             self.preview.configure(scrollregion=(0, 0, w, h))
         if not self.records or self.position is None:
@@ -1392,28 +1417,34 @@ class ValidationApp:
             )
             return
         if self.scan is not None and w > 32 and h > 24:
-            fitted = self.scan.copy()
+            if turns:
+                transpose = (Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_90)
+                fitted = self.scan.transpose(transpose[turns - 1])
+            else:
+                fitted = self.scan.copy()
+            image_width, image_height = fitted.size
             fit = self.review_preferences.image_fit
-            fitted.thumbnail((self.scan.width if fit == "Fit height" else w - 32,
-                              self.scan.height if fit == "Fit width" else h - 24))
+            fitted.thumbnail((image_width if fit == "Fit height" else w - 32,
+                              image_height if fit == "Fit width" else h - 24))
             content_width = max(w, fitted.width + 32)
             content_height = max(h, fitted.height + 24)
+            x, y = (content_width - fitted.width) // 2, (content_height - fitted.height) // 2
             self.preview.configure(scrollregion=(0, 0, content_width, content_height))
             self.scan_preview = ImageTk.PhotoImage(fitted, master=self.root)
-            self.preview.create_image(content_width / 2, content_height / 2, image=self.scan_preview, tags=("scan-image",))
+            self.preview.create_image(x, y, anchor="nw", image=self.scan_preview, tags=("scan-image",))
             self.draw_reading_ruler()
             if self.ocr_highlight:
                 page, hit = self.ocr_highlight
                 if page == self.scan_pages[self.page_index] and self.scan.size == (hit["width"], hit["height"]):
-                    left, top, right, bottom = hit["box"]
-                    padding = (bottom - top) / 5
-                    x, y = (content_width - fitted.width) / 2, (content_height - fitted.height) / 2
-                    sx, sy = fitted.width / hit["width"], fitted.height / hit["height"]
+                    source_box = hit["box"]
+                    left, top, right, bottom = rotated_box(source_box, self.scan.size, turns)
+                    padding = (source_box[3] - source_box[1]) / 5
+                    sx, sy = fitted.width / image_width, fitted.height / image_height
                     self.preview.create_rectangle(
                         x + max(0, left - padding) * sx,
                         y + max(0, top - padding) * sy,
-                        x + min(hit["width"], right + padding) * sx,
-                        y + min(hit["height"], bottom + padding) * sy,
+                        x + min(image_width, right + padding) * sx,
+                        y + min(image_height, bottom + padding) * sy,
                         outline="#ae5100", width=3, tags=("ocr-highlight",),
                     )
                     self.scroll_to_ocr_highlight()
@@ -1482,6 +1513,8 @@ class ValidationApp:
         self.document_drafts.clear()
         self.clear_thumbnails()
         self.thumbnail_images.clear()
+        if batch_id != self.batch_id:
+            self.preview_rotations.clear()
         self.review_tabs.select(self.scan_tab)
         self.batch_id, self.position = batch_id, None
         self.refresh()
