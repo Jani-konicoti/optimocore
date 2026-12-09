@@ -1095,7 +1095,7 @@ class ValidationApp:
             self.workspace.snapshot["batch"]["grouping"],
         )
         if draft:
-            self.document_drafts[source["document"]] = draft
+            self.document_drafts[source["document"]] = self.document_field_draft(source, draft)
         self.position = position
         self.clear_thumbnails()
         self.refresh("Document split. Review and confirm the new document fields.")
@@ -1119,6 +1119,12 @@ class ValidationApp:
         for key, value in draft.items():
             if key in inputs:
                 inputs[key].set(value)
+
+    def document_field_draft(self, record, draft):
+        if not self.field_inputs:
+            return draft
+        return {field["id"]: draft[field["id"]] for field in record.get("fields", ())
+                if not field.get("batch_field") and field["id"] in draft}
 
     def clear_thumbnails(self):
         for button in self.thumbnail_buttons.values():
@@ -1170,22 +1176,29 @@ class ValidationApp:
         self.single_editor.pack_forget()
         self.multi_editor.pack(fill="x", before=self.note)
         self.multi_editor.columnconfigure(1, weight=1)
+        heading = "Review fields" if any(field.get("batch_field") for field in fields) else "Document fields"
         ttk.Label(
-            self.multi_editor, text="Document fields", style="Section.TLabel"
+            self.multi_editor, text=heading, style="Section.TLabel"
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
         for row, field in enumerate(fields, start=1):
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
+            if field.get("date_format"):
+                label += f" ({field['date_format'].upper()})"
             ttk.Label(self.multi_editor, text=label).grid(
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )
-            entry = ttk.Entry(
-                self.multi_editor,
-                textvariable=value,
-                width=12,
-                state="normal" if editable else "readonly",
-            )
+            if field.get("options"):
+                entry = ttk.Combobox(
+                    self.multi_editor, textvariable=value, values=field["options"],
+                    width=12, state="readonly" if editable else "disabled",
+                )
+            else:
+                entry = ttk.Entry(
+                    self.multi_editor, textvariable=value, width=12,
+                    state="normal" if editable else "readonly",
+                )
             entry.grid(row=row, column=1, sticky="ew", pady=3)
             entry.bind(
                 "<Return>",
@@ -1367,6 +1380,7 @@ class ValidationApp:
         self.entry.focus_set()
 
     def show_document(self, position):
+        shared_draft = {}
         if self.active:
             self.workspace.select_document(self.batch_id, position)
             if self.position is not None and self.position != position:
@@ -1375,9 +1389,10 @@ class ValidationApp:
                     for document in self.records
                     if document["position"] == self.position
                 )
-                self.document_drafts[record.get("document", self.position)] = (
-                    self.field_draft(record)
-                )
+                draft = self.field_draft(record)
+                document_draft = self.document_field_draft(record, draft)
+                self.document_drafts[record.get("document", self.position)] = document_draft
+                shared_draft = {key: value for key, value in draft.items() if key not in document_draft}
         self.position = position
         self.select_document_row()
         self.render_record()
@@ -1387,9 +1402,8 @@ class ValidationApp:
                 for document in self.records
                 if document["position"] == position
             )
-            self.apply_field_draft(
-                self.document_drafts.pop(record.get("document", position), {})
-            )
+            draft = self.document_drafts.pop(record.get("document", position), {})
+            self.apply_field_draft(draft | shared_draft)
 
     def move(self, delta):
         self.show_document(self.position + delta)

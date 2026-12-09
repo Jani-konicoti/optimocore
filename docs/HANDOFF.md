@@ -1,5 +1,11 @@
 # Team handoff - 9 December 2026
 
+## Job-defined fields verified
+
+- `--legacy-fixture new-fields` creates an isolated job with a metadata-driven document type dropdown and a shared batch date. The bridge validates list membership and real calendar dates against the configured format before saving. [DataValidation REA anchors](DATAVALIDATION.md#configured-dropdown-and-batch-date) record the reference behavior and the fixture's storage convention.
+- Isolated batch `53767253` rejected a blank/unknown list choice, a date in the wrong format, and an invalid leap day. An unconfirmed shared date blocked completion. **Invoice**, **Delivery note**, and the shared **29/02/2024** survived pause, fresh UI reopen, and completion. A read-only Jet query found one date row and two document-type rows. Source 1001's MDB and TIFF hashes matched.
+- Fourteen unit tests passed. Existing two-field confirmation (`24368404`), lookup fill (`80175526`), and TIFF import (`78344718`) also passed. Further job-defined field types, saved layout, and dynamic lookup lists remain outside this slice.
+
 ## Reference audit and next implementation
 
 - [The current gap audit](DEMO-WORKFLOW.md#implementation-gap-audit) compares the supplied executables, job exports, retained video evidence and current code. Start with metadata-driven DataValidation fields in a synthetic profile, including a document-level list and a batch-level date, and verify validation and persistence. Combined barcode/OCR import and a read-only Monitor batch explorer are the next bounded slices.

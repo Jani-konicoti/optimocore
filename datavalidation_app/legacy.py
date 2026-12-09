@@ -28,13 +28,13 @@ class LegacyWorkspace:
 
     @classmethod
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
-               process_name=None, process_id=None, statuses=None):
+               job_fields=False, process_name=None, process_id=None, statuses=None):
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
                         process_name=process_name, process_id=process_id)
         if statuses is not None:
             workspace.request('create-workflow', statuses=statuses)
         else:
-            action = ('create-grouped' if grouped else 'create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
+            action = ('create-fields' if job_fields else 'create-grouped' if grouped else 'create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
                       'create-hooks' if hooks else 'create-scripted' if scripted else 'create')
             workspace.request(action)
         return workspace

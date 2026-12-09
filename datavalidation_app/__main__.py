@@ -44,7 +44,7 @@ if __name__ == '__main__':
         parser.error('--statuses requires --legacy-fixture new-workflow.')
     if any(value is not None for value in selectors.values()) and (
         not (args.legacy_fixture or args.export_pdf)
-        or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill', 'new-grouped')
+        or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill', 'new-grouped', 'new-fields')
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
@@ -69,13 +69,14 @@ if __name__ == '__main__':
                 barcode_results=args.barcode_results)
             print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
-                                   'new-fill', 'new-grouped'):
+                                   'new-fill', 'new-grouped', 'new-fields'):
             workspace = LegacyWorkspace.create(scripted=args.legacy_fixture == 'new-scripted',
                                                hooks=args.legacy_fixture == 'new-hooks',
                                                picker=args.legacy_fixture == 'new-picker',
                                                multi=args.legacy_fixture == 'new-multi',
                                                fill=args.legacy_fixture == 'new-fill',
                                                grouped=args.legacy_fixture == 'new-grouped',
+                                               job_fields=args.legacy_fixture == 'new-fields',
                                                statuses=(args.statuses or CUSTOM_STATUSES)
                                                if args.legacy_fixture == 'new-workflow' else None,
                                                **selectors)

@@ -1,5 +1,12 @@
 # DataValidation.exe findings
 
+## Configured dropdown and batch date
+
+Recording 1 at 13:00 and 16:00 shows a date and document type list. In the indexed DataValidation build, REA record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046` binds the following to SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` and MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`.
+
+- `CreaCampo` (`0x060002bd`) reads `List` at IL 3231. The reconstruction shows the literal list split on `~`. `VerificaData` (`0x06000319`) calls `TryParseExact` at IL 293 using the field format. `ScriviCampoSuDb` (`0x060002dc`, IL 315/416) reads `BatchField` and `DocField` before selecting a write path.
+- The isolated `new-fields` profile uses those metadata concepts with synthetic choices and a `DD/MM/YYYY` date. The bridge supports required literal document lists and required batch dates using `DD/MM/YYYY` or `YYYY-MM-DD`. A document field has a Jet row per document. The standalone fixture stores the shared date once in Jet at `RecNum=0, IDDoc=0` and presents it for every document. Pause and completion publish the shared date with the document fields.
+
 ## Multi-page TIFF review
 
 Video 1 at 26:00 shows pages grouped under a document. REA evidence `ev_2765eab74318a3bbd0367deaf7ddfd2f3047efb1a4e9fbe8f9f547444f2c469a` for DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, anchors the original TIFF page controls. The previous and next handlers (`0x0600036b`, `0x0600036c`) call `GoToPreviousPage` (`0x0600035d`) and `GoToNextPage` (`0x0600035e`) at IL 2. Standalone DataValidation uses separate page controls for frames in a single TIFF and leaves document selection and field drafts in place.

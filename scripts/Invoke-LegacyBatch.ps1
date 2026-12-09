@@ -179,7 +179,7 @@ function Assert-WorkflowStatuses($Statuses) {
     }
 }
 
-function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields) {
+function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields) {
     $pre = ''
     $post = ''
     $withFill = $WithPicker -and $WithMultipleFields
@@ -220,21 +220,27 @@ SELECT @process,@app,@processName,Description,ProcessType,@ready,@ready,@active,
 FROM dbo.Process WHERE IDApplication=2 AND ProcessName=@sourceProcess;
 IF @@ROWCOUNT <> 1 THROW 50000, 'Expected one source process.', 1;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process OFF;
-INSERT dbo.Fields (IDApplication,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,OnCheck,PreProc,PostProc)
-OUTPUT INSERTED.IDField, INSERTED.Name
-SELECT @app,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,@oncheck,@pre,@post
+INSERT dbo.Fields (IDApplication,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,OnCheck,PreProc,PostProc,DocField,BatchField,[List])
+OUTPUT INSERTED.IDField, INSERTED.Name, INSERTED.BatchField
+SELECT @app,IDDocument,Serial,Name,Label,Description,CharType,Picture,FEnabled,FVisible,FRequired,MaxLength,Source,@oncheck,@pre,@post,DocField,0,N''
 FROM dbo.Fields WHERE IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+1,N'BOX_CODE',N'Box code',N'Three-digit synthetic box code',N'R',N'^[0-9]{3}$',1,1,1,3,N'',N'',N'',N''
-FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFERENCE';
+SELECT @app,IDDocument,Serial+1,N'BOX_CODE',N'Box code',N'Three-digit synthetic box code',N'R',N'^[0-9]{3}$',1,1,1,3,N'',N'',N'',N'',0,0,N''
+FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+1,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,1,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
+FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+2,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,1,10,N'',N'',N'',N'',0,1,N''
+FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE';
 '@ @{
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
-        withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields;
+        withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done
     }
     $fieldIds = @(Read-Rows $cmd)
-    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields)) { throw 'Unexpected cloned field definitions.' }
+    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * [int]$WithJobFields)) { throw 'Unexpected cloned field definitions.' }
     $jet = Open-Jet $DataPath $true
     try {
         $tx = $jet.BeginTransaction()
@@ -251,6 +257,20 @@ FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFER
                 $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) SELECT RecNum,IDDoc,?,'BOX_CODE','BAD',1,ImageName,'BAD',1 FROM [Data] WHERE FieldName='REFERENCE'"
                 $null = $cmd.Parameters.AddWithValue('field',[int]$box.IDField)
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
+            }
+            if ($WithJobFields) {
+                foreach ($field in $fieldIds | Where-Object Name -CNE 'REFERENCE') {
+                    $cmd.Parameters.Clear()
+                    $cmd.CommandText = if ($field.BatchField) {
+                        "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) VALUES (0,0,?,?,'',1,'')"
+                    } else {
+                        "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) SELECT RecNum,IDDoc,?,?,'',1,ImageName FROM [Data] WHERE FieldName='REFERENCE'"
+                    }
+                    $null = $cmd.Parameters.AddWithValue('field',[int]$field.IDField)
+                    $null = $cmd.Parameters.AddWithValue('name',[string]$field.Name)
+                    $expected = if ($field.BatchField) { 1 } else { 2 }
+                    if ($cmd.ExecuteNonQuery() -ne $expected) { throw 'Could not seed the configured field.' }
+                }
             }
             $tx.Commit()
         } finally { $tx.Dispose() }
@@ -545,7 +565,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         }
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields') {
         $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -591,7 +611,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         if ($Request.action -notin 'create','create-grouped') {
             $application = [int]$id
             $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]}
-            New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill')
+            New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill') ($Request.action -eq 'create-fields')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
@@ -638,23 +658,41 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('Open the batch before making changes.')
     }
     $data = if ($owned -and $Request.action -ne 'published') { $work } else { $server }
-    $fields = @(Read-Rows (New-Command "SELECT IDField,Name,Label,Picture,CharType,Source,OnCheck,PreProc,PostProc,MaxLength,COALESCE(DATALENGTH(CompiledScript),0) AS CompiledSize FROM dbo.Fields WHERE IDApplication=@app AND FEnabled=1 AND FVisible=1 ORDER BY Serial,IDField" @{app=[int]$batch.IDApplication}))
-    if ($fields.Count -notin 1,2 -or $fields[0].Name -cne 'REFERENCE' -or $fields[0].Picture -cne '^[0-9]{4}$' -or $fields[0].CharType -ne 'R' -or $fields[0].MaxLength -ne 4 -or $fields[0].Source -or $fields[0].CompiledSize) {
+    $fields = @(Read-Rows (New-Command "SELECT IDField,Name,Label,Picture,CharType,Source,OnCheck,PreProc,PostProc,MaxLength,DocField,BatchField,FRequired,[List],COALESCE(DATALENGTH(CompiledScript),0) AS CompiledSize FROM dbo.Fields WHERE IDApplication=@app AND FEnabled=1 AND FVisible=1 ORDER BY Serial,IDField" @{app=[int]$batch.IDApplication}))
+    if (-not $fields.Count -or $fields[0].Name -cne 'REFERENCE' -or $fields[0].Picture -cne '^[0-9]{4}$' -or $fields[0].CharType -ne 'R' -or $fields[0].MaxLength -ne 4 -or $fields[0].BatchField -or $fields[0].Source -or $fields[0].CompiledSize) {
         throw [ArgumentException]::new('This batch requires a field definition or script the app does not support.')
     }
-    $multi = $fields.Count -eq 2
+    $multi = $fields.Count -gt 1
+    $options = @{}
+    $dateFormats = @{}
     $fill = $fields[0].OnCheck -ceq $fillRule
-    if ($fill -and (-not $multi -or $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
+    if ($fill -and ($fields.Count -ne 2 -or $fields[1].Name -cne 'BOX_CODE' -or
+        $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
         throw [ArgumentException]::new('The lookup is missing its supported field mapping.')
     }
-    if ($multi) {
-        $box = $fields[1]
-        if ($batch.IDApplication -eq 2 -or $box.Name -cne 'BOX_CODE' -or $box.Picture -cne '^[0-9]{3}$' -or
-            $box.CharType -ne 'R' -or $box.MaxLength -ne 3 -or $box.Source -or $box.CompiledSize -or
-            $box.OnCheck -or $box.PreProc -or $box.PostProc -or ($fields[0].OnCheck -and -not $fill)) {
-            throw [ArgumentException]::new('This batch requires an unsupported second field definition.')
+    foreach ($field in ($fields | Select-Object -Skip 1)) {
+        if ($batch.IDApplication -eq 2 -or $field.Source -or $field.CompiledSize -or
+            $field.OnCheck -or $field.PreProc -or $field.PostProc -or ($fields[0].OnCheck -and -not $fill)) {
+            throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
+        }
+        if ($field.CharType -ceq 'L' -and $field.DocField -and -not $field.BatchField -and $field.FRequired) {
+            $choices = ([string]$field.List).Split('~')
+            if ($field.MaxLength -notin (1..255) -or @($choices | Where-Object {
+                -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
+            }).Count) {
+                throw [ArgumentException]::new('The configured list must contain literal choices within the field length.')
+            }
+            $options[$field.IDField] = $choices
+        } elseif ($field.CharType -ceq 'D' -and $field.BatchField -and -not $field.DocField -and
+            $field.FRequired -and $field.MaxLength -eq 10 -and $field.Picture -cin 'DD/MM/YYYY','YYYY-MM-DD') {
+            $dateFormats[$field.IDField] = $field.Picture.Replace('D','d').Replace('Y','y')
+        } elseif ($fields.Count -ne 2 -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
+            $field.Picture -cne '^[0-9]{3}$' -or $field.CharType -ne 'R' -or $field.MaxLength -ne 3) {
+            throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
     }
+    $documentFields = @($fields | Where-Object { -not $_.BatchField })
+    $batchFields = @($fields | Where-Object BatchField)
     $scripted = $fields[0].OnCheck -ceq $lookupRule
     $picker = $fields[0].OnCheck -ceq $pickerRule
     if (($fields[0].OnCheck -and ($batch.IDApplication -eq 2 -or (-not $scripted -and -not $picker -and -not $fill))) -or
@@ -664,6 +702,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $pre = Read-MessageHook ([string]$fields[0].PreProc)
     $post = if (-not $fill) { Read-MessageHook ([string]$fields[0].PostProc) }
     $rows = @(Read-Documents $data)
+    $batchRows = @($rows | Where-Object { $_.IDDoc -eq 0 -and $_.RecNum -eq 0 -and $_.IDField -ne 0 })
+    if ($batchRows.Count -ne $batchFields.Count) {
+        throw [ArgumentException]::new('The Jet batch fields do not match the job definition.')
+    }
     $hasOcrResults = $ocrImported -or ($imported -and ($rows | Where-Object {
         $_.IDField -ne 0 -and $_.OCRValue -isnot [DBNull] -and $_.OCRValue
     } | Select-Object -First 1))
@@ -718,7 +760,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $documentCount = if ($savedGroups) { @($savedGroups).Count } else { $initialDocuments }
     if ($documentCount -lt $initialDocuments -or $batch.NDoc -gt $documentCount -or
         ($data -eq $server -and $batch.NDoc -ne $documentCount) -or
-        ($rows.Count - $pageRows.Count) -ne ($documentCount * $fields.Count)) {
+        ($rows.Count - $pageRows.Count - $batchRows.Count) -ne ($documentCount * $documentFields.Count)) {
         throw [ArgumentException]::new('The fixture document count does not match its Jet fields.')
     }
     $documentIds = @{}
@@ -729,11 +771,13 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         $documentIds[$documentId] = $true
         $fieldRows = @($rows | Where-Object { $_.IDDoc -eq $documentId -and $_.IDField -ne 0 })
         $records = @($fieldRows.RecNum | Select-Object -Unique)
-        if ($records.Count -ne 1 -or $fieldRows.Count -ne $fields.Count) {
+        if ($records.Count -ne 1 -or $fieldRows.Count -ne $documentFields.Count) {
             throw [ArgumentException]::new('The grouping does not match the document field records.')
         }
         $items = @(foreach ($field in $fields) {
-            $entries = @($fieldRows | Where-Object IDField -eq $field.IDField)
+            $entries = if ($field.BatchField) { $batchRows | Where-Object IDField -eq $field.IDField }
+                       else { $fieldRows | Where-Object IDField -eq $field.IDField }
+            $entries = @($entries | Where-Object { $null -ne $_ })
             if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or $entries[0].Status -notin 0,1) {
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
@@ -744,6 +788,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 throw [ArgumentException]::new('The missing-reference review state is inconsistent.')
             }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
+                batch_field=[bool]$field.BatchField; options=$options[$field.IDField]; date_format=$dateFormats[$field.IDField];
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
                 ocr_value=[string]$entries[0].OCRValue
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
@@ -817,7 +862,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
                 $split = @{document=1+($documents.document | Measure-Object -Maximum).Maximum;
                            record=1+($rows.RecNum | Measure-Object -Maximum).Maximum;
-                           sourceRecord=$source.recnum; sourceDocument=$source.document; fieldCount=$fields.Count}
+                           sourceRecord=$source.recnum; sourceDocument=$source.document; fieldCount=$documentFields.Count}
             }
             $sections = @(for ($i=0; $i -lt $documents.Count; $i++) {
                 $docId = $documents[$i].document
@@ -941,7 +986,18 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
                 $value = [string]$selected.code
             }
-            if (-not [regex]::IsMatch($value, '\A[0-9]{' + $target.digits + '}\z')) {
+            if ($target.options) {
+                if ($value -cnotin $target.options) {
+                    return @{error='Choose a value from the configured list.'; field_message=$message}
+                }
+            } elseif ($target.date_format) {
+                $parsedDate = [datetime]::MinValue
+                if ($value.Length -ne $target.date_format.Length -or -not [datetime]::TryParseExact(
+                    $value, $target.date_format, [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::None, [ref]$parsedDate)) {
+                    return @{error=('Enter a valid date in {0} format.' -f $target.date_format.ToUpperInvariant()); field_message=$message}
+                }
+            } elseif (-not [regex]::IsMatch($value, '\A[0-9]{' + $target.digits + '}\z')) {
                 $errorText = if ($target.name -eq 'BOX_CODE') { 'Box code must contain exactly three digits (0–9).' }
                              else { 'Reference must contain exactly four digits (0–9).' }
                 return @{error=$errorText; field_message=$message}
@@ -984,8 +1040,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=0,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
                 $valueParameter = $cmd.Parameters.AddWithValue('value',$value)
                 $null = $cmd.Parameters.AddWithValue('user',$operator)
-                $null = $cmd.Parameters.AddWithValue('rec',[int]$row.recnum)
-                $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
+                $targetRecord = if ($target.batch_field) { 0 } else { [int]$row.recnum }
+                $targetDocument = if ($target.batch_field) { 0 } else { [int]$row.document }
+                $null = $cmd.Parameters.AddWithValue('rec',$targetRecord)
+                $null = $cmd.Parameters.AddWithValue('doc',$targetDocument)
                 $idParameter = $cmd.Parameters.AddWithValue('field',[int]$target.id)
                 $jetTx = $jet.BeginTransaction()
                 $cmd.Transaction = $jetTx
@@ -1037,7 +1095,7 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

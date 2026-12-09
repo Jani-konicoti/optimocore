@@ -22,6 +22,8 @@ With the isolated SQL/Jet fixture running, use **Import TIFF Folder** in the bat
 
 Use **Import TIFFs by Barcode** to choose a TIFF folder and its existing CodeReader results. Supply one UTF-8 `filename|barcode` row per TIFF in filename order. A changed nonempty barcode starts a document at that TIFF, and a blank barcode keeps the TIFF in the current document. Only column 2 controls the split. References start blank for review. The CLI equivalent is `python -m datavalidation_app --import-tiff-folder "C:\path\to\scans" --barcode-results "C:\path\to\4ServiceBarcodeRecognition.txt"`.
 
+Run `python -m datavalidation_app --legacy-fixture new-fields` to try a synthetic job with a **Document type** dropdown and a shared **Batch date** in `DD/MM/YYYY` format. Confirm a type for each document and the date once for the batch. Pause to publish your confirmed values, then reopen the printed batch ID with `--legacy-fixture`. Run `python -m datavalidation_app.test_job_fields` to verify the workflow on a fresh isolated batch.
+
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
 Use **OCR filter** above the document list to show one outcome, or choose **All** to restore the full list. Changing the filter keeps the current document and its unfinished edits in the review pane.
