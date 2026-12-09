@@ -11,6 +11,7 @@ from datavalidation_app.ocr_import import (
     reference_differs_from_ocr,
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
+from datavalidation_app.review_preferences import ReviewPreferencesDialog, load_preferences, save_preferences
 from datavalidation_app.scan_pages import document_scan_pages
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
@@ -107,6 +108,7 @@ class ValidationApp:
         self.root = root
         self.workspace = workspace
         self.legacy = legacy
+        self.review_preferences = load_preferences()
         self.batch_id = None
         self.position = None
         self.records = []
@@ -265,6 +267,10 @@ class ValidationApp:
             toolbar, text="Previous", command=lambda: self.run(lambda: self.move(-1))
         )
         self.previous.pack(side="right", padx=(0, 6))
+        self.preferences_button = ttk.Button(
+            toolbar, text="Review preferences", command=lambda: self.run(self.edit_review_preferences)
+        )
+        self.preferences_button.pack(side="right", padx=(0, 6))
         self.review_tabs = ttk.Notebook(review)
         self.review_tabs.pack(fill="both", expand=True)
         self.scan_tab = ttk.Frame(self.review_tabs)
@@ -300,16 +306,25 @@ class ValidationApp:
                 scrollregion=thumbnail_canvas.bbox("all")
             ),
         )
-        for column in range(3):
+        for column in range(self.review_preferences.thumbnail_columns):
             self.thumbnail_grid.columnconfigure(column, weight=1)
         self.thumbnail_hint = ttk.Label(
             self.thumbnail_grid, text="Open a batch to see its thumbnails."
         )
-        self.thumbnail_hint.grid(row=0, column=0, columnspan=3, sticky="w")
+        self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
+        self.scan_viewport = ttk.Frame(self.scan_tab)
+        self.scan_viewport.pack(fill="both", expand=True)
         self.preview = tk.Canvas(
-            self.scan_tab, height=270, background="#e5ebea", highlightthickness=0
+            self.scan_viewport, height=270, background="#e5ebea", highlightthickness=0
         )
-        self.preview.pack(fill="both", expand=True)
+        xscroll = ttk.Scrollbar(self.scan_viewport, orient="horizontal", command=self.preview.xview)
+        yscroll = ttk.Scrollbar(self.scan_viewport, orient="vertical", command=self.preview.yview)
+        self.preview.configure(xscrollcommand=xscroll.set, yscrollcommand=yscroll.set)
+        self.scan_viewport.rowconfigure(0, weight=1)
+        self.scan_viewport.columnconfigure(0, weight=1)
+        self.preview.grid(row=0, column=0, sticky="nsew")
+        xscroll.grid(row=1, column=0, sticky="ew")
+        yscroll.grid(row=0, column=1, sticky="ns")
         self.preview.bind("<Configure>", lambda _: self.draw_document())
         self.page_controls = ttk.Frame(self.scan_tab)
         self.page_label = ttk.Label(self.page_controls)
@@ -408,6 +423,26 @@ class ValidationApp:
                 text="Could not access local storage. Try the action again.",
                 foreground="#94252f",
             )
+
+    def edit_review_preferences(self):
+        preferences = ReviewPreferencesDialog(self.root, self.review_preferences).result
+        previous = self.review_preferences
+        if preferences is None or preferences == previous:
+            return
+        try:
+            save_preferences(preferences)
+        except OSError as error:
+            raise WorkflowError("Could not save review preferences.") from error
+        self.review_preferences = preferences
+        if preferences.thumbnail_columns != previous.thumbnail_columns:
+            self.clear_thumbnails()
+            for column in range(max(previous.thumbnail_columns, preferences.thumbnail_columns)):
+                self.thumbnail_grid.columnconfigure(column, weight=int(column < preferences.thumbnail_columns))
+            self.thumbnail_hint.grid_configure(columnspan=preferences.thumbnail_columns)
+            self.show_thumbnails()
+        self.preview.xview_moveto(0)
+        self.preview.yview_moveto(0)
+        self.draw_document()
 
     def update_open_button(self, _=None):
         selection = self.queue.selection()
@@ -858,6 +893,14 @@ class ValidationApp:
             self.entry.focus_set()
         return shown
 
+    def scroll_to_ocr_highlight(self):
+        rectangle = self.preview.coords("ocr-highlight")
+        if rectangle:
+            left, top, right, bottom = rectangle
+            _, _, width, height = map(float, self.preview.cget("scrollregion").split())
+            self.preview.xview_moveto((left + right - self.preview.winfo_width()) / (2 * width))
+            self.preview.yview_moveto((top + bottom - self.preview.winfo_height()) / (2 * height))
+
     def record_scan_paths(self, record):
         if record.get("images"):
             return tuple(record["images"])
@@ -888,12 +931,14 @@ class ValidationApp:
             image.seek(frame)
             self.scan = image.convert("RGB")
         self.page_index = index
+        self.preview.xview_moveto(0)
+        self.preview.yview_moveto(0)
 
     def update_scan_page_controls(self):
         if self.page_count <= 1:
             self.page_controls.pack_forget()
             return
-        self.page_controls.pack(side="bottom", before=self.preview, fill="x", pady=(6, 0))
+        self.page_controls.pack(side="bottom", before=self.scan_viewport, fill="x", pady=(6, 0))
         self.page_label.configure(
             text=f"Page {self.page_index + 1} of {self.page_count}"
         )
@@ -935,6 +980,7 @@ class ValidationApp:
             return
         self.thumbnail_hint.grid_remove()
         self.thumbnail_grid.master.yview_moveto(0)
+        columns = self.review_preferences.thumbnail_columns
         tile = 0
         for record in self.records:
             position = record["position"]
@@ -971,7 +1017,7 @@ class ValidationApp:
                 )
                 button.preview_image = photo
                 button.grid(
-                    row=tile // 3, column=tile % 3, sticky="nsew", padx=4, pady=4
+                    row=tile // columns, column=tile % columns, sticky="nsew", padx=4, pady=4
                 )
                 self.thumbnail_buttons[position, index] = button
                 if self.legacy and len(frames) > 1:
@@ -1281,6 +1327,8 @@ class ValidationApp:
         self.preview.delete("all")
         self.scan_preview = None
         w, h = self.preview.winfo_width(), self.preview.winfo_height()
+        if self.scan is None or w <= 32 or h <= 24:
+            self.preview.configure(scrollregion=(0, 0, w, h))
         if not self.records or self.position is None:
             self.preview.create_text(
                 w / 2,
@@ -1292,15 +1340,20 @@ class ValidationApp:
             return
         if self.scan is not None and w > 32 and h > 24:
             fitted = self.scan.copy()
-            fitted.thumbnail((w - 32, h - 24))
+            fit = self.review_preferences.image_fit
+            fitted.thumbnail((self.scan.width if fit == "Fit height" else w - 32,
+                              self.scan.height if fit == "Fit width" else h - 24))
+            content_width = max(w, fitted.width + 32)
+            content_height = max(h, fitted.height + 24)
+            self.preview.configure(scrollregion=(0, 0, content_width, content_height))
             self.scan_preview = ImageTk.PhotoImage(fitted, master=self.root)
-            self.preview.create_image(w / 2, h / 2, image=self.scan_preview)
+            self.preview.create_image(content_width / 2, content_height / 2, image=self.scan_preview)
             if self.ocr_highlight:
                 page, hit = self.ocr_highlight
                 if page == self.scan_pages[self.page_index] and self.scan.size == (hit["width"], hit["height"]):
                     left, top, right, bottom = hit["box"]
                     padding = (bottom - top) / 5
-                    x, y = (w - fitted.width) / 2, (h - fitted.height) / 2
+                    x, y = (content_width - fitted.width) / 2, (content_height - fitted.height) / 2
                     sx, sy = fitted.width / hit["width"], fitted.height / hit["height"]
                     self.preview.create_rectangle(
                         x + max(0, left - padding) * sx,
@@ -1309,6 +1362,7 @@ class ValidationApp:
                         y + min(hit["height"], bottom + padding) * sy,
                         outline="#ae5100", width=3, tags=("ocr-highlight",),
                     )
+                    self.scroll_to_ocr_highlight()
             return
         record = next(d for d in self.records if d["position"] == self.position)
         if record.get("image"):

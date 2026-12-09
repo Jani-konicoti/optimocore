@@ -14,6 +14,8 @@ Start with [the handoff](docs/HANDOFF.md), [the local fixture](docs/FIXTURE.md),
 
 ## Standalone DataValidation for Windows
 
+Choose **Review preferences** to set **Fit page**, **Fit width**, or **Fit height** for scanned images and choose one to three thumbnail columns. Larger previews can be scrolled, and selecting a located OCR candidate brings its highlight into view. Preferences are saved locally for the next review window or app launch.
+
 From the repository root, run `python -m datavalidation_app` with Python and Tkinter. Open batch 1001 and confirm each document's four-digit reference. The app saves confirmations, remembers where you left off when pausing, and enables completion after both documents are confirmed. Pillow and the two locally prepared fixture TIFFs enable scan previews. The app can also display built-in synthetic reference sheets on a clean checkout.
 
 The default mode uses its own SQLite database at `.local/standalone-validation/workspace.sqlite`. It runs independently of the proprietary executable. Run `python -m unittest datavalidation_app.test_store -v` to check the SQLite workflow.

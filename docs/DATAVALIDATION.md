@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Review preferences
+
+Recording 1 at 39:20 shows image zoom and thumbnail layout settings. The supplied DataValidation build was hash-checked before and after a complete REA inspection of `ForService.frmOptions` and `ForService.My.MySettings` (SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, record `ev_c3d0ba5f7822081545c5cf3ae86f179ade1551b5e4fa58ed22ee0d0eb18e8763`). `InitializeComponent` (`0x060004e7`, IL 9413 and 9421) contains the image-width and image-height options. `ButtonOk_Click` (`0x0600052b`) reads the column and zoom controls. Settings expose `ThumbsCol` (`0x06000093`/ `0x06000094`) and `ImageFit` (`0x0600009f`/ `0x060000a0`). `AutoSaveSettings` (`0x06000078`, IL 98) calls `Save`.
+
+The standalone implementation saves image fit and one to three thumbnail columns in ignored `.local/review-preferences.json`. Fit page and three columns are the defaults. Selecting a located OCR candidate scrolls the scaled preview to its highlight. These choices affect the review display. TIFFs and PDF page order remain independent of the display settings.
+
 ## Configured dropdown and batch date
 
 Recording 1 at 13:00 and 16:00 shows a date and document type list. In the indexed DataValidation build, REA record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046` binds the following to SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` and MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`.

@@ -1,5 +1,10 @@
 # Team handoff - 9 December 2026
 
+## DataValidation review preferences
+
+- Added **Review preferences** to the existing review window. Image fit and thumbnail column count persist in the ignored local settings file. Fit width and Fit height allow panning on the clipped axis. A located OCR selection scrolls its highlight into view. [REA evidence](DATAVALIDATION.md#review-preferences) identifies the original image-fit and thumbnail-column settings and binds them to the supplied build.
+- `python -m unittest datavalidation_app.test_review_preferences` verifies cancel behavior, malformed preferences, layout changes, scrolling to OCR and restoration in a fresh window. The 23-test unit suite passed. Combined Windows OCR and text OCR regressions passed on isolated SQL/Jet batches `90372565` and `20289318`, with unchanged source fingerprints. Vendor ruler and remaining viewer settings were outside this slice.
+
 ## Scheduler registration and exporter log search
 
 - **Registration.** Configurator has two assignment paths. In REA record `ev_330e644359b70456cb7205e27b606745b13debd55f4ed890b252240b1a155b9c` for SHA-256 `7b639c578ccc9695feefb16c0540faff39f412c96d4e71e8725f48bfb079cdbf`, MVID `ee4aea41-8278-420f-aafc-64505f150e09`, `CaricaListaScheduler` (`0x06000419`) reads `ServicesProcessMatch` at IL 100 and `SchedulerProcessMatch` at IL 276. It joins both `Schedulers` and `Services` to `Servers` (IL 248 and 1169), filtering the latter for `SCHEDULER_EX`. `cBoxScheduler_SelectedValueChanged` (`0x06000422`) writes `(IDService, IDProcess)` or `(IDScheduler, IDProcess)` at IL 375 and 516. None of the 132 supplied exports contain the assignment tables. They carry scheduling flags, days and times. The marked loopback fixture and the disposable copy of the supplied Jet template also lack these tables.
