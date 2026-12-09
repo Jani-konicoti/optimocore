@@ -35,6 +35,9 @@ Check **Windows OCR** before choosing **Import TIFFs by Barcode** to prefill a r
 
 Run `python -m datavalidation_app --legacy-fixture new-fields` to try a synthetic job with a **Document type** dropdown and a shared **Batch date** in `DD/MM/YYYY` format. Confirm a type for each document and the date once for the batch. Pause to publish your confirmed values, then reopen the printed batch ID with `--legacy-fixture`. Run `python -m datavalidation_app.test_job_fields` to verify the workflow on a fresh isolated batch.
 
+Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try dates per document and a dropdown shared across the batch, alongside the existing reference, document type and shared batch date. **Document date** uses `YYYY-MM-DD`; **Batch category (shared batch)** offers Standard/Urgent. Each document keeps its own date, while confirming the category updates the one shared field seen from every document. All required fields must be confirmed before completion. These are metadata-defined required list/date fields in the isolated fixture; optional fields and other field types remain separate. Test with `python -m datavalidation_app.test_field_scopes_legacy`.
+
+
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
 Use **OCR filter** above the document list to show one outcome, or choose **All** to restore the full list. Changing the filter keeps the current document and its unfinished edits in the review pane.

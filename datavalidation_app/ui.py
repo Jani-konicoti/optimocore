@@ -1327,6 +1327,8 @@ class ValidationApp:
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
+            if field.get("batch_field"):
+                label += " (shared batch)"
             if field.get("date_format"):
                 label += f" ({field['date_format'].upper()})"
             ttk.Label(self.multi_editor, text=label).grid(
