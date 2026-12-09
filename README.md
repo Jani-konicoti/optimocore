@@ -20,6 +20,8 @@ The default mode uses its own SQLite database at `.local/standalone-validation/w
 
 With the isolated SQL/Jet fixture running, use **Import TIFF Folder** in the batch queue to pick a folder and open the new batch in a review window. Check **Windows OCR** before choosing the folder to prefill clear references. The current workspace stays open.
 
+Use **Import TIFFs by Barcode** to choose a TIFF folder and its existing CodeReader results. Supply one UTF-8 `filename|barcode` row per TIFF in filename order. A changed nonempty barcode starts a document at that TIFF, and a blank barcode keeps the TIFF in the current document. Only column 2 controls the split. References start blank for review. The CLI equivalent is `python -m datavalidation_app --import-tiff-folder "C:\path\to\scans" --barcode-results "C:\path\to\4ServiceBarcodeRecognition.txt"`.
+
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
 Use **OCR filter** above the document list to show one outcome, or choose **All** to restore the full list. Changing the filter keeps the current document and its unfinished edits in the review pane.

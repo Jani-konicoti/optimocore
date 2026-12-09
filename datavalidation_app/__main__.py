@@ -22,6 +22,8 @@ if __name__ == '__main__':
                      help='Prefill pending references from UTF-8 filename|reference OCR results.')
     ocr.add_argument('--windows-ocr', action='store_true',
                      help='Read TIFF pages with Windows OCR and prefill unambiguous references.')
+    ocr.add_argument('--barcode-results', metavar='FILE',
+                     help='Group TIFFs into documents using ordered CodeReader results.')
     parser.add_argument('--ocr-results-format', choices=('reference', 'standard'),
                         help='Use standard for OCR_Standard filename|template|result rows.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
@@ -33,6 +35,8 @@ if __name__ == '__main__':
         parser.error('--ocr-results requires --import-tiff-folder.')
     if args.windows_ocr and not args.import_tiff_folder:
         parser.error('--windows-ocr requires --import-tiff-folder.')
+    if args.barcode_results and not args.import_tiff_folder:
+        parser.error('--barcode-results requires --import-tiff-folder.')
     if args.ocr_results_format and not args.ocr_results:
         parser.error('--ocr-results-format requires --ocr-results.')
     selectors = dict(process_name=args.process_name, process_id=args.process_id)
@@ -61,7 +65,8 @@ if __name__ == '__main__':
         if args.import_tiff_folder:
             workspace = LegacyWorkspace.import_tiff_folder(
                 args.import_tiff_folder, ocr_results=args.ocr_results,
-                ocr_results_format=args.ocr_results_format or 'reference', windows_ocr=args.windows_ocr)
+                ocr_results_format=args.ocr_results_format or 'reference', windows_ocr=args.windows_ocr,
+                barcode_results=args.barcode_results)
             print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
                                    'new-fill', 'new-grouped'):

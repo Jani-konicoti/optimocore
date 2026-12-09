@@ -1,4 +1,10 @@
-# Team handoff - 7 December 2026
+# Team handoff - 9 December 2026
+
+## Barcode-based TIFF import implemented
+
+- DataValidation's **Import TIFFs by Barcode** action and `--barcode-results` use ordered CodeReader results to group TIFFs before review. A nonempty value in column 2 different from the previous scan starts a document at that scan. Supplemental scans use the existing Jet page-row format. The batch counts distinguish documents from TIFFs, and review fields start blank.
+- The implementation uses the hash-checked REA records for CodeReader.NEW's ordered result writer, OCRDataImport's scan-column mapping and DocGenerator's rule 02. The executable identities, tokens and earlier disposable probe are in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). Runtime import consumes an existing result file and uses the isolated fixture.
+- Nine unit tests passed. A 32-bit Jet check using the four TIFFs and decoded results from the earlier probe verified two documents, both ordered page groups on reopen, all copied TIFF hashes, and ordinary one-document-per-TIFF import. SQL registration and batch metadata were stubbed during that check. Initial end-to-end attempts failed because Docker Desktop's engine and loopback SQL port were unavailable. Repeat with the running fixture to check registration, desktop review and PDF export. No production database or original input was modified.
 
 ## Disposable rule 02 test
 

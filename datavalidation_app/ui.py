@@ -186,7 +186,7 @@ class ValidationApp:
                 command=lambda: self.run(self.reopen_batch),
             )
         import_controls = ttk.Frame(queue)
-        import_controls.pack(anchor="w", pady=(0, 18))
+        import_controls.pack(anchor="w", pady=(0, 6))
         self.import_button = ttk.Button(
             import_controls, text="Import TIFF Folder", command=self.import_folder
         )
@@ -196,6 +196,10 @@ class ValidationApp:
             import_controls, text="Windows OCR", variable=self.windows_ocr
         )
         self.ocr_checkbox.pack(side="left", padx=(8, 0))
+        self.barcode_import_button = ttk.Button(
+            queue, text="Import TIFFs by Barcode", command=lambda: self.import_folder(by_barcode=True)
+        )
+        self.barcode_import_button.pack(anchor="w", pady=(0, 12))
         document_header = ttk.Frame(queue)
         document_header.pack(fill="x", pady=(0, 8))
         ttk.Label(document_header, text="Documents", style="Section.TLabel").pack(
@@ -409,19 +413,29 @@ class ValidationApp:
             state="normal" if selection else "disabled",
         )
 
-    def import_folder(self):
+    def import_folder(self, *, by_barcode=False):
         folder = filedialog.askdirectory(
             parent=self.root, title="Choose a TIFF folder", mustexist=True
         )
         if not folder:
             return
+        barcode_results = None
+        if by_barcode:
+            barcode_results = filedialog.askopenfilename(
+                parent=self.root, title="Choose CodeReader results", initialdir=folder,
+                filetypes=(("Text files", "*.txt"), ("All files", "*")),
+            )
+            if not barcode_results:
+                return
         self.import_button.configure(text="Importing TIFFs…", state="disabled")
+        self.barcode_import_button.state(("disabled",))
         self.ocr_checkbox.state(("disabled",))
         worker = ThreadPoolExecutor(max_workers=1)
         pending = worker.submit(
             LegacyWorkspace.import_tiff_folder,
             folder,
-            windows_ocr=self.windows_ocr.get(),
+            windows_ocr=not by_barcode and self.windows_ocr.get(),
+            barcode_results=barcode_results,
         )
         worker.shutdown(wait=False)
         self.finish_import(pending)
@@ -431,6 +445,7 @@ class ValidationApp:
             self.root.after(75, self.finish_import, pending)
             return
         self.import_button.configure(text="Import TIFF Folder", state="normal")
+        self.barcode_import_button.state(("!disabled",))
         self.ocr_checkbox.state(("!disabled",))
 
         def open_imported_batch():

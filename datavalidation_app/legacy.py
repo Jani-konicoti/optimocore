@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from datavalidation_app.barcode_import import read_document_ids
 from datavalidation_app.legacy_bridge import bridge
 from datavalidation_app.store import WorkflowError
 
@@ -39,7 +40,10 @@ class LegacyWorkspace:
         return workspace
 
     @classmethod
-    def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False):
+    def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
+                           barcode_results=None):
+        if barcode_results is not None and (windows_ocr or ocr_results is not None):
+            raise WorkflowError('Choose barcode grouping or OCR reference import.')
         if windows_ocr and ocr_results is not None:
             raise WorkflowError('Choose Windows OCR or an existing OCR results file.')
         try:
@@ -68,6 +72,7 @@ class LegacyWorkspace:
             except (OSError, EOFError, ValueError, Image.DecompressionBombError) as error:
                 raise WorkflowError(f'Cannot import {scan.name} as a readable TIFF.') from error
         from datavalidation_app.ocr_import import read_reference_results, recognize_references
+        document_ids = read_document_ids(barcode_results, scans) if barcode_results is not None else None
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
         with ExitStack() as stack:
             references = None
@@ -85,7 +90,7 @@ class LegacyWorkspace:
                 for reference in references:
                     reference.setdefault('missing', False)
             workspace.request('import-tiff-folder', scan_paths=[str(scan.resolve()) for scan in scans],
-                              references=references)
+                              references=references, document_ids=document_ids)
         return workspace
 
     def request(self, action, **arguments):

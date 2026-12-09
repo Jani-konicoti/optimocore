@@ -374,7 +374,7 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
     $scans = @($ScanPaths)
     if (-not $scans.Count -or @($scans | Where-Object {
             $_ -isnot [string] -or $_ -notmatch '^[A-Za-z]:[\\/].+\.tiff?$' -or
@@ -395,6 +395,22 @@ function Import-TiffFolder($ScanPaths, $References) {
             }
         }
     }
+    $groups = @(1..$scans.Count)
+    if ($null -ne $DocumentIds) {
+        $groups = @($DocumentIds)
+        if ($null -ne $References -or $groups.Count -ne $scans.Count -or $groups[0] -ne 1) {
+            throw [ArgumentException]::new('Invalid barcode document grouping.')
+        }
+        $previous = 0
+        foreach ($group in $groups) {
+            if ($group -isnot [int] -or $group -lt $previous -or $group -gt ($previous + 1)) {
+                throw [ArgumentException]::new('Invalid barcode document grouping.')
+            }
+            $previous = $group
+        }
+    }
+    $documentCount = $groups[-1]
+    $extraScan = $documentCount
     $template = Join-Path $sourceDir 'Data.mdb'
     Assert-LocalItem $sourceDir
     Assert-LocalItem $template
@@ -414,24 +430,31 @@ function Import-TiffFolder($ScanPaths, $References) {
             $cmd = $jet.CreateCommand()
             $cmd.CommandText = 'DELETE FROM [Data]'
             $null = $cmd.ExecuteNonQuery()
-            $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,'REFERENCE',?,1,?,?,?)"
+            $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,?,?,?,?,?,?)'
             $record = $cmd.Parameters.AddWithValue('record',1)
             $document = $cmd.Parameters.AddWithValue('document',1)
-            $null = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
+            $fieldId = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
+            $fieldName = $cmd.Parameters.Add('fieldName',[Data.OleDb.OleDbType]::VarWChar,255)
             $value = $cmd.Parameters.Add('value',[Data.OleDb.OleDbType]::VarWChar,255)
+            $status = $cmd.Parameters.Add('status',[Data.OleDb.OleDbType]::Integer)
             $image = $cmd.Parameters.Add('image',[Data.OleDb.OleDbType]::VarWChar,255)
             $ocrValue = $cmd.Parameters.Add('ocrValue',[Data.OleDb.OleDbType]::VarWChar,255)
             $ocrStatus = $cmd.Parameters.Add('ocrStatus',[Data.OleDb.OleDbType]::Integer)
             for ($i=0; $i -lt $scans.Count; $i++) {
                 Assert-LocalItem $scans[$i]
-                $record.Value = $document.Value = $i + 1
+                $document.Value = $groups[$i]
+                $primary = $i -eq 0 -or $groups[$i] -ne $groups[$i-1]
+                $record.Value = if ($primary) { $groups[$i] } else { (++$extraScan) }
+                $fieldId.Value = if ($primary) { [int]$templateRows[0].IDField } else { 0 }
+                $fieldName.Value = if ($primary) { 'REFERENCE' } else { 'PAGE' }
+                $status.Value = [int]$primary
                 $value.Value = if ($null -eq $References) { '' } else { $References[$i].value }
                 $ocrValue.Value = if ($null -eq $References) { '' } else { $References[$i].ocr_value }
                 $ocrStatus.Value = if ($null -ne $References -and $References[$i].missing) { 2 } else { 1 }
                 if ($null -ne $References -and $References[$i].locations) {
                     $ocrLocations[[string]($i + 1)] = @($References[$i].locations)
                 }
-                $image.Value = 'import-page-{0}.tif' -f ($i + 1)
+                $image.Value = 'import-page-{0}.tif' -f $record.Value
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
             }
@@ -446,9 +469,9 @@ function Import-TiffFolder($ScanPaths, $References) {
         $note = if ($null -eq $References) { $importMarker } else { $ocrImportMarker }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,IDApplication,Customer,Job,N'Imported TIFF batch',N'READY',@path,@count,@count,@count,@note,DestUser
+SELECT @id,IDApplication,Customer,Job,N'Imported TIFF batch',N'READY',@path,@documents,@count,@count,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; path="$directory\"; count=$scans.Count; note=$note}
+'@ @{id=$id; path="$directory\"; documents=$documentCount; count=$scans.Count; note=$note}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
     } catch {
         $discard = if ($installed) { $directory } else { $stage }
@@ -579,7 +602,9 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
         return @{ id = [int]$id }
     }
 
-    if ($Request.action -eq 'import-tiff-folder') { return Import-TiffFolder $Request.scan_paths $Request.references }
+    if ($Request.action -eq 'import-tiff-folder') {
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids
+    }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
@@ -644,7 +669,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     } | Select-Object -First 1))
     # The standalone fixture reserves field ID 0 for additional scans of an existing document.
     $pageRows = @($rows | Where-Object IDField -eq 0)
-    $initialDocuments = if ($imported) { [int]$batch.NImg } else { 2 }
+    $initialDocuments = if ($imported) { [int]$batch.NImg - $pageRows.Count } else { 2 }
     $ocrLocations = @{}
     $locationFile = Join-Path $directory 'ocr-locations.json'
     if ($ocrImported -and (Test-Path -LiteralPath $locationFile -PathType Leaf)) {
@@ -659,9 +684,11 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('The fixture scan count does not match its Jet records.')
     }
     $seenPages = @{}
+    $pageName = if ($imported) { 'import-page-{0}.tif' } else { 'reference-page-{0}.tif' }
     foreach ($page in $pageRows) {
-        if ($page.IDDoc -notin 1,2 -or $page.RecNum -le 2 -or $seenPages.ContainsKey($page.RecNum) -or
-            $page.FieldName -cne 'PAGE' -or $page.ImageName -cne ('reference-page-{0}.tif' -f $page.RecNum)) {
+        if ($page.IDDoc -lt 1 -or $page.IDDoc -gt $initialDocuments -or
+            $page.RecNum -le $initialDocuments -or $page.RecNum -gt $scanCount -or $seenPages.ContainsKey($page.RecNum) -or
+            $page.FieldName -cne 'PAGE' -or $page.ImageName -cne ($pageName -f $page.RecNum)) {
             throw [ArgumentException]::new('The Jet page record does not match a local fixture scan.')
         }
         $seenPages[$page.RecNum] = $true
