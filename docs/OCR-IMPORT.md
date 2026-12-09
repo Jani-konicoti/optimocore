@@ -1,5 +1,13 @@
 # Reference prefill from upstream OCR results
 
+## OCR on barcode-grouped TIFF imports
+
+The combined import first applies the [CodeReader and DocGenerator rule 02 mapping](BARCODE-RECOGNITION.md#disposable-rule-02-batch), then summarizes recognition within each document. One clear reference is prefilled and still requires confirmation. Conflicts and uncertain results stay blank for review. For a text results file, every TIFF in a document must explicitly declare the reference missing before the document can use **Approve as missing**.
+
+Windows OCR keeps the copied TIFF identity, frame index and bounding box for each occurrence. A text result names a TIFF. If that TIFF has one frame, the candidate can jump to its page. Multi-frame text results stay associated with the TIFF, and no frame is assigned. If that TIFF is later split across documents, its text result is excluded from both candidate lists until the pages are recognized individually. The stored document reference is preserved when page groups change.
+
+Jet holds the document summary and review status. Per-scan OCR data is saved beside Jet in `ocr-import-scans.json` as part of the staged import. Candidate pages are resolved against the current document grouping on read. A subsequent Windows OCR rerun uses its existing scan-based provenance and takes precedence for the candidate display.
+
 ## Original component evidence
 
 The selected Core/OCRDataImport/4Service.OCRDataImport.exe is version 1.4.0.3, SHA-256 `fc1add42b245ae7de6febf1b3dbbb22071608820a2993b4138b6397a8aca5f03`, MVID `bf6e659f-5f3d-4922-b930-dfa2e6e4a978`. Core/OCRDataImport.New contains the same executable bytes. Backups were not selected as the target.

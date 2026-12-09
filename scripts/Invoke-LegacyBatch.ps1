@@ -394,7 +394,7 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr) {
     $scans = @($ScanPaths)
     if (-not $scans.Count -or @($scans | Where-Object {
             $_ -isnot [string] -or $_ -notmatch '^[A-Za-z]:[\\/].+\.tiff?$' -or
@@ -402,23 +402,10 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
         }).Count) {
         throw [ArgumentException]::new('Choose existing local TIFF files to import.')
     }
-    if ($null -ne $References) {
-        if (@($References).Count -ne $scans.Count) { throw 'OCR results must match the TIFF count.' }
-        foreach ($reference in $References) {
-            if ($reference.value -isnot [string] -or $reference.ocr_value -isnot [string] -or
-                $reference.missing -isnot [bool] -or
-                ($reference.missing -and ($reference.value -ne '' -or $reference.ocr_value -ne '')) -or
-                $reference.value -cnotmatch '^(?:[0-9]{4})?$' -or $reference.ocr_value.Length -gt 255 -or
-                $reference.ocr_value -match '[\r\n\x00]' -or
-                ($reference.value -ne '' -and $reference.value -cne $reference.ocr_value)) {
-                throw 'Invalid pending OCR reference.'
-            }
-        }
-    }
     $groups = @(1..$scans.Count)
     if ($null -ne $DocumentIds) {
         $groups = @($DocumentIds)
-        if ($null -ne $References -or $groups.Count -ne $scans.Count -or $groups[0] -ne 1) {
+        if ($groups.Count -ne $scans.Count -or $groups[0] -ne 1) {
             throw [ArgumentException]::new('Invalid barcode document grouping.')
         }
         $previous = 0
@@ -430,6 +417,24 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
         }
     }
     $documentCount = $groups[-1]
+    $combined = $null -ne $DocumentIds -and $null -ne $References
+    if (($combined -and ($null -eq $ScanOcr -or @($ScanOcr).Count -ne $scans.Count)) -or
+        (-not $combined -and $null -ne $ScanOcr)) {
+        throw [ArgumentException]::new('Grouped OCR must identify every source TIFF.')
+    }
+    if ($null -ne $References) {
+        if (@($References).Count -ne $documentCount) { throw 'OCR results must match the document count.' }
+        foreach ($reference in $References) {
+            if ($reference.value -isnot [string] -or $reference.ocr_value -isnot [string] -or
+                $reference.missing -isnot [bool] -or
+                ($reference.missing -and ($reference.value -ne '' -or $reference.ocr_value -ne '')) -or
+                $reference.value -cnotmatch '^(?:[0-9]{4})?$' -or $reference.ocr_value.Length -gt 255 -or
+                $reference.ocr_value -match '[\r\n\x00]' -or
+                ($reference.value -ne '' -and $reference.value -cne $reference.ocr_value)) {
+                throw 'Invalid pending OCR reference.'
+            }
+        }
+    }
     $extraScan = $documentCount
     $template = Join-Path $sourceDir 'Data.mdb'
     Assert-LocalItem $sourceDir
@@ -443,6 +448,7 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
     $null = New-Item -ItemType Directory -Path $stage
     try {
         $ocrLocations = @{}
+        $ocrScans = @{}
         $database = Join-Path $stage 'Data.mdb'
         Copy-Item -LiteralPath $template -Destination $database
         $jet = Open-Jet $database $true
@@ -468,11 +474,15 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
                 $fieldId.Value = if ($primary) { [int]$templateRows[0].IDField } else { 0 }
                 $fieldName.Value = if ($primary) { 'REFERENCE' } else { 'PAGE' }
                 $status.Value = [int]$primary
-                $value.Value = if ($null -eq $References) { '' } else { $References[$i].value }
-                $ocrValue.Value = if ($null -eq $References) { '' } else { $References[$i].ocr_value }
-                $ocrStatus.Value = if ($null -ne $References -and $References[$i].missing) { 2 } else { 1 }
-                if ($null -ne $References -and $References[$i].locations) {
-                    $ocrLocations[[string]($i + 1)] = @($References[$i].locations)
+                $reference = if ($primary -and $null -ne $References) { $References[$groups[$i]-1] }
+                $value.Value = [string]$reference.value
+                $ocrValue.Value = [string]$reference.ocr_value
+                $ocrStatus.Value = if ($reference.missing) { 2 } else { 1 }
+                if ($reference.locations) {
+                    $ocrLocations[[string]$record.Value] = @($reference.locations)
+                }
+                if ($combined) {
+                    $ocrScans[[string]$record.Value] = $ScanOcr[$i]
                 }
                 $image.Value = 'import-page-{0}.tif' -f $record.Value
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
@@ -483,6 +493,10 @@ function Import-TiffFolder($ScanPaths, $References, $DocumentIds) {
         if ($ocrLocations.Count) {
             ConvertTo-Json -InputObject $ocrLocations -Depth 6 -Compress |
                 Set-Content -LiteralPath (Join-Path $stage 'ocr-locations.json') -Encoding UTF8
+        }
+        if ($combined) {
+            ConvertTo-Json -InputObject $ocrScans -Depth 9 -Compress |
+                Set-Content -LiteralPath (Join-Path $stage 'ocr-import-scans.json') -Encoding UTF8
         }
         [IO.Directory]::Move($stage,$directory)
         $installed = $true
@@ -623,7 +637,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
 
     if ($Request.action -eq 'import-tiff-folder') {
-        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
@@ -903,6 +917,11 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 Assert-LocalItem $rerunPath
                 [IO.File]::ReadAllText($rerunPath, [Text.Encoding]::UTF8)
             } else { '' }
+            $importOcrFile = Join-Path $directory 'ocr-import-scans.json'
+            $importOcr = if ($ocrImported -and -not $ocrRerun -and (Test-Path -LiteralPath $importOcrFile)) {
+                Assert-LocalItem $importOcrFile
+                [IO.File]::ReadAllText($importOcrFile, [Text.Encoding]::UTF8)
+            }
             $confirmed = @($documents | Where-Object status -eq 0).Count
             $next = $documents | Where-Object status -ne 0 | Select-Object -First 1
             if (-not $next) { $next = $documents[-1] }
@@ -910,7 +929,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; scripted=$scripted; grouping=[string]$pageOrders[0];
                 hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents;
-                scan_paths=$scanPaths; ocr_rerun=$ocrRerun}
+                scan_paths=$scanPaths; ocr_rerun=$ocrRerun; ocr_import=$importOcr}
         }
         { $_ -in 'open','reopen' } {
             if ($_ -eq 'open' -and $owned) { return @{} }

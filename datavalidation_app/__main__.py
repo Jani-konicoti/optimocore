@@ -22,8 +22,8 @@ if __name__ == '__main__':
                      help='Prefill pending references from UTF-8 filename|reference OCR results.')
     ocr.add_argument('--windows-ocr', action='store_true',
                      help='Read TIFF pages with Windows OCR and prefill unambiguous references.')
-    ocr.add_argument('--barcode-results', metavar='FILE',
-                     help='Group TIFFs into documents using ordered CodeReader results.')
+    parser.add_argument('--barcode-results', metavar='FILE',
+                        help='Group TIFFs into documents using ordered CodeReader results.')
     parser.add_argument('--ocr-results-format', choices=('reference', 'standard'),
                         help='Use standard for OCR_Standard filename|template|result rows.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')

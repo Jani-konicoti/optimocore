@@ -19,7 +19,7 @@ from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.ui import ValidationApp
 
 
-def import_with_controls(root, folder):
+def import_with_controls(root, folder, *, barcode_results=None):
     parent = ValidationApp(root, Workspace(folder / 'desktop' / 'workspace.sqlite'))
     assert not parent.windows_ocr.get()
     with patch('datavalidation_app.ui.filedialog.askdirectory', return_value=''):
@@ -35,8 +35,10 @@ def import_with_controls(root, folder):
         return review
 
     with (patch('datavalidation_app.ui.filedialog.askdirectory', return_value=str(folder)),
+          patch('datavalidation_app.ui.filedialog.askopenfilename', return_value=str(barcode_results or '')),
           patch('datavalidation_app.ui.ValidationApp', side_effect=capture_review)):
-        parent.import_button.invoke()
+        button = parent.barcode_import_button if barcode_results else parent.import_button
+        button.invoke()
         deadline = monotonic() + 120
         while parent.import_button.instate(('disabled',)) and monotonic() < deadline:
             root.update()

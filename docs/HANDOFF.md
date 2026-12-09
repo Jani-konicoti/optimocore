@@ -1,5 +1,12 @@
 # Team handoff - 9 December 2026
 
+## Combined barcode and OCR import verified
+
+- **Import TIFFs by Barcode** now respects the **Windows OCR** checkbox. The CLI accepts either `--windows-ocr` or `--ocr-results` alongside `--barcode-results`. The standalone import groups first, aggregates pending reference values by document, and keeps the per-scan evidence for page navigation. See [the combined import contract](OCR-IMPORT.md#ocr-on-barcode-grouped-tiff-imports).
+- Hash-checked the original CodeReader.NEW, OCRDataImport and DocGenerator builds against their retained REA records. The combined import uses their documented file/field and boundary behavior as a reference. Windows OCR supplies the page coordinates in the standalone implementation.
+- On isolated Windows OCR batch `20572956`, page 2 of document 1 supplied the pending `1234`. Document 2's pages 2 and 3 supplied conflicting `5678` and `5679`, with the separator kept as page 1. Selecting `5679` jumped to and highlighted page 3. Both confirmed values and the original locations survived pause and reopen, then the batch reached DONE.
+- Text OCR batch `43283117` accepted out-of-order source rows, associated a single-frame TIFF with the correct page without a highlight, and left multi-frame text at TIFF scope. The ordinary Windows OCR desktop regression (`52134784`) and fourteen unit tests passed. Source batch 1001 and all input TIFF fingerprints matched.
+
 ## Job-defined fields verified
 
 - `--legacy-fixture new-fields` creates an isolated job with a metadata-driven document type dropdown and a shared batch date. The bridge validates list membership and real calendar dates against the configured format before saving. [DataValidation REA anchors](DATAVALIDATION.md#configured-dropdown-and-batch-date) record the reference behavior and the fixture's storage convention.

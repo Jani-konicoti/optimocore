@@ -434,7 +434,7 @@ class ValidationApp:
         pending = worker.submit(
             LegacyWorkspace.import_tiff_folder,
             folder,
-            windows_ocr=not by_barcode and self.windows_ocr.get(),
+            windows_ocr=self.windows_ocr.get(),
             barcode_results=barcode_results,
         )
         worker.shutdown(wait=False)
@@ -726,7 +726,7 @@ class ValidationApp:
                     label = f"{value} · Page {page + 1}"
                     if len(matches) > 1:
                         label += f" ({occurrence})"
-                    self.ocr_choices.append((label, value, page, hit))
+                    self.ocr_choices.append((label, value, page, hit if "box" in hit else None))
         self.ocr_candidates.configure(values=[choice[0] for choice in self.ocr_choices])
         self.ocr_candidates.set("Choose a candidate")
         if self.ocr_choices:
