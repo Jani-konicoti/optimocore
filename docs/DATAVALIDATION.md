@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Reading ruler
+
+The supplied DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` was verified before and after a complete REA inspection of `ForService.frmImageBrowser`. MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, record `ev_5105b82eeed1537cbe4a12d9765cbe7bfd96d025a81cea0afcbf62c4fea58b5f`. The ruler toggle calls `AbilitazioneRighello` (`0x06000103`), which can add or remove the guide. The add path (`0x06000105`, IL 103) calls GdPicture's rectangle highlighter method. In the same build, `frmMainDV.SpostaRighello` (`0x060002aa`, IL 1109, record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046`) repositions the ruler. The options trace below shows height and color controls in `ButtonOk_Click`.
+
+The prototype uses a movable canvas overlay on TIFF previews. It remembers the chosen color and height in screen pixels between windows. The toggle starts off in a new window. The overlay is drawn independently of the TIFF and does not enter exports.
+
 ## Review preferences
 
 Recording 1 at 39:20 shows image zoom and thumbnail layout settings. The supplied DataValidation build was hash-checked before and after a complete REA inspection of `ForService.frmOptions` and `ForService.My.MySettings` (SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, record `ev_c3d0ba5f7822081545c5cf3ae86f179ade1551b5e4fa58ed22ee0d0eb18e8763`). `InitializeComponent` (`0x060004e7`, IL 9413 and 9421) contains the image-width and image-height options. `ButtonOk_Click` (`0x0600052b`) reads the column and zoom controls. Settings expose `ThumbsCol` (`0x06000093`/ `0x06000094`) and `ImageFit` (`0x0600009f`/ `0x060000a0`). `AutoSaveSettings` (`0x06000078`, IL 98) calls `Save`.

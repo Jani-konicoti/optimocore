@@ -11,7 +11,7 @@ from datavalidation_app.ocr_import import (
     reference_differs_from_ocr,
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
-from datavalidation_app.review_preferences import ReviewPreferencesDialog, load_preferences, save_preferences
+from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
 from datavalidation_app.scan_pages import document_scan_pages
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
@@ -109,6 +109,8 @@ class ValidationApp:
         self.workspace = workspace
         self.legacy = legacy
         self.review_preferences = load_preferences()
+        self.ruler_visible = tk.BooleanVar(master=root)
+        self.ruler_position = 0.1
         self.batch_id = None
         self.position = None
         self.records = []
@@ -314,18 +316,29 @@ class ValidationApp:
         self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
         self.scan_viewport = ttk.Frame(self.scan_tab)
         self.scan_viewport.pack(fill="both", expand=True)
+        ruler_controls = ttk.Frame(self.scan_viewport)
+        ruler_controls.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        self.ruler_button = ttk.Checkbutton(
+            ruler_controls, text="Reading ruler", variable=self.ruler_visible, command=self.toggle_reading_ruler
+        )
+        self.ruler_button.pack(side="left")
+        self.ruler_hint = ttk.Label(ruler_controls, text="Click, drag, or use ↑ / ↓ to move the ruler.")
         self.preview = tk.Canvas(
             self.scan_viewport, height=270, background="#e5ebea", highlightthickness=0
         )
         xscroll = ttk.Scrollbar(self.scan_viewport, orient="horizontal", command=self.preview.xview)
         yscroll = ttk.Scrollbar(self.scan_viewport, orient="vertical", command=self.preview.yview)
         self.preview.configure(xscrollcommand=xscroll.set, yscrollcommand=yscroll.set)
-        self.scan_viewport.rowconfigure(0, weight=1)
+        self.scan_viewport.rowconfigure(1, weight=1)
         self.scan_viewport.columnconfigure(0, weight=1)
-        self.preview.grid(row=0, column=0, sticky="nsew")
-        xscroll.grid(row=1, column=0, sticky="ew")
-        yscroll.grid(row=0, column=1, sticky="ns")
+        self.preview.grid(row=1, column=0, sticky="nsew")
+        xscroll.grid(row=2, column=0, sticky="ew")
+        yscroll.grid(row=1, column=1, sticky="ns")
         self.preview.bind("<Configure>", lambda _: self.draw_document())
+        self.preview.bind("<Button-1>", self.move_reading_ruler)
+        self.preview.bind("<B1-Motion>", self.move_reading_ruler)
+        self.preview.bind("<Up>", lambda _: self.nudge_reading_ruler(-1))
+        self.preview.bind("<Down>", lambda _: self.nudge_reading_ruler(1))
         self.page_controls = ttk.Frame(self.scan_tab)
         self.page_label = ttk.Label(self.page_controls)
         self.page_label.pack(side="left")
@@ -901,6 +914,46 @@ class ValidationApp:
             self.preview.xview_moveto((left + right - self.preview.winfo_width()) / (2 * width))
             self.preview.yview_moveto((top + bottom - self.preview.winfo_height()) / (2 * height))
 
+    def toggle_reading_ruler(self):
+        if self.ruler_visible.get():
+            self.ruler_hint.pack(side="left", padx=8)
+            self.preview.focus_set()
+        else:
+            self.ruler_hint.pack_forget()
+        self.draw_reading_ruler()
+
+    def move_reading_ruler(self, event):
+        bounds = self.preview.bbox("scan-image")
+        if self.ruler_visible.get() and bounds:
+            left, top, right, bottom = bounds
+            if left <= self.preview.canvasx(event.x) <= right:
+                height = min(self.review_preferences.ruler_height, bottom - top)
+                position = (self.preview.canvasy(event.y) - top - height / 2) / max(1, bottom - top - height)
+                self.ruler_position = max(0.0, min(1.0, position))
+                self.preview.focus_set()
+                self.draw_reading_ruler()
+
+    def nudge_reading_ruler(self, direction):
+        bounds = self.preview.bbox("scan-image")
+        if self.ruler_visible.get() and bounds:
+            step = direction * 8 / (bounds[3] - bounds[1])
+            self.ruler_position = max(0.0, min(1.0, self.ruler_position + step))
+            self.draw_reading_ruler()
+            return "break"
+
+    def draw_reading_ruler(self):
+        self.preview.delete("reading-ruler")
+        bounds = self.preview.bbox("scan-image")
+        if not self.ruler_visible.get() or bounds is None:
+            return
+        left, top, right, bottom = bounds
+        height = min(self.review_preferences.ruler_height, bottom - top)
+        y = top + (bottom - top - height) * self.ruler_position
+        color = RULER_COLORS[self.review_preferences.ruler_color]
+        self.preview.create_rectangle(left, y, right, y + height, fill=color, outline="", stipple="gray50",
+                                      tags=("reading-ruler",))
+        self.preview.tag_raise("ocr-highlight")
+
     def record_scan_paths(self, record):
         if record.get("images"):
             return tuple(record["images"])
@@ -1347,7 +1400,8 @@ class ValidationApp:
             content_height = max(h, fitted.height + 24)
             self.preview.configure(scrollregion=(0, 0, content_width, content_height))
             self.scan_preview = ImageTk.PhotoImage(fitted, master=self.root)
-            self.preview.create_image(content_width / 2, content_height / 2, image=self.scan_preview)
+            self.preview.create_image(content_width / 2, content_height / 2, image=self.scan_preview, tags=("scan-image",))
+            self.draw_reading_ruler()
             if self.ocr_highlight:
                 page, hit = self.ocr_highlight
                 if page == self.scan_pages[self.page_index] and self.scan.size == (hit["width"], hit["height"]):

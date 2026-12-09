@@ -1,13 +1,14 @@
 import json
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from tkinter import Tk
 from unittest.mock import patch
 
 from PIL import Image
 
-from datavalidation_app.review_preferences import ReviewPreferences, load_preferences
+from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferences, load_preferences
 from datavalidation_app.store import Workspace
 from datavalidation_app.ui import ValidationApp
 
@@ -22,6 +23,49 @@ class ReviewPreferencesTest(unittest.TestCase):
                 self.assertEqual(load_preferences(), ReviewPreferences())
                 settings.write_text(json.dumps({'image_fit': 'Fit height', 'thumbnail_columns': True}), encoding='utf-8')
                 self.assertEqual(load_preferences(), ReviewPreferences('Fit height', 3))
+
+    def test_reading_ruler_moves_and_uses_saved_appearance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            settings = folder / 'preferences.json'
+            scan = folder / 'scan.tif'
+            Image.new('RGB', (720, 960), 'white').save(scan)
+            original_hash = sha256(scan.read_bytes()).hexdigest()
+            with patch('datavalidation_app.review_preferences.PREFERENCES_PATH', settings):
+                root = Tk()
+                try:
+                    app = ValidationApp(root, Workspace(folder / 'workspace.sqlite'))
+                    app.open_batch()
+                    root.update()
+                    app.scan_pages = [(str(scan), 0)]
+                    app.page_count = 1
+                    app.show_scan_page(0)
+                    self.assertFalse(app.preview.find_withtag('reading-ruler'))
+                    with patch('datavalidation_app.ui.ReviewPreferencesDialog') as dialog:
+                        dialog.return_value.result = ReviewPreferences(ruler_height=12, ruler_color='Cyan')
+                        app.preferences_button.invoke()
+                    self.assertEqual(load_preferences(), ReviewPreferences(ruler_height=12, ruler_color='Cyan'))
+
+                    app.ruler_button.invoke()
+                    before = app.preview.coords('reading-ruler')
+                    left, top, right, bottom = app.preview.bbox('scan-image')
+                    self.assertEqual(before[0::2], [left, right])
+                    self.assertEqual(before[3] - before[1], 12)
+                    self.assertEqual(app.preview.itemcget('reading-ruler', 'fill'), RULER_COLORS['Cyan'])
+                    x, y = (left + right) // 2, (top + bottom) // 2
+                    app.preview.event_generate('<Button-1>', x=x, y=y)
+                    moved = app.preview.coords('reading-ruler')
+                    self.assertLessEqual(abs((moved[1] + moved[3]) / 2 - y), 1)
+                    self.assertEqual(app.nudge_reading_ruler(1), 'break')
+                    nudged = app.preview.coords('reading-ruler')
+                    self.assertGreater(nudged[1], moved[1])
+                    app.draw_document()
+                    self.assertEqual(app.preview.coords('reading-ruler'), nudged)
+                    app.ruler_button.invoke()
+                    self.assertFalse(app.preview.find_withtag('reading-ruler'))
+                finally:
+                    root.destroy()
+            self.assertEqual(sha256(scan.read_bytes()).hexdigest(), original_hash)
 
     def test_controls_persist_layout_and_scroll_to_ocr_candidate(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -63,6 +107,10 @@ class ReviewPreferencesTest(unittest.TestCase):
                 self.assertGreater(visible_top, 0)
                 self.assertLessEqual(visible_top, top)
                 self.assertGreaterEqual(visible_bottom, bottom)
+                app.ruler_button.invoke()
+                layers = app.preview.find_all()
+                self.assertLess(layers.index(app.preview.find_withtag('reading-ruler')[0]),
+                                layers.index(app.preview.find_withtag('ocr-highlight')[0]))
 
                 wide_scan = folder / 'wide.tif'
                 Image.new('RGB', (1900, 480), 'white').save(wide_scan)

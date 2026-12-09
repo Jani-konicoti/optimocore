@@ -1,5 +1,10 @@
 # Team handoff - 9 December 2026
 
+## DataValidation reading ruler
+
+- Added **Reading ruler** to the Scan tab. It can be moved by click, drag or keyboard and stays aligned when the preview is redrawn. Review preferences persist the guide's color and height. The guide stays behind OCR highlights and is a preview overlay only. The [REA trace](DATAVALIDATION.md#reading-ruler) records the original toggle, rectangle highlighter and movement paths.
+- The 24-test suite passed, including ruler movement, appearance persistence, toggle behavior, OCR layering and the original TIFF hash. Existing combined Windows OCR and text OCR regressions passed on isolated SQL/Jet batches `84299034` and `66084994`, with unchanged fixture source fingerprints. Remaining viewer features include other image positioning and layout preferences and the original image editing tools.
+
 ## DataValidation review preferences
 
 - Added **Review preferences** to the existing review window. Image fit and thumbnail column count persist in the ignored local settings file. Fit width and Fit height allow panning on the clipped axis. A located OCR selection scrolls its highlight into view. [REA evidence](DATAVALIDATION.md#review-preferences) identifies the original image-fit and thumbnail-column settings and binds them to the supplied build.

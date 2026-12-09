@@ -10,12 +10,16 @@ from tkinter import simpledialog, ttk
 PREFERENCES_PATH = Path(__file__).resolve().parents[1] / '.local' / 'review-preferences.json'
 IMAGE_FITS = ('Fit page', 'Fit width', 'Fit height')
 THUMBNAIL_COLUMNS = (1, 2, 3)
+RULER_HEIGHTS = (4, 8, 12, 16)
+RULER_COLORS = {'Yellow': '#ffff00', 'Cyan': '#12d9e5', 'Green': '#36d55c', 'Magenta': '#f263d2'}
 
 
 @dataclass(frozen=True)
 class ReviewPreferences:
     image_fit: str = IMAGE_FITS[0]
     thumbnail_columns: int = 3
+    ruler_height: int = RULER_HEIGHTS[0]
+    ruler_color: str = 'Yellow'
 
 
 def load_preferences():
@@ -28,9 +32,13 @@ def load_preferences():
         return defaults
     fit = values.get('image_fit')
     columns = values.get('thumbnail_columns')
+    height = values.get('ruler_height')
+    color = values.get('ruler_color')
     return ReviewPreferences(
         fit if fit in IMAGE_FITS else defaults.image_fit,
         columns if type(columns) is int and columns in THUMBNAIL_COLUMNS else defaults.thumbnail_columns,
+        height if type(height) is int and height in RULER_HEIGHTS else defaults.ruler_height,
+        color if isinstance(color, str) and color in RULER_COLORS else defaults.ruler_color,
     )
 
 
@@ -62,7 +70,16 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
         self.thumbnail_columns = ttk.Combobox(master, values=THUMBNAIL_COLUMNS, state='readonly')
         self.thumbnail_columns.set(str(self.preferences.thumbnail_columns))
         self.thumbnail_columns.grid(row=1, column=1, sticky='ew', pady=4)
+        ttk.Label(master, text='Ruler height (pixels)').grid(row=2, column=0, sticky='w', padx=(0, 12), pady=4)
+        self.ruler_height = ttk.Combobox(master, values=RULER_HEIGHTS, state='readonly')
+        self.ruler_height.set(str(self.preferences.ruler_height))
+        self.ruler_height.grid(row=2, column=1, sticky='ew', pady=4)
+        ttk.Label(master, text='Ruler color').grid(row=3, column=0, sticky='w', padx=(0, 12), pady=4)
+        self.ruler_color = ttk.Combobox(master, values=tuple(RULER_COLORS), state='readonly')
+        self.ruler_color.set(self.preferences.ruler_color)
+        self.ruler_color.grid(row=3, column=1, sticky='ew', pady=4)
         return self.image_fit
 
     def apply(self):
-        self.result = ReviewPreferences(self.image_fit.get(), int(self.thumbnail_columns.get()))
+        self.result = ReviewPreferences(self.image_fit.get(), int(self.thumbnail_columns.get()),
+                                        int(self.ruler_height.get()), self.ruler_color.get())
