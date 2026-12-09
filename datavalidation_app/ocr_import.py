@@ -79,6 +79,76 @@ def recognize_references(scans):
         raise WorkflowError('Windows OCR returned unreadable page locations.') from error
 
 
+def summarize_grouped_references(references):
+    candidates = {}
+    uncertain = False
+    for reference in references:
+        raw = reference['ocr_value']
+        candidates.update(dict.fromkeys(reference_candidates(raw)))
+        uncertain |= bool(raw and not reference['value'])
+
+    value = next(iter(candidates)) if len(candidates) == 1 and not uncertain else ''
+    text = '|'.join(list(candidates)[:51])
+    if not text and uncertain:
+        text = next(reference['ocr_value'] for reference in references if reference['ocr_value'])
+    return {'value': value, 'ocr_value': text,
+            'missing': bool(references) and all(reference.get('missing', False) for reference in references)}
+
+
+def grouped_scan_references(scans, frame_counts, *, file_references=None):
+    if file_references is not None:
+        return [{'frame_count': count, 'reference': reference}
+                for count, reference in zip(frame_counts, file_references, strict=True)]
+    recognized = recognize_pages(scans)
+    try:
+        observations = [{'frame_count': count,
+                         'frames': {str(page['frame']): reference_with_locations([page]) for page in pages}}
+                        for pages, count in zip(recognized, frame_counts, strict=True)]
+    except (KeyError, TypeError, ValueError) as error:
+        raise WorkflowError('Windows OCR returned unreadable page locations.') from error
+    if any(set(scan['frames']) != {str(frame) for frame in range(scan['frame_count'])} for scan in observations):
+        raise WorkflowError('Windows OCR could not read every TIFF page. Import again without OCR if needed.')
+    return observations
+
+
+def apply_grouped_import_results(documents, scan_paths, scans):
+    scans_by_path = {path: scans[scan_id] for scan_id, path in scan_paths.items()}
+    for document in documents:
+        pages = document.get('pages')
+        if not pages:
+            pages = [{'image': path, 'frame': frame}
+                     for path in document['images'] for frame in range(scans_by_path[path]['frame_count'])]
+        by_scan = {}
+        for page in pages:
+            by_scan.setdefault(page['image'], []).append(page['frame'])
+        references = []
+        locations = []
+        for path, frame_indices in by_scan.items():
+            scan = scans_by_path[path]
+            if 'reference' in scan:
+                # Text-file rows identify a TIFF. A split TIFF has no trustworthy frame attribution.
+                if len(frame_indices) == scan['frame_count']:
+                    reference = scan['reference']
+                    references.append(reference)
+                    if scan['frame_count'] == 1:
+                        locations.extend({'image': path, 'frame': 0, 'value': candidate}
+                                         for candidate in reference_candidates(reference['ocr_value']))
+            else:
+                for index in frame_indices:
+                    reference = scan['frames'][str(index)]
+                    references.append(reference)
+                    locations.extend(dict(hit, image=path) for hit in reference['locations'])
+        summary = summarize_grouped_references(references)
+        document['ocr_text'] = summary['ocr_value']
+        document['ocr_locations'] = locations
+        if summary['value']:
+            document['ocr_outcome'] = (
+                'Prefilled' if document['fields'][0]['ocr_value'] == summary['value'] else 'Detected'
+            )
+        else:
+            document['ocr_outcome'] = 'Ambiguous' if summary['ocr_value'] else 'Missing'
+
+
 def apply_rerun_results(documents, scan_paths, scans):
     scans_by_path = {path: scans[scan_id]['frames'] for scan_id, path in scan_paths.items()}
     for document in documents:

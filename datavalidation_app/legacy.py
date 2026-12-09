@@ -5,9 +5,11 @@ import json
 import secrets
 import shutil
 from contextlib import ExitStack
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from datavalidation_app.barcode_import import read_document_ids
 from datavalidation_app.legacy_bridge import bridge
 from datavalidation_app.store import WorkflowError
 
@@ -27,19 +29,20 @@ class LegacyWorkspace:
 
     @classmethod
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
-               process_name=None, process_id=None, statuses=None):
+               job_fields=False, process_name=None, process_id=None, statuses=None):
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
                         process_name=process_name, process_id=process_id)
         if statuses is not None:
             workspace.request('create-workflow', statuses=statuses)
         else:
-            action = ('create-grouped' if grouped else 'create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
+            action = ('create-fields' if job_fields else 'create-grouped' if grouped else 'create-fill' if fill else 'create-multi' if multi else 'create-picker' if picker else
                       'create-hooks' if hooks else 'create-scripted' if scripted else 'create')
             workspace.request(action)
         return workspace
 
     @classmethod
-    def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False):
+    def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
+                           barcode_results=None):
         path = Path(folder)
         try:
             scans = [file for file in path.iterdir() if file.is_file()
@@ -49,10 +52,12 @@ class LegacyWorkspace:
         if not scans:
             raise WorkflowError('The selected folder contains no TIFF files.')
         return cls.import_tiff_files(scans, ocr_results=ocr_results,
-                                     ocr_results_format=ocr_results_format, windows_ocr=windows_ocr)
+                                     ocr_results_format=ocr_results_format, windows_ocr=windows_ocr,
+                                     barcode_results=barcode_results)
 
     @classmethod
-    def import_tiff_files(cls, files, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False):
+    def import_tiff_files(cls, files, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
+                          barcode_results=None):
         """Validate the complete selection before creating a disposable fixture batch."""
         if windows_ocr and ocr_results is not None:
             raise WorkflowError('Choose Windows OCR or an existing OCR results file.')
@@ -71,6 +76,7 @@ class LegacyWorkspace:
             raise WorkflowError('The same TIFF file was selected more than once.')
         if ocr_results is not None and len({scan.name.casefold() for scan in scans}) != len(scans):
             raise WorkflowError('OCR result mapping requires unique TIFF filenames.')
+        frame_counts = []
         for scan in scans:
             try:
                 if scan.is_symlink() or scan.is_junction():
@@ -78,15 +84,22 @@ class LegacyWorkspace:
                 with Image.open(scan) as image:
                     if image.format != 'TIFF':
                         raise OSError('Unexpected image format')
+                    frame_counts.append(image.n_frames)
                     for frame in range(image.n_frames):
                         image.seek(frame)
                         image.load()
             except (OSError, EOFError, ValueError, Image.DecompressionBombError) as error:
                 raise WorkflowError(f'Cannot import {scan.name} as a readable TIFF.') from error
-        from datavalidation_app.ocr_import import read_reference_results, recognize_references
+        from datavalidation_app.ocr_import import (
+            grouped_scan_references, read_reference_results, recognize_references, summarize_grouped_references,
+        )
+        document_ids = read_document_ids(barcode_results, scans) if barcode_results is not None else None
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
         with ExitStack() as stack:
             references = None
+            scan_ocr = None
+            if ocr_results is not None:
+                references = read_reference_results(ocr_results, scans, result_format=ocr_results_format)
             if windows_ocr:
                 staged = Path(stack.enter_context(TemporaryDirectory(prefix='optimo-ocr-')))
                 try:
@@ -94,14 +107,20 @@ class LegacyWorkspace:
                              for index, scan in enumerate(scans)]
                 except OSError as error:
                     raise WorkflowError('Could not copy TIFFs for Windows OCR.') from error
+            if document_ids is not None and (windows_ocr or references is not None):
+                scan_ocr = grouped_scan_references(scans, frame_counts, file_references=references)
+                references = []
+                for _, group in groupby(zip(document_ids, scan_ocr, strict=True), key=lambda item: item[0]):
+                    parts = [part for _, scan in group
+                             for part in ([scan['reference']] if 'reference' in scan else scan['frames'].values())]
+                    references.append(summarize_grouped_references(parts))
+            elif windows_ocr:
                 references = recognize_references(scans)
-            elif ocr_results is not None:
-                references = read_reference_results(ocr_results, scans, result_format=ocr_results_format)
             if references is not None:
                 for reference in references:
                     reference.setdefault('missing', False)
             workspace.request('import-tiff-folder', scan_paths=[str(scan.resolve()) for scan in scans],
-                              references=references)
+                              references=references, document_ids=document_ids, scan_ocr=scan_ocr)
         return workspace
 
     def request(self, action, **arguments):
@@ -113,6 +132,12 @@ class LegacyWorkspace:
                 apply_rerun_results(result['documents'], result['scan_paths'], json.loads(result['ocr_rerun']))
             except (KeyError, TypeError, ValueError) as error:
                 raise WorkflowError('The saved Windows OCR rerun data could not be read.') from error
+        elif action in ('read', 'published') and result.get('ocr_import'):
+            from datavalidation_app.ocr_import import apply_grouped_import_results
+            try:
+                apply_grouped_import_results(result['documents'], result['scan_paths'], json.loads(result['ocr_import']))
+            except (KeyError, TypeError, ValueError) as error:
+                raise WorkflowError('The saved barcode import OCR data could not be read.') from error
         return result
 
     def rerun_windows_ocr(self):

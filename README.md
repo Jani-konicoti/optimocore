@@ -23,6 +23,11 @@ With the isolated SQL/Jet fixture running, use **Import TIFF Folder** in the bat
 Use **Import TIFF Files** to select individual `.tif`/`.tiff` documents. Both import actions validate the whole selection before creating a batch, copy the inputs, preserve multi-page TIFFs and open a separate review window. Files are ordered by filename; each file is initially one document. Invalid files reject the selection without creating a partial batch. Import feedback shows failures with retry guidance or the created batch ID. Import runs in the background; the import controls are disabled until it finishes.
 
 The same selected-file workflow is available as `python -m datavalidation_app --import-tiff-files "C:\scans\one.tif" "C:\scans\two.tiff"`. Add `--windows-ocr` or `--ocr-results FILE` as for folder import. The GUI currently offers manual entry or Windows OCR; existing-results files are a CLI option. This is local TIFF import into the isolated fixture, not a server upload or automatic document-boundary detector.
+Use **Import TIFFs by Barcode** to choose a TIFF folder and its existing CodeReader results. Supply one UTF-8 `filename|barcode` row per TIFF in filename order. A changed nonempty barcode starts a document at that TIFF, and a blank barcode keeps the TIFF in the current document. Only column 2 controls the split. References start blank for review unless you enable OCR.
+
+Check **Windows OCR** before choosing **Import TIFFs by Barcode** to prefill a reference when the grouped pages agree. Conflicting candidates stay pending with links to their source pages. On the CLI, run `python -m datavalidation_app --import-tiff-folder "C:\path\to\scans" --barcode-results "C:\path\to\4ServiceBarcodeRecognition.txt" --windows-ocr`. You can replace `--windows-ocr` with `--ocr-results FILE` to use existing recognition output.
+
+Run `python -m datavalidation_app --legacy-fixture new-fields` to try a synthetic job with a **Document type** dropdown and a shared **Batch date** in `DD/MM/YYYY` format. Confirm a type for each document and the date once for the batch. Pause to publish your confirmed values, then reopen the printed batch ID with `--legacy-fixture`. Run `python -m datavalidation_app.test_job_fields` to verify the workflow on a fresh isolated batch.
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
@@ -38,6 +43,8 @@ In completed batches, the **Review** column shows **OCR mismatch** when OCR prod
 For an unlocked **DONE** batch with a mismatch, choose **Reopen batch**, check the scan, then confirm the corrected reference and complete the batch again. Completion publishes the correction to Jet.
 
 Enter a reason when confirming an OCR correction. **Correction history** shows the previous and new references, the Windows account, and the UTC confirmation time. Select a history row to read its reason. Completion publishes the history with the correction.
+
+Choose **Batch correction history** below the document list to see recorded corrections for every document in the open batch, including documents hidden by the OCR filter. Select an entry to read its reason. The view reads the batch already on screen and works after completion and reopen. Run `python -m datavalidation_app.test_ocr_legacy --batch-history` to check this on a disposable batch.
 
 For an older isolated batch, open it and click **Rerun OCR**. Windows OCR refreshes candidates and page highlights while preserving saved Jet references. A single result from a rerun is labeled **Detected**. On completed batches, picking a candidate previews its location and keeps the confirmed reference in the entry.
 

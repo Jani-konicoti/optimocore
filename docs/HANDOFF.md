@@ -1,4 +1,67 @@
-# Team handoff - 7 December 2026
+# Team handoff - 9 December 2026
+
+## 9 December local integration of shared main
+
+- Pulled shared checkpoint `c29dcd7` and merged it with local selected-file import commit `0abba82`. Resolved overlapping README, CLI, adapter, UI and OCR test changes by retaining both file selection and barcode grouping, the Windows OCR checkbox, import error recovery and job-defined fields. Folder and selected-file imports share the validation/creation path; barcode options reach the grouped importer. All three import buttons are disabled while an import runs and restored afterward.
+- Seventeen unit tests passed, including selected-file validation/recovery, barcode mapping, OCR aggregation and bridge failure behavior. Fresh isolated `test_job_fields` batch **52371054** passed invalid-choice/date rejection and dropdown/shared-date persistence through pause, reopen and completion. Combined `test_barcode_ocr_legacy` passed Windows OCR batch **60212022** and existing-text OCR batch **99441183**, including grouped source-page links and separator retention. These checks verified unchanged source 1001/input fingerprints. Selected-file desktop Windows OCR regression also passed on **64183123**, publishing 1234 / 4321 / 5679 with the source fingerprint unchanged. Python compilation, CLI help and diff checks passed. No original binaries or source fixture records were modified.
+- This is a local merge, not a push or full vendor-parity acceptance. The fixture remains isolated. Restart older app windows to load the merged features. The shared main behavior and earlier evidence are described below.
+
+## Combined barcode and OCR import verified
+
+- **Import TIFFs by Barcode** now respects the **Windows OCR** checkbox. The CLI accepts either `--windows-ocr` or `--ocr-results` alongside `--barcode-results`. The standalone import groups first, aggregates pending reference values by document, and keeps the per-scan evidence for page navigation. See [the combined import contract](OCR-IMPORT.md#ocr-on-barcode-grouped-tiff-imports).
+- Hash-checked the original CodeReader.NEW, OCRDataImport and DocGenerator builds against their retained REA records. The combined import uses their documented file/field and boundary behavior as a reference. Windows OCR supplies the page coordinates in the standalone implementation.
+- On isolated Windows OCR batch `20572956`, page 2 of document 1 supplied the pending `1234`. Document 2's pages 2 and 3 supplied conflicting `5678` and `5679`, with the separator kept as page 1. Selecting `5679` jumped to and highlighted page 3. Both confirmed values and the original locations survived pause and reopen, then the batch reached DONE.
+- Text OCR batch `43283117` accepted out-of-order source rows, associated a single-frame TIFF with the correct page without a highlight, and left multi-frame text at TIFF scope. The ordinary Windows OCR desktop regression (`52134784`) and fourteen unit tests passed. Source batch 1001 and all input TIFF fingerprints matched.
+
+## Job-defined fields verified
+
+- `--legacy-fixture new-fields` creates an isolated job with a metadata-driven document type dropdown and a shared batch date. The bridge validates list membership and real calendar dates against the configured format before saving. [DataValidation REA anchors](DATAVALIDATION.md#configured-dropdown-and-batch-date) record the reference behavior and the fixture's storage convention.
+- Isolated batch `53767253` rejected a blank/unknown list choice, a date in the wrong format, and an invalid leap day. An unconfirmed shared date blocked completion. **Invoice**, **Delivery note**, and the shared **29/02/2024** survived pause, fresh UI reopen, and completion. A read-only Jet query found one date row and two document-type rows. Source 1001's MDB and TIFF hashes matched.
+- Fourteen unit tests passed. Existing two-field confirmation (`24368404`), lookup fill (`80175526`), and TIFF import (`78344718`) also passed. Further job-defined field types, saved layout, and dynamic lookup lists remain outside this slice.
+
+## Reference audit and next implementation
+
+- [The current gap audit](DEMO-WORKFLOW.md#implementation-gap-audit) compares the supplied executables, job exports, retained video evidence and current code. Start with metadata-driven DataValidation fields in a synthetic profile, including a document-level list and a batch-level date, and verify validation and persistence. Combined barcode/OCR import and a read-only Monitor batch explorer are the next bounded slices.
+- The original full-length recordings and the demonstrated job-specific exporter were unavailable on this checkout. The audit used retained visual material and exact-build REA records. Application Setup, scheduler behavior, role rules and live scanning still need representative references or fixtures.
+
+## Barcode import verified through isolated SQL and PDF export
+
+- Started the existing `optimocore-rea-sql` container on loopback and ran the DataValidation import, review/confirm, completion and export entry points on disposable batch `43149296`. The isolated SQL states were `READY → DONE → EXPORTED`.
+- Used the prior REA CodeReader output and four disposable copies of its TIFFs. Each copy had its filename stamped outside the original scan area so pages with the same barcode could be distinguished. Both PDFs have two pages. All four embedded images matched the expected TIFF pixels in order, and rendered page 1 of `document-0002.pdf` visibly shows `03-separator.tif`. Its second page is `04-page.tif`.
+- Retained the PDFs and export log under ignored `.local/legacy-pdf/43149296` and the verification record under `.local/evidence/barcode-sql-pdf-04b19f731a6b4278af68ba9928c6a2a3`. The REA executable hashes, original capture files, and source batch 1001's Jet fingerprint matched. This exercised the standalone application entry points through the real SQL/Jet bridge and PDF exporter.
+
+## Barcode-based TIFF import implemented
+
+- DataValidation's **Import TIFFs by Barcode** action and `--barcode-results` use ordered CodeReader results to group TIFFs before review. A nonempty value in column 2 different from the previous scan starts a document at that scan. Supplemental scans use the existing Jet page-row format. The batch counts distinguish documents from TIFFs, and review fields start blank.
+- The implementation uses the hash-checked REA records for CodeReader.NEW's ordered result writer, OCRDataImport's scan-column mapping and DocGenerator's rule 02. The executable identities, tokens and earlier disposable probe are in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). Runtime import consumes an existing result file and uses the isolated fixture.
+- Nine unit tests passed. A 32-bit Jet check using the four TIFFs and decoded results from the earlier probe verified two documents, both ordered page groups on reopen, all copied TIFF hashes, and ordinary one-document-per-TIFF import. SQL registration and batch metadata were stubbed during that check. Initial end-to-end attempts failed because Docker Desktop's engine and loopback SQL port were unavailable. Repeat with the running fixture to check registration, desktop review and PDF export. No production database or original input was modified.
+
+## Disposable rule 02 test
+
+- CodeReader.NEW 2.0.0.1 decoded four synthetic Code 39 TIFFs. The original DocGenerator rule 02 methods then grouped them as `1,1,2,2` in Jet. The third TIFF triggered the split and kept its row and status as the first page of document 2. All TIFF hashes were preserved.
+- [The reproducible probe and captures](BARCODE-RECOGNITION.md#disposable-rule-02-batch) use the matched export's settings and direct method invocation. No SQL connection was opened. Full application execution and downstream export remain unverified.
+
+## REA located DocGenerator's automatic boundary writer
+
+- The supplied Core folder contains RiconoscitoreBarcode 1.0.0.1, four CodeReader builds, and DocGenerator 1.0.0.0. [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md) records exact identities and complete REA member evidence for all six.
+- Riconoscitore emits per-file barcode text. DocGenerator reads configured Jet fields, applies separation rules and writes `Data.IDDoc` per record. OCRDataImport can bridge text into Jet fields, but the demonstrated job's actual process order, active binary and field/rule settings still need a redacted before/after fixture. No target or workflow was executed.
+- Config/launcher follow-up found identical arguments in the NEW and 2.1.0.11 CodeReader samples, so the job's active build remains unknown. Fresh OCRDataImport REA evidence verified positional result-row and field-column mapping. DocGenerator value-match rule 01 is the separator candidate. See the [config and launcher findings](BARCODE-RECOGNITION.md) for the exact local evidence and missing job rows.
+- Demo follow-up screened 70 retained images and found DocGenerator labeled for document separation at recording 3, 25:00. Recording 1, 26:00 shows grouped pages. Neither reference supplies a reader build, the selected job parameters, or a before/after batch. The fresh Configurator REA record identifies the process, field, and application export entry points for obtaining a redacted configuration. See the [demo cross-check](BARCODE-RECOGNITION.md#demo-cross-check).
+- Packaged-profile follow-up found 132 exports under Core and one application alias matching the recording 3 frame. That export points to CodeReader.NEW 2.0.0.1, maps barcode scan output column 2 into the rule field, and configures DocGenerator rule 02 for field changes. The export has different Process and Applications IDs. No matching batch trace was recovered, so the run and final separator retention remain open. See the [packaged export findings](BARCODE-RECOGNITION.md#packaged-export-that-matches-a-demo-label).
+
+## REA barcode trace
+
+- Mapped two paths in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md). FourServiceLibraries decodes barcode text and coordinates through ZXing. Impaginatore's separate 1D command marks pages with barcodes in existing groups. Its grouping save is a separate action.
+- Recorded the exact hashes, MVIDs, method tokens and REA evidence IDs, including the Monitor pagination and DataValidation field entry points. The missing stage binaries and a redacted expected page mapping are the next inputs for proving automatic boundaries. No executable or fixture data was changed in this static pass.
+- Follow-up REA record `ev_f1ce285e13609b17d2fcb257950b69c1d9f399a84f4c6c6bdf1318993d874221` traces the already assigned Impaginatore group through `ownerIdDoc` into Jet's `IDDoc`. The stage binaries, job dispatch/rule configuration, and labeled before/after page mapping remain missing from the checked project references. The barcode-to-group step is still unverified.
+
+## Batch-wide correction history implemented
+
+- Optimo's read-only **Batch correction history** opens from the document list. It shows the document number (and persistent ID when different), previous/new values, operator, and UTC time. Select a row to read the reason. The list includes documents hidden by the OCR filter and works with active or completed review snapshots. An empty batch history has an explicit empty state, and missing metadata displays as **Not recorded**. The per-document action remains available.
+- REA verified DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6` (artifact `ev_5b53c85c385a3494d12aa596cdb28bd0d0246c53887a72dacba33f69395e3434`). Selected-type evidence `ev_7433488d5cd165e1b1c75f5fb2af378ccbb552da68dafd02425006eeb6e8a640` shows `AggiornaHistoryDB` (`0x060002ce`) issuing an insert into History. Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506` (artifact `ev_1fac495b243138363decde331ddce779f963410f42de2ae6d9a91138dd88b344`) has a separate search and grid in `ButtonRicercaStorico_Click` (`0x06000479`, selected-type evidence `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713`). These are static legacy entry points. The new view reads Optimo's existing `StandaloneOcrCorrection` history from the loaded snapshot.
+- `python -m datavalidation_app.test_ocr_legacy --batch-history` passed on disposable batches `80002240` and `59967521`. Two corrections with distinct reasons survived completion and reopen and appeared even while the document filter hid both. Opening the view made no bridge request, preserved the published Jet hash and snapshot, and displayed empty history and older missing metadata correctly. Source fixture fingerprints matched. Thirteen unit tests, per-document Windows OCR rerun `99116507`, and PDF failure/retry regression `47374689` also passed.
+- Desktop Windows OCR import `60461490` and blank-reference approval/export `69906447` passed. An initial PDF unit run and approval/export run failed without readable ReportLab dependencies. Both passed after the declared dependencies were installed in the ignored project-local tools folder and supplied to the test process.
+- Next slice for Henri: map the supplied barcode recognition and code-reading entry points against the demonstration before implementing automatic document boundaries. Full vendor history behavior and visual parity remain unverified.
 
 ## Start here: Ilir to Rai; next owner after Rai is Henri
 

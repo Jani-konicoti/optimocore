@@ -186,7 +186,7 @@ class ValidationApp:
                 command=lambda: self.run(self.reopen_batch),
             )
         import_controls = ttk.Frame(queue)
-        import_controls.pack(anchor="w", pady=(0, 18))
+        import_controls.pack(anchor="w", pady=(0, 6))
         self.import_button = ttk.Button(
             import_controls, text="Import TIFF Folder", command=self.import_folder
         )
@@ -203,6 +203,10 @@ class ValidationApp:
             import_controls, text="Windows OCR", variable=self.windows_ocr
         )
         self.ocr_checkbox.pack(side="left", padx=(8, 0))
+        self.barcode_import_button = ttk.Button(
+            queue, text="Import TIFFs by Barcode", command=lambda: self.import_folder(by_barcode=True)
+        )
+        self.barcode_import_button.pack(anchor="w", pady=(0, 12))
         document_header = ttk.Frame(queue)
         document_header.pack(fill="x", pady=(0, 8))
         ttk.Label(document_header, text="Documents", style="Section.TLabel").pack(
@@ -237,6 +241,11 @@ class ValidationApp:
         self.documents.pack(fill="x")
         self.documents.bind("<<TreeviewSelect>>", self.pick_document)
         if legacy:
+            self.batch_history_button = ttk.Button(
+                queue, text="Batch correction history", state="disabled",
+                command=self.show_batch_correction_history,
+            )
+            self.batch_history_button.pack(anchor="w", pady=(8, 0))
             self.no_ocr_matches = ttk.Label(
                 queue, text="No documents match this filter."
             )
@@ -411,14 +420,23 @@ class ValidationApp:
             state="normal" if selection else "disabled",
         )
 
-    def import_folder(self):
+    def import_folder(self, *, by_barcode=False):
         if self.import_pending is not None:
             return
         folder = filedialog.askdirectory(
             parent=self.root, title="Choose a TIFF folder", mustexist=True
         )
-        if folder:
-            self.begin_import(LegacyWorkspace.import_tiff_folder, folder)
+        if not folder:
+            return
+        barcode_results = None
+        if by_barcode:
+            barcode_results = filedialog.askopenfilename(
+                parent=self.root, title="Choose CodeReader results", initialdir=folder,
+                filetypes=(("Text files", "*.txt"), ("All files", "*")),
+            )
+            if not barcode_results:
+                return
+        self.begin_import(LegacyWorkspace.import_tiff_folder, folder, barcode_results=barcode_results)
 
     def import_files(self):
         if self.import_pending is not None:
@@ -430,13 +448,14 @@ class ValidationApp:
         if files:
             self.begin_import(LegacyWorkspace.import_tiff_files, files)
 
-    def begin_import(self, importer, source):
+    def begin_import(self, importer, source, **options):
         self.import_button.configure(state="disabled")
         self.import_files_button.configure(state="disabled")
+        self.barcode_import_button.state(("disabled",))
         self.ocr_checkbox.state(("disabled",))
         self.import_status.configure(text="Importing TIFFs" + (" and running Windows OCR" if self.windows_ocr.get() else "") + "... Please wait.")
         worker = ThreadPoolExecutor(max_workers=1)
-        self.import_pending = worker.submit(importer, source, windows_ocr=self.windows_ocr.get())
+        self.import_pending = worker.submit(importer, source, windows_ocr=self.windows_ocr.get(), **options)
         worker.shutdown(wait=False)
         self.finish_import(self.import_pending)
 
@@ -447,6 +466,7 @@ class ValidationApp:
         self.import_pending = None
         self.import_button.configure(state="normal")
         self.import_files_button.configure(state="normal")
+        self.barcode_import_button.state(("!disabled",))
         self.ocr_checkbox.state(("!disabled",))
         try:
             workspace = pending.result()
@@ -535,6 +555,7 @@ class ValidationApp:
         self.position = self.position or (batch["position"] if batch else None)
         if self.legacy:
             self.ocr_filter.configure(state="readonly" if self.records else "disabled")
+            self.batch_history_button.configure(state="normal" if self.records else "disabled")
         self.update_document_list()
         self.summary.configure(
             text=(
@@ -733,7 +754,7 @@ class ValidationApp:
                     label = f"{value} · Page {page + 1}"
                     if len(matches) > 1:
                         label += f" ({occurrence})"
-                    self.ocr_choices.append((label, value, page, hit))
+                    self.ocr_choices.append((label, value, page, hit if "box" in hit else None))
         self.ocr_candidates.configure(values=[choice[0] for choice in self.ocr_choices])
         self.ocr_candidates.set("Choose a candidate")
         if self.ocr_choices:
@@ -743,18 +764,40 @@ class ValidationApp:
 
     def show_ocr_correction_history(self):
         record = next(d for d in self.records if d["position"] == self.position)
-        history = record["ocr_corrections"]
+        self.show_correction_history(
+            f"Correction history · Document {self.position}", record["ocr_corrections"]
+        )
+
+    def show_batch_correction_history(self):
+        history = []
+        for record in self.records:
+            position = record["position"]
+            document_id = record["document"]
+            label = str(position) if position == document_id else f"{position} (ID {document_id})"
+            history.extend(dict(entry, document=label) for entry in record.get("ocr_corrections", ()))
+        return self.show_correction_history(
+            f"Correction history · Batch {self.batch_id}", history, show_document=True
+        )
+
+    def show_correction_history(self, title, history, *, show_document=False):
         window = tk.Toplevel(self.root)
-        window.title(f"Correction history · Document {self.position}")
+        window.title(title)
         window.transient(self.root)
+        window.bind("<Escape>", lambda _: window.destroy())
         content = ttk.Frame(window, padding=16)
         content.pack(fill="both", expand=True)
+        ttk.Button(content, text="Close", command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
+        if not history:
+            ttk.Label(content, text="No corrections recorded for this batch.").pack(anchor="w")
+            return window
         columns = (
             ("previous", "Previous reference", 135),
             ("current", "New reference", 115),
             ("corrected_by", "Corrected by", 220),
             ("corrected_utc", "When (UTC)", 165),
         )
+        if show_document:
+            columns = (("document", "Document", 110), *columns)
         table = ttk.Treeview(
             content,
             columns=tuple(column[0] for column in columns),
@@ -768,7 +811,6 @@ class ValidationApp:
             table.insert(
                 "", "end", values=tuple(entry.get(column) or "Not recorded" for column, _, _ in columns)
             )
-        ttk.Button(content, text="Close", command=window.destroy).pack(side="bottom", anchor="e", pady=(10, 0))
         details = ttk.Frame(content)
         details.pack(side="bottom", fill="x", pady=(10, 0))
         ttk.Label(details, text="Reason").pack(anchor="w")
@@ -791,8 +833,8 @@ class ValidationApp:
             scroll = ttk.Scrollbar(content, orient="vertical", command=table.yview)
             scroll.pack(side="right", fill="y")
             table.configure(yscrollcommand=scroll.set)
-        window.bind("<Escape>", lambda _: window.destroy())
         table.focus_set()
+        return window
 
     def pick_ocr_candidate(self, _):
         index = self.ocr_candidates.current()
@@ -1081,7 +1123,7 @@ class ValidationApp:
             self.workspace.snapshot["batch"]["grouping"],
         )
         if draft:
-            self.document_drafts[source["document"]] = draft
+            self.document_drafts[source["document"]] = self.document_field_draft(source, draft)
         self.position = position
         self.clear_thumbnails()
         self.refresh("Document split. Review and confirm the new document fields.")
@@ -1105,6 +1147,12 @@ class ValidationApp:
         for key, value in draft.items():
             if key in inputs:
                 inputs[key].set(value)
+
+    def document_field_draft(self, record, draft):
+        if not self.field_inputs:
+            return draft
+        return {field["id"]: draft[field["id"]] for field in record.get("fields", ())
+                if not field.get("batch_field") and field["id"] in draft}
 
     def clear_thumbnails(self):
         for button in self.thumbnail_buttons.values():
@@ -1156,22 +1204,29 @@ class ValidationApp:
         self.single_editor.pack_forget()
         self.multi_editor.pack(fill="x", before=self.note)
         self.multi_editor.columnconfigure(1, weight=1)
+        heading = "Review fields" if any(field.get("batch_field") for field in fields) else "Document fields"
         ttk.Label(
-            self.multi_editor, text="Document fields", style="Section.TLabel"
+            self.multi_editor, text=heading, style="Section.TLabel"
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
         for row, field in enumerate(fields, start=1):
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
+            if field.get("date_format"):
+                label += f" ({field['date_format'].upper()})"
             ttk.Label(self.multi_editor, text=label).grid(
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )
-            entry = ttk.Entry(
-                self.multi_editor,
-                textvariable=value,
-                width=12,
-                state="normal" if editable else "readonly",
-            )
+            if field.get("options"):
+                entry = ttk.Combobox(
+                    self.multi_editor, textvariable=value, values=field["options"],
+                    width=12, state="readonly" if editable else "disabled",
+                )
+            else:
+                entry = ttk.Entry(
+                    self.multi_editor, textvariable=value, width=12,
+                    state="normal" if editable else "readonly",
+                )
             entry.grid(row=row, column=1, sticky="ew", pady=3)
             entry.bind(
                 "<Return>",
@@ -1353,6 +1408,7 @@ class ValidationApp:
         self.entry.focus_set()
 
     def show_document(self, position):
+        shared_draft = {}
         if self.active:
             self.workspace.select_document(self.batch_id, position)
             if self.position is not None and self.position != position:
@@ -1361,9 +1417,10 @@ class ValidationApp:
                     for document in self.records
                     if document["position"] == self.position
                 )
-                self.document_drafts[record.get("document", self.position)] = (
-                    self.field_draft(record)
-                )
+                draft = self.field_draft(record)
+                document_draft = self.document_field_draft(record, draft)
+                self.document_drafts[record.get("document", self.position)] = document_draft
+                shared_draft = {key: value for key, value in draft.items() if key not in document_draft}
         self.position = position
         self.select_document_row()
         self.render_record()
@@ -1373,9 +1430,8 @@ class ValidationApp:
                 for document in self.records
                 if document["position"] == position
             )
-            self.apply_field_draft(
-                self.document_drafts.pop(record.get("document", position), {})
-            )
+            draft = self.document_drafts.pop(record.get("document", position), {})
+            self.apply_field_draft(draft | shared_draft)
 
     def move(self, delta):
         self.show_document(self.position + delta)
