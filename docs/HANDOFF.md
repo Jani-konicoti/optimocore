@@ -1,5 +1,11 @@
 # Team handoff - 9 December 2026
 
+## Barcode import verified through isolated SQL and PDF export
+
+- Started the existing `optimocore-rea-sql` container on loopback and ran the DataValidation import, review/confirm, completion and export entry points on disposable batch `43149296`. The isolated SQL states were `READY → DONE → EXPORTED`.
+- Used the prior REA CodeReader output and four disposable copies of its TIFFs. Each copy had its filename stamped outside the original scan area so pages with the same barcode could be distinguished. Both PDFs have two pages. All four embedded images matched the expected TIFF pixels in order, and rendered page 1 of `document-0002.pdf` visibly shows `03-separator.tif`. Its second page is `04-page.tif`.
+- Retained the PDFs and export log under ignored `.local/legacy-pdf/43149296` and the verification record under `.local/evidence/barcode-sql-pdf-04b19f731a6b4278af68ba9928c6a2a3`. The REA executable hashes, original capture files, and source batch 1001's Jet fingerprint matched. This exercised the standalone application entry points through the real SQL/Jet bridge and PDF exporter.
+
 ## Barcode-based TIFF import implemented
 
 - DataValidation's **Import TIFFs by Barcode** action and `--barcode-results` use ordered CodeReader results to group TIFFs before review. A nonempty value in column 2 different from the previous scan starts a document at that scan. Supplemental scans use the existing Jet page-row format. The batch counts distinguish documents from TIFFs, and review fields start blank.
