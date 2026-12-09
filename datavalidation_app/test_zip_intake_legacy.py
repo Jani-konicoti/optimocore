@@ -15,6 +15,7 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.monitor import LegacyMonitor
 from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint, run_script
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 
@@ -89,9 +90,16 @@ def exercise():
                 f'Already imported delivery.ZIP as batch {batch_id}.',
                 f'Already imported renamed.zip as batch {batch_id}.',
             }
-        assert fingerprint([batch_id], inbox) == before
+        after = fingerprint([batch_id], inbox)
+        statuses = {row['name']: row['state'] for row in LegacyMonitor().zip_intake()
+                    if row['batch_id'] == batch_id}
+        assert statuses == {'delivery.ZIP': 'Imported', 'renamed.zip': 'Imported'}, statuses
+        # A renamed delivery adds visibility only. The batch and receipt remain unchanged.
+        for snapshot in (before, after):
+            snapshot['sql_tables'].pop('dbo.ReaStandaloneZipStatus')
+        assert after == before
         assert fingerprint_source() == protected
-        print(f'PASS: batch {batch_id} stayed READY, and restarting with identical ZIPs changed no SQL or files.')
+        print(f'PASS: both ZIPs show batch {batch_id}, which stayed READY. Only ZIP visibility changed.')
 
 
 if __name__ == '__main__':

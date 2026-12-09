@@ -6,6 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
 . (Join-Path $PSScriptRoot 'Read-MonitorBatch.ps1')
+. (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -395,24 +396,23 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash, $Archive) {
     if ($null -ne $ArchiveHash) {
         if ($ArchiveHash -isnot [string] -or $ArchiveHash -cnotmatch '\A[0-9a-f]{64}\z') {
             throw [ArgumentException]::new('Invalid ZIP archive fingerprint.')
         }
-        # Serialize the first table creation and archive claim within the batch transaction.
+        Enter-ZipIntakeLock
         $cmd = New-Command @'
-DECLARE @lock int;
-EXEC @lock=sys.sp_getapplock @Resource=N'OptimoStandaloneZipIntake',
-    @LockMode=N'Exclusive', @LockOwner=N'Transaction', @LockTimeout=10000;
-IF @lock < 0 THROW 50000, 'Could not acquire ZIP intake lock.', 1;
 IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
     CREATE TABLE dbo.ReaStandaloneZipIntake (Sha256 char(64) NOT NULL PRIMARY KEY, IDBatch int NOT NULL UNIQUE);
 '@
         try { $null = $cmd.ExecuteNonQuery() } finally { $cmd.Dispose() }
         $cmd = New-Command 'SELECT IDBatch FROM dbo.ReaStandaloneZipIntake WHERE Sha256=@hash' @{hash=$ArchiveHash}
         try { $existing = $cmd.ExecuteScalar() } finally { $cmd.Dispose() }
-        if ($null -ne $existing) { return @{id=[int]$existing; created=$false} }
+        if ($null -ne $existing) {
+            if ($null -ne $Archive) { Write-ZipIntakeStatus $Archive 'Imported' $existing '' }
+            return @{id=[int]$existing; created=$false}
+        }
     }
     $scans = @($ScanPaths)
     if (-not $scans.Count -or @($scans | Where-Object {
@@ -536,6 +536,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
             try {
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not record the ZIP intake receipt.' }
             } finally { $cmd.Dispose() }
+            if ($null -ne $Archive) { Write-ZipIntakeStatus $Archive 'Imported' $id '' }
         }
     } catch {
         $discard = if ($installed) { $directory } else { $stage }
@@ -549,6 +550,13 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
 }
 
 function Invoke-Batch($Request) {
+    if ($Request.action -eq 'monitor-zip-intake') { return Read-ZipIntakeStatus }
+    if ($Request.action -eq 'record-zip-intake') {
+        if ($Request.state -cnotin 'Waiting','Failed') { throw [ArgumentException]::new('Invalid ZIP intake state.') }
+        Enter-ZipIntakeLock
+        Write-ZipIntakeStatus $Request.archive $Request.state $null ([string]$Request.detail)
+        return @{}
+    }
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-list') {
@@ -669,7 +677,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
 
     if ($Request.action -eq 'import-tiff-folder') {
-        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256 $Request.archive
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
@@ -1146,8 +1154,9 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+    $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
+    if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1163,7 +1172,7 @@ try {
     Assert-LocalItem (Join-Path $local 'documents')
     $sourceDir = Join-Path $local 'documents\1001'
     $copies = Join-Path $local 'legacy-validation'
-    if ($request.action -notin 'monitor-list','monitor-batch','monitor-job') {
+    if (-not $withoutBatch -and $request.action -notin 'monitor-batch','monitor-job') {
         $null = New-Item -ItemType Directory -Path $copies -Force
     }
     if (Test-Path -LiteralPath $copies) { Assert-LocalItem $copies }

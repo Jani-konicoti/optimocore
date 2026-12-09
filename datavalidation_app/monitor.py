@@ -36,6 +36,9 @@ class LegacyMonitor:
     def job_definition(self, batch_id):
         return self._inspect(batch_id, 'monitor-job')
 
+    def zip_intake(self):
+        return self.bridge.request('monitor-zip-intake')['archives']
+
     def _inspect(self, batch_id, action):
         key = str(batch_id)
         if not FIXTURE_BATCH_ID.fullmatch(key):
@@ -103,6 +106,7 @@ class MonitorPanel(ttk.Frame):
         self.log_window = None
         self.explorer_window = None
         self.job_window = None
+        self.zip_intake_window = None
         self.page = 1
         self.descending = False
         self.applied_filters = None
@@ -159,6 +163,8 @@ class MonitorPanel(ttk.Frame):
         self.job_button.pack(side='left', padx=8)
         self.log_button = ttk.Button(actions, text='Open export log', command=self.open_export_log, state='disabled')
         self.log_button.pack(side='left')
+        self.zip_intake_button = ttk.Button(actions, text='ZIP intake', command=self.open_zip_intake)
+        self.zip_intake_button.pack(side='left', padx=8)
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
         self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'date'),
@@ -237,6 +243,21 @@ class MonitorPanel(ttk.Frame):
         self.job_window.geometry('860x640')
         self.job_window.minsize(680, 510)
         JobInspector(self.job_window, definition).pack(fill='both', expand=True)
+
+    def open_zip_intake(self):
+        from datavalidation_app.monitor_zip_intake import ZipIntakePanel
+
+        if self.zip_intake_window is not None and self.zip_intake_window.winfo_exists():
+            self.zip_intake_window.lift()
+            self.zip_intake_view.refresh()
+            return
+        self.zip_intake_window = tk.Toplevel(self)
+        self.zip_intake_window.title('ZIP intake')
+        self.zip_intake_window.geometry('950x460')
+        self.zip_intake_window.minsize(700, 360)
+        self.zip_intake_view = ZipIntakePanel(self.zip_intake_window, self.monitor)
+        self.zip_intake_view.pack(fill='both', expand=True)
+        self.zip_intake_view.refresh()
 
     def clear_filters(self):
         for selector in (self.status_filter, self.client_filter, self.job_filter):

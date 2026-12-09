@@ -57,7 +57,7 @@ class LegacyWorkspace:
 
     @classmethod
     def import_tiff_files(cls, files, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
-                          barcode_results=None, archive_sha256=None):
+                          barcode_results=None, archive_sha256=None, archive_observation=None):
         """Validate the complete selection before creating a disposable fixture batch."""
         if windows_ocr and ocr_results is not None:
             raise WorkflowError('Choose Windows OCR or an existing OCR results file.')
@@ -124,7 +124,8 @@ class LegacyWorkspace:
             if archive_sha256 is None:
                 workspace.request('import-tiff-folder', **arguments)
             else:
-                result = workspace.request('import-tiff-folder', archive_sha256=archive_sha256, **arguments)
+                result = workspace.request('import-tiff-folder', archive_sha256=archive_sha256,
+                                           archive=archive_observation, **arguments)
                 workspace.batch_id = result['id']
                 workspace.archive_imported = result['created']
         return workspace

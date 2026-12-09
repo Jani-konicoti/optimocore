@@ -119,6 +119,8 @@ With the isolated SQL/Jet fixture running, start `python -m datavalidation_app -
 
 The watcher leaves incoming files in place. It identifies archives by their SHA-256, so identical ZIP bytes resolve to the same batch across names and restarts. TIFFs are read in archive path order, including nested folders. Other entries are ignored. This intake accepts up to 2,048 TIFFs and 2 GiB of archive or expanded TIFF data per ZIP. Run `python -m datavalidation_app.test_zip_intake_legacy` to verify the isolated workflow.
 
+In Monitor, open **ZIP intake** and click **Refresh** to see the latest status reported for each observed archive. **Waiting** means intake has seen the file and is checking that it has stopped changing. **Imported** includes the batch ID. **Failed** shows the error, and selecting the row shows the full message. The list retains the last outcome if the file is removed and shows entries observed by the updated watcher. Run `python -m datavalidation_app.test_monitor_zip_intake_legacy` to check the view against the isolated fixture.
+
 ## Reproduce on Windows
 
 Requirements: Python 3.12+, Git, Windows PowerShell/.NET Framework, and a compatible .NET runtime for optional ILSpy export. The initial machine has .NET 9.0.11; ILSpy runs with major-version roll-forward. No SDK was installed, no global Node was upgraded, and no account credentials were shared.

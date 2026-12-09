@@ -1,5 +1,13 @@
 # Team handoff - 9 December 2026
 
+## Monitor ZIP intake visibility
+
+- Open **ZIP intake** in the standalone Monitor and use **Refresh**. The view shows each observed archive's latest **Waiting**, **Imported**, or **Failed** state, its batch ID or error, and the last update in UTC. It works without selecting or locking a batch. The watcher stores status in the marked SQL fixture. The **Imported** state commits with the batch and its archive receipt, and a renamed identical delivery displays the existing batch ID.
+- Rechecked BatchImporter 1.0.0.1 SHA-256 `355dd3ec441dce2df8736e0f2d5e16efa8239215614626c224d1c9ca7a0bf1c8`, MVID `e352c376-1085-4cd7-9461-31123b98af7f`, REA record `ev_5b99c0389803560928beedcf1b14a373995c4eaa21005ff0e55a2092699c39f7`. In `_4Service.BatchImporter.SrvMain.CycleProcess` (`0x06000027`), IL 1236 calls extraction, IL 1706 calls batch registration, and IL 1834 and 1847 retrieve and log the error. The watcher status table and the Monitor view are standalone implementations.
+- `python -m datavalidation_app.test_monitor_zip_intake_legacy` displayed a receiving ZIP as **Waiting**, the completed ZIP as **Imported** with batch `24376072`, and a corrupt ZIP as **Failed** with its error. Exactly one batch was created. Monitor refresh and error selection preserved the full SQL row and schema fingerprints and the checked Jet, TIFF, and drop files. The protected batch 1001 fingerprint was unchanged.
+- `python -m datavalidation_app.test_zip_intake_legacy` verified that concurrent watchers and a renamed delivery all resolved to the same READY batch `17907648`. Both archive names showed that ID and the renamed delivery changed only the ZIP status table. The 28-test unit suite, PowerShell parser checks, and `git diff --check` passed.
+- The view retains the last observation after an archive leaves the folder. Historical imports appear once the updated watcher observes the archive again. Vendor archive routing and automatic scheduler/export dispatch remain open.
+
 ## Watched-folder ZIP intake verified
 
 - `python -m datavalidation_app --watch-zip-folder FOLDER` polls an existing local drop folder, stages a stable ZIP, and passes its TIFFs through the existing importer. It supports nested TIFF entries and leaves incoming archives untouched. Inside the marked fixture, a SQL receipt keyed by archive SHA-256 commits with the batch. Concurrent watchers and retries resolve the same bytes to the same batch ID.
