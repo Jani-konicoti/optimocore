@@ -5,6 +5,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
+. (Join-Path $PSScriptRoot 'Read-MonitorBatch.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -519,6 +520,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
 }
 
 function Invoke-Batch($Request) {
+    if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-list') {
         $filters = @{}
         foreach ($filter in 'status', 'client', 'job', 'batch_search') {
@@ -1114,7 +1116,8 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$') -or $request.action -notin 'monitor-list','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+    if (($request.action -ne 'monitor-list' -and $id -notmatch '^[1-9][0-9]{7}$' -and
+         -not ($request.action -eq 'monitor-batch' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1130,8 +1133,10 @@ try {
     Assert-LocalItem (Join-Path $local 'documents')
     $sourceDir = Join-Path $local 'documents\1001'
     $copies = Join-Path $local 'legacy-validation'
-    $null = New-Item -ItemType Directory -Path $copies -Force
-    Assert-LocalItem $copies
+    if ($request.action -notin 'monitor-list','monitor-batch') {
+        $null = New-Item -ItemType Directory -Path $copies -Force
+    }
+    if (Test-Path -LiteralPath $copies) { Assert-LocalItem $copies }
     $directory = Join-Path $copies $id
     $marker = 'Optimo standalone legacy fixture copy of batch 1001'
     $importMarker = 'Optimo standalone legacy TIFF folder import'

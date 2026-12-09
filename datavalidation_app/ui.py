@@ -11,6 +11,7 @@ from datavalidation_app.ocr_import import (
     reference_differs_from_ocr,
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
+from datavalidation_app.scan_pages import document_scan_pages
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
 
@@ -877,14 +878,7 @@ class ValidationApp:
         return 1
 
     def record_scan_pages(self, record):
-        if record.get("pages"):
-            return [(page["image"], page["frame"]) for page in record["pages"]]
-        pages = [
-            (path, index)
-            for path in self.record_scan_paths(record)
-            for index in range(self.scan_frame_count(path))
-        ]
-        return order_pages(pages, record.get("page_order"))
+        return document_scan_pages(record, paths=self.record_scan_paths(record))
 
     def load_scan_page(self, index):
         if Image is None:

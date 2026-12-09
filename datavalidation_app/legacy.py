@@ -126,13 +126,13 @@ class LegacyWorkspace:
     def request(self, action, **arguments):
         result = bridge.request(dict(action=action, id=self.batch_id, process_name=self.process_name,
                                      process_id=self.process_id, **arguments))
-        if action in ('read', 'published') and result.get('ocr_rerun'):
+        if action in ('read', 'published', 'monitor-batch') and result.get('ocr_rerun'):
             from datavalidation_app.ocr_import import apply_rerun_results
             try:
                 apply_rerun_results(result['documents'], result['scan_paths'], json.loads(result['ocr_rerun']))
             except (KeyError, TypeError, ValueError) as error:
                 raise WorkflowError('The saved Windows OCR rerun data could not be read.') from error
-        elif action in ('read', 'published') and result.get('ocr_import'):
+        elif action in ('read', 'published', 'monitor-batch') and result.get('ocr_import'):
             from datavalidation_app.ocr_import import apply_grouped_import_results
             try:
                 apply_grouped_import_results(result['documents'], result['scan_paths'], json.loads(result['ocr_import']))

@@ -29,6 +29,12 @@ class LegacyMonitor:
                                    date_from=date_from, date_to=date_to, page=page, page_size=page_size,
                                    descending=descending)
 
+    def batch_snapshot(self, batch_id):
+        key = str(batch_id)
+        if not re.fullmatch(r'(?:1001|[1-9][0-9]{7})', key, flags=re.ASCII):
+            raise WorkflowError('Select a supported isolated fixture batch.')
+        return LegacyWorkspace(int(key)).request('monitor-batch')
+
     def _export_directory(self, batch_id):
         key = str(batch_id)
         if len(key) > 19 or not key.isascii() or not key.isdecimal() or int(key) <= 0:
@@ -88,6 +94,7 @@ class MonitorPanel(ttk.Frame):
         super().__init__(parent, padding=(24, 18))
         self.monitor = monitor or LegacyMonitor()
         self.log_window = None
+        self.explorer_window = None
         self.page = 1
         self.descending = False
         self.applied_filters = None
@@ -107,6 +114,9 @@ class MonitorPanel(ttk.Frame):
         self.batch_search.bind('<Return>', lambda _: self.refresh())
         self.log_button = ttk.Button(controls, text='Open export log', command=self.open_export_log, state='disabled')
         self.log_button.pack(side='right')
+        self.explore_button = ttk.Button(controls, text='Explore batch', command=self.explore_batch, state='disabled')
+        self.explore_button.pack(side='right', padx=8)
+        self.table_explorer = None
         filters = ttk.Frame(self)
         filters.pack(fill='x', pady=(0, 12))
         ttk.Label(filters, text='Client').pack(side='left', padx=(0, 8))
@@ -152,6 +162,8 @@ class MonitorPanel(ttk.Frame):
         scrollbar.pack(side='right', fill='y')
         self.table.configure(yscrollcommand=scrollbar.set)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
+        self.table.bind('<Double-1>', lambda _: self.explore_batch())
+        self.table.bind('<Return>', lambda _: self.explore_batch())
         footer = ttk.Frame(self)
         footer.pack(fill='x', pady=(12, 0))
         self.next_page = ttk.Button(footer, text='Next', state='disabled', command=lambda: self.refresh(self.page + 1))
@@ -171,6 +183,27 @@ class MonitorPanel(ttk.Frame):
 
     def update_selection(self):
         self.log_button.configure(state='normal' if self.table.selection() else 'disabled')
+        self.explore_button.configure(state='normal' if self.table.selection() else 'disabled')
+
+    def explore_batch(self):
+        from datavalidation_app.monitor_explorer import BatchExplorer
+
+        selection = self.table.selection()
+        if not selection:
+            return
+        try:
+            snapshot = self.monitor.batch_snapshot(selection[0])
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        if self.explorer_window is not None and self.explorer_window.winfo_exists():
+            self.explorer_window.destroy()
+        self.explorer_window = tk.Toplevel(self)
+        self.explorer_window.title(f'Read-only batch explorer — {selection[0]}')
+        self.explorer_window.geometry('1180x780')
+        self.explorer_window.minsize(850, 580)
+        self.table_explorer = BatchExplorer(self.explorer_window, self.monitor, snapshot)
+        self.table_explorer.pack(fill='both', expand=True)
 
     def clear_filters(self):
         for selector in (self.status_filter, self.client_filter, self.job_filter):

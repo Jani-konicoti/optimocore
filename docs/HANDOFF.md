@@ -1,8 +1,52 @@
 # Team handoff - 9 December 2026
 
-## Current handoff: Ilir to Rai, then Henri
+## Current handoff: Rai to Henri — read-only Monitor explorer
 
-This section is the current assignment. Older next-step prompts below are historical; in particular, batch-wide correction history is already implemented by `70e0659` and must not be rebuilt. The relay remains **Henri -> Ilir -> Rai -> Henri**. One owner changes main at a time.
+Rai pulled `main` with a clean working tree and recorded starting checkout **`6973621ecbf0a190a95a3a729e879a6f08ed3ba3`**. This section supersedes the previous assignment below. The relay remains **Henri -> Ilir -> Rai -> Henri**, with one owner changing main at a time. Batch-wide correction history is already implemented and must not be rebuilt.
+
+### Completed and tested
+
+- Monitor now offers **Explore batch** (also Enter/double-click on a selected row). It shows a document/page tree, stored document values and confirmation/OCR status codes, shared batch fields, scan previews and saved OCR source-page navigation/highlights. It supports the existing fixture's barcode groups, multi-frame TIFFs, saved reorder, cross-document regroup and split mappings. Refresh rereads the published snapshot.
+- `monitor-batch` is a dedicated read-only bridge action. It branches before the acquire/edit path, uses normal parameterized SQL reads and Jet `Mode=Read`, and never creates batch directories, changes status/locks, executes job hooks, appends history or creates exports. An active lock produces an explicit published-snapshot warning; working MDB edits are ignored. A second SQL rowversion read detects publication changes during loading. Source 1001 is inspectable but remains protected from all setup mutations.
+- Missing TIFFs keep fields and page selection visible and clear stale scan previews. Missing published MDBs report actionable feedback. Empty batches have a distinct empty state. Existing Monitor filters, sort/paging and export-log/PDF actions remain present. Raw field values and status codes are displayed without inventing additional job rules.
+- Fresh REA selected-type evidence **`ev_523f8a6b923ce01964fea79d0ffa37af689e96cf1c235006e2b2896884025eb8`** verifies the indexed Monitor SHA-256/MVID and all three handoff tokens in `ForService.frmModificaBatch`. The native tree loader contains an `UPDATE Batches SET NDoc` literal, and the native record loader references hooks: neither is invoked by the replacement explorer. [MONITOR.md](MONITOR.md#9-december-read-only-standalone-batch-explorer) records exact build coordinates and the separate static/runtime boundaries. Raw evidence remains ignored locally; `scripts/Trace-MonitorExplorer.py` reproduces the trace.
+
+### Exact validation
+
+- Before editing, reproduced all **17** requested unit tests using the prepared Python **3.14.2** venv. The system `python` is **3.11.9**, below README's 3.12+ requirement; its first run failed on `Path.is_junction`. No compatibility shim or application change was made for that unsupported interpreter. Fresh baseline fields **78983209**, grouped Windows OCR **56789814**, grouped text OCR **89740713**, and selected-file Windows OCR **98731990** passed before implementation.
+- The final **21** SQL-free tests pass (17 existing plus four explorer tests). New `test_monitor_explorer_legacy` passed **10** complete stored-data invariance cases on grouped OCR batch **44885083**, new-fields batch **31787433**, and empty batch **30295430**. Each browsing boundary compares all **24 SQL tables plus column schema** and every file in the targeted source/batch/input/export directories, including working/published MDBs, history-bearing Jet, TIFFs and PDFs/logs (up to 28 files). Source **1001** and all **716 original input files** were unchanged. Saved preview pixels match each selected TIFF frame. DONE and EXPORTED, active locks/unpublished confirmations, reorder/regroup/split, dropdown/shared date, missing TIFF/MDB, filters/log and empty state all passed. Raw hashes/results: `.local/evidence/monitor-explorer-acceptance.json`.
+- Final existing workflow regressions passed again: fields **52120456**; grouped Windows OCR **26405745** and text OCR **16724700**; selected-file Windows OCR **64752061**; batch correction history **37020100** after completion/reopen; missing-reference approval/split/export **71094717**; all Monitor filter/date/paging/sort/log checks on EXPORTED **31787433**. The missing-reference run verified three PDFs and their missing flags. Source fingerprints passed.
+- During development the split test caught copied field rows being mistaken for new OCR scan IDs; the final reader deduplicates original TIFF identities, and the passing regroup/split case verifies the fix. Fingerprint JSON chunk handling and the empty-fixture helper's Windows path/provider conversions were also corrected before the clean acceptance run. Failed-attempt disposable data remains local and must not be treated as accepted batch IDs.
+- Native Computer Use observed the standalone explorer on EXPORTED **31787433**: selecting document 2 displayed saved **5678 / Delivery note**, Confirmed (0), and the matching second scan; selecting Shared batch fields displayed **29/02/2024**, its configured date format and Confirmed (0). The test window was closed, and all 24 SQL tables/schema and 23 targeted batch files remained unchanged (`.local/evidence/monitor-explorer-native.json`). This is standalone visual/navigation acceptance, not execution of the vendor batch editor or a full pixel-parity comparison. The prior manual batch **38000653** still has no user-reported result.
+- Python compilation, CLI help and Git whitespace checks pass. Only reviewed project source, tests, scripts and sanitized documentation belong in the handoff commit; local scans, databases, raw REA records, credentials, logs and exports remain ignored.
+
+### Reproduce on another checkout
+
+Follow README/FIXTURE for private inputs, pinned local REA tools, loopback SQL, Jet data, Windows OCR and Tk/Pillow/PDF dependencies. Git does not transport any of them. Use Python 3.12+; on this machine the prepared interpreter is `.local/venv/Scripts/python.exe`.
+
+```powershell
+.local/venv/Scripts/python.exe -m unittest datavalidation_app.test_file_import datavalidation_app.test_store datavalidation_app.test_pdf_export datavalidation_app.test_monitor datavalidation_app.test_ocr_import datavalidation_app.test_barcode_import datavalidation_app.test_legacy_bridge datavalidation_app.test_monitor_explorer -v
+.local/venv/Scripts/python.exe -m datavalidation_app.test_job_fields
+.local/venv/Scripts/python.exe -m datavalidation_app.test_barcode_ocr_legacy
+.local/venv/Scripts/python.exe -m datavalidation_app.test_ocr_legacy --windows-ocr --desktop --files
+.local/venv/Scripts/python.exe -m datavalidation_app.test_monitor_explorer_legacy
+.local/venv/Scripts/python.exe -m datavalidation_app.test_ocr_legacy --batch-history
+.local/venv/Scripts/python.exe -m datavalidation_app.test_missing_reference
+.local/venv/Scripts/python.exe scripts/Trace-MonitorExplorer.py
+.local/venv/Scripts/python.exe -m datavalidation_app --monitor
+```
+
+Select a newly created local batch and use **Explore batch**. Reproduce Monitor filter/log acceptance using `python -m datavalidation_app.test_monitor_legacy --filter-batch YOUR_LOCAL_EXPORTED_ID`; do not assume the IDs above exist on Henri's machine. The empty-fixture setup helper rejects source 1001 and only empties a marked, unlocked, READY eight-digit disposable clone. It is test setup, never an explorer action.
+
+### Remaining limits and one concrete next task for Henri
+
+Recording 3 around 39:00 is an editor; this delivery deliberately exposes inspection only. The video build and supplied Monitor build differ, and full original footage/job fixtures were not newly obtained. Full visual/behavioral 1-to-1 parity remains incomplete. Wider production batches, job-specific rules, dynamic lists, permissions, edit/reassignment/unlock/status/priority controls and process launch remain outside the accepted scope.
+
+**Henri's next task:** add a **read-only job/profile inspector for the selected Monitor batch**. Show the fixture's actual configured field definitions, process definitions and status transitions; distinguish definitions from saved batch values. Trace the matching supplied builds through REA first, then test both the simple and dropdown/shared-date profiles with the same complete SQL/Jet/TIFF invariance checks. Do not build a workflow editor, infer permissions or launch processes. Reproduce these regressions, record fresh IDs/evidence and hand the next checkpoint to Ilir.
+
+## Previous assignment: Ilir to Rai
+
+This section preserves the assignment Rai received. It is historical; use the current Rai-to-Henri handoff above for next steps.
 
 ### What Rai is receiving
 

@@ -1,0 +1,249 @@
+"""Published batch snapshot viewer. Navigation never calls review or mutation APIs."""
+
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+from datavalidation_app.scan_pages import document_scan_pages
+from datavalidation_app.store import WorkflowError
+
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    Image = ImageTk = None
+
+
+def stored_status(value):
+    return {0: 'Confirmed (0)', 1: 'Pending (1)', None: 'NULL'}.get(value, f'Stored ({value})')
+
+
+def stored_value(value):
+    return 'NULL' if value is None else '(empty)' if value == '' else str(value)
+
+
+class BatchExplorer(ttk.Frame):
+    def __init__(self, parent, monitor, snapshot):
+        super().__init__(parent, padding=14)
+        self.monitor = monitor
+        self.batch_id = snapshot['batch']['id']
+        self.current_document = None
+        self.scan = self.preview_image = self.highlight = None
+        self.current_page = None
+        self.preview_message = 'Select a page to preview its scan.'
+        toolbar = ttk.Frame(self)
+        toolbar.pack(fill='x', pady=(0, 8))
+        self.heading = ttk.Label(toolbar, font=('Segoe UI', 15, 'bold'))
+        self.heading.pack(side='left')
+        self.refresh_button = ttk.Button(toolbar, text='Refresh published snapshot', command=self.refresh)
+        self.refresh_button.pack(side='right')
+        self.snapshot_note = ttk.Label(self, wraplength=1000)
+        self.snapshot_note.pack(fill='x', pady=(0, 10))
+        panes = ttk.Panedwindow(self, orient='horizontal')
+        panes.pack(fill='both', expand=True)
+        navigation = ttk.Frame(panes, width=260)
+        self.tree = ttk.Treeview(navigation, columns=('source',), selectmode='browse')
+        self.tree.heading('#0', text='Documents / pages')
+        self.tree.heading('source', text='Source')
+        self.tree.column('#0', width=150, minwidth=110)
+        self.tree.column('source', width=180, minwidth=100)
+        scroll = ttk.Scrollbar(navigation, orient='vertical', command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+        self.tree.pack(fill='both', expand=True)
+        self.tree.bind('<<TreeviewSelect>>', self.show_selection)
+        panes.add(navigation, weight=1)
+        details = ttk.Panedwindow(panes, orient='vertical')
+        panes.add(details, weight=3)
+        self.field_tabs = ttk.Notebook(details)
+        self.fields = self.field_table('Selected document fields')
+        self.batch_fields = self.field_table('Shared batch fields')
+        details.add(self.field_tabs, weight=1)
+        preview = ttk.Frame(details)
+        details.add(preview, weight=3)
+        controls = ttk.Frame(preview)
+        controls.pack(fill='x', pady=(8, 4))
+        self.page_note = ttk.Label(controls, text='No page selected')
+        self.page_note.pack(side='left')
+        self.previous = ttk.Button(controls, text='Previous page', command=lambda: self.move_page(-1))
+        self.previous.pack(side='right')
+        self.next = ttk.Button(controls, text='Next page', command=lambda: self.move_page(1))
+        self.next.pack(side='right', padx=6)
+        candidates = ttk.Frame(preview)
+        candidates.pack(fill='x', pady=(0, 6))
+        ttk.Label(candidates, text='Saved OCR locations').pack(side='left', padx=(0, 8))
+        self.ocr_candidates = ttk.Combobox(candidates, state='disabled', width=55)
+        self.ocr_candidates.pack(side='left', fill='x', expand=True)
+        self.ocr_candidates.bind('<<ComboboxSelected>>', self.pick_ocr_location)
+        self.canvas = tk.Canvas(preview, background='#e5ebea', highlightthickness=0)
+        self.canvas.pack(fill='both', expand=True)
+        self.canvas.bind('<Configure>', lambda _: self.draw_preview())
+        self.feedback = ttk.Label(self, wraplength=1000)
+        self.feedback.pack(fill='x', pady=(8, 0))
+        self.load_snapshot(snapshot)
+
+    def field_table(self, label):
+        frame = ttk.Frame(self.field_tabs)
+        self.field_tabs.add(frame, text=label)
+        columns = ('field', 'type', 'value', 'status', 'ocr')
+        table = ttk.Treeview(frame, columns=columns, show='headings', selectmode='browse', height=5)
+        for column, title, width in zip(columns, ('Field', 'Type / format', 'Saved value', 'Saved status', 'OCR status'),
+                                         (160, 130, 250, 120, 80), strict=True):
+            table.heading(column, text=title)
+            table.column(column, width=width, minwidth=70)
+        vertical = ttk.Scrollbar(frame, orient='vertical', command=table.yview)
+        horizontal = ttk.Scrollbar(frame, orient='horizontal', command=table.xview)
+        table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        vertical.pack(side='right', fill='y')
+        horizontal.pack(side='bottom', fill='x')
+        table.pack(fill='both', expand=True)
+        return table
+
+    @staticmethod
+    def fill_fields(table, fields):
+        table.delete(*table.get_children())
+        for index, field in enumerate(fields):
+            kind = field.get('field_type') or 'Unspecified'
+            if field.get('picture') and kind == 'D':
+                kind += f" · {field['picture']}"
+            table.insert('', 'end', iid=str(index), values=(
+                field.get('label') or field['name'], kind, stored_value(field['value']),
+                stored_status(field['status']), stored_value(field.get('ocr_status'))))
+
+    def load_snapshot(self, snapshot):
+        self.snapshot = snapshot
+        batch = snapshot['batch']
+        self.heading.configure(text=f"Batch {batch['id']} · {batch['name']} · {batch['sql_state']}")
+        self.snapshot_note.configure(text='Read-only · Published snapshot. ' + (
+            'Batch is actively locked; unpublished working edits are not shown.' if batch['locked']
+            else 'Browsing does not acquire the batch or change its saved state.'))
+        self.tree.delete(*self.tree.get_children())
+        self.nodes = {}
+        self.pages = {}
+        self.mapping_errors = {}
+        self.current_document = None
+        self.highlight = self.scan = self.preview_image = self.current_page = None
+        self.fill_fields(self.fields, [])
+        self.fill_fields(self.batch_fields, snapshot.get('batch_fields', []))
+        self.records = {document['document']: document for document in snapshot['documents']}
+        for document in snapshot['documents']:
+            identifier = document['document']
+            try:
+                pages = document_scan_pages(document)
+            except WorkflowError as error:
+                pages = []
+                self.mapping_errors[identifier] = str(error)
+            self.pages[identifier] = pages
+            node = f'd-{identifier}'
+            self.nodes[node] = (identifier, None)
+            self.tree.insert('', 'end', iid=node, text=f'Document {identifier}', open=True,
+                             values=(f'{len(pages)} pages',))
+            for index, (path, frame) in enumerate(pages):
+                page_node = f'p-{identifier}-{index}'
+                self.nodes[page_node] = (identifier, index)
+                self.tree.insert(node, 'end', iid=page_node, text=f'Page {index+1}',
+                                 values=(f'{Path(path).name} · frame {frame+1}',))
+        self.feedback.configure(text='No documents in the published batch.' if not self.records else '')
+        if self.records:
+            self.tree.selection_set(self.tree.get_children()[0])
+            self.show_selection()
+        else:
+            self.preview_message = 'No scan pages in this published batch.'
+            self.page_note.configure(text='No page selected')
+            self.ocr_candidates.configure(state='disabled', values=())
+            self.ocr_candidates.set('')
+            self.previous.configure(state='disabled')
+            self.next.configure(state='disabled')
+            self.draw_preview()
+
+    def refresh(self):
+        try:
+            snapshot = self.monitor.batch_snapshot(self.batch_id)
+        except WorkflowError as error:
+            self.feedback.configure(text=f'Refresh failed; the displayed snapshot is unchanged. {error}')
+            return
+        self.load_snapshot(snapshot)
+
+    def show_selection(self, _event=None):
+        selection = self.tree.selection()
+        if not selection or selection[0] not in self.nodes:
+            return
+        identifier, index = self.nodes[selection[0]]
+        document = self.records[identifier]
+        if self.current_document != identifier:
+            self.current_document = identifier
+            self.highlight = None
+            self.fill_fields(self.fields, document['fields'])
+            pages = self.pages[identifier]
+            self.located_candidates = []
+            labels = []
+            for hit in document.get('ocr_locations') or ():
+                source = hit.get('image') or document.get('ocr_image')
+                page = next((i for i, (path, frame) in enumerate(pages)
+                             if str(path) == str(source) and frame == hit.get('frame')), None)
+                if page is not None:
+                    self.located_candidates.append((page, hit))
+                    labels.append(f"{hit['value']} · Page {page+1}")
+            self.ocr_candidates.configure(values=labels, state='readonly' if labels else 'disabled')
+            self.ocr_candidates.set('')
+        pages = self.pages[identifier]
+        self.page_index = 0 if index is None else index
+        self.previous.configure(state='normal' if self.page_index > 0 else 'disabled')
+        self.next.configure(state='normal' if self.page_index+1 < len(pages) else 'disabled')
+        self.scan = self.preview_image = self.current_page = None
+        self.feedback.configure(text=self.mapping_errors.get(identifier, ''))
+        self.preview_message = 'No scan pages are stored for this document.'
+        self.page_note.configure(text=f'Document {identifier} · no page')
+        if pages:
+            path, frame = pages[self.page_index]
+            self.current_page = (path, frame)
+            if self.highlight and self.highlight[0] != self.current_page:
+                self.highlight = None
+            self.page_note.configure(text=f'Document {identifier} · Page {self.page_index+1} of {len(pages)}')
+            try:
+                if Image is None:
+                    raise OSError('Pillow unavailable')
+                with Image.open(path) as image:
+                    image.seek(frame)
+                    self.scan = image.convert('RGB')
+                self.preview_message = ''
+            except (OSError, EOFError, ValueError):
+                self.preview_message = f'Cannot preview {Path(path).name}, frame {frame+1}. The scan is missing or unreadable.'
+        self.draw_preview()
+
+    def select_page(self, identifier, index):
+        node = f'p-{identifier}-{index}'
+        if self.tree.exists(node):
+            self.tree.selection_set(node)
+            self.tree.see(node)
+            self.show_selection()
+
+    def move_page(self, delta):
+        if self.current_document is not None:
+            self.select_page(self.current_document, self.page_index+delta)
+
+    def pick_ocr_location(self, _event=None):
+        index = self.ocr_candidates.current()
+        if 0 <= index < len(self.located_candidates):
+            page, hit = self.located_candidates[index]
+            self.highlight = (self.pages[self.current_document][page], hit)
+            self.select_page(self.current_document, page)
+
+    def draw_preview(self):
+        self.canvas.delete('all')
+        width, height = max(100, self.canvas.winfo_width()), max(100, self.canvas.winfo_height())
+        if self.scan is None:
+            self.canvas.create_text(width/2, height/2, text=self.preview_message, width=width-30, fill='#455b56')
+            return
+        preview = self.scan.copy()
+        preview.thumbnail((max(1, width-20), max(1, height-20)))
+        self.preview_image = ImageTk.PhotoImage(preview, master=self)
+        left, top = (width-preview.width)/2, (height-preview.height)/2
+        self.canvas.create_image(left, top, image=self.preview_image, anchor='nw')
+        if self.highlight:
+            hit = self.highlight[1]
+            box = hit.get('box')
+            if box and len(box) == 4 and hit.get('width') and hit.get('height'):
+                x1, y1, x2, y2 = box
+                self.canvas.create_rectangle(left+x1*preview.width/hit['width'], top+y1*preview.height/hit['height'],
+                                             left+x2*preview.width/hit['width'], top+y2*preview.height/hit['height'],
+                                             outline='#d35e21', width=2)

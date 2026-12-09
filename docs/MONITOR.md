@@ -1,5 +1,35 @@
 # Monitor.exe findings
 
+## 9 December read-only standalone batch explorer
+
+The **Explore batch** action opens a published snapshot for the selected Monitor row. A document/page tree drives a saved-field table and TIFF-frame preview; a separate tab displays shared batch fields once. List/date values are displayed as stored, with configured type/format metadata and raw status codes. Fixture status 0 is labeled Confirmed and 1 Pending; other codes and NULL remain visible rather than being revalidated. Saved OCR occurrences navigate to their associated source frames and optionally draw the retained word rectangle. No OCR rerun or field correction happens in this view.
+
+`monitor-batch` is a separate bridge action, dispatched before the validation/acquire path. [Read-MonitorBatch.ps1](../scripts/Read-MonitorBatch.ps1) uses normal parameterized SQL reads and Jet `Mode=Read` against published `Data.mdb`. It does not create batch folders, use update-lock hints, acquire/release a batch, execute field scripts, edit Jet, append history or create exports. It checks the SQL rowversion again after loading and asks for refresh if publication changed. Actively locked batches show an explicit published-snapshot warning and ignore working MDBs. Scope is the marked loopback fixture's source 1001 and app-created clones/imports; role/area rules for production remain unimplemented.
+
+The read projection reuses the existing Jet page-order reader and OCR-sidecar application. [scan_pages.py](../datavalidation_app/scan_pages.py) supplies the common review/explorer TIFF-frame and saved-order mapping. Explicit split/regroup keys retain their source scan identities: copied split field rows do not create new OCR scan IDs. Missing TIFFs keep a selectable page and fields, while missing local published Jet files report a load error. Empty batches show an empty-state message. Monitor filters, pagination, sort and export-log actions remain available.
+
+### Exact supplied-build trace
+
+Fresh complete selected-type REA record **`ev_523f8a6b923ce01964fea79d0ffa37af689e96cf1c235006e2b2896884025eb8`** verifies `ForService.frmModificaBatch` against Monitor SHA-256 **`ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`**, MVID **`3f7e6564-3aac-4f67-ac54-6f8b82373506`**. Declaring type and all three handoff tokens matched before interpretation; raw evidence is ignored at `.local/evidence/monitor-explorer-members-2026-12-09.json`.
+
+| Method | CIL observation and boundary |
+|---|---|
+| `CaricaTREEListBoxImmagini` (`0x0600081b`) | Tree-node access at IL 799/1306; the `TipoDocumento` selection at IL 336 is a reference-job detail. **IL 1324 loads an `UPDATE Batches SET NDoc` statement** (`0x7001f80d`): invoking this native loader is not a safe read-only implementation. |
+| `CaricaDocumento` (`0x06000822`) | Calls `ApriImmagine` (`0x06000824`) at IL 130 and `CaricaRecord` (`0x0600089c`) at IL 195. This separates the scan and stored-field parts of the view. |
+| `CaricaDefinizioniCampi` (`0x0600086a`) | IL 173 loads the application-scoped Fields SELECT; IL 184 loads `ORDER BY IDDocument, Serial`. No job rules were inferred from labels. |
+| `CaricaRecord` (`0x0600089c`) | IL 925 loads a SELECT of `FieldName, FieldValue, Status, OcrValue` by `recnum`. It also references record/document hook names, so the replacement displays stored data without invoking the vendor method or hooks. |
+| `ApriImmagine` (`0x06000824`) | GdPicture file-image reads at IL 101/1162 establish the image-view branch; the standalone viewer uses Pillow on the saved TIFF/frame mapping. |
+
+Reproduce with `python scripts/Trace-MonitorExplorer.py` after README tool/input setup, or pass `--reuse` with the retained complete local record. The script checks the indexed hash, MVID, declaring types, tokens and complete selected-type coverage, retains raw/derived evidence only under `.local/evidence`, and verifies the original executable remains unchanged. These are static observations, not native runtime acceptance.
+
+### Acceptance and differences from the recording
+
+Twenty-one SQL-free tests pass (the existing seventeen plus four explorer contracts). `python -m datavalidation_app.test_monitor_explorer_legacy` passed ten complete stored-data invariance cases on fresh grouped OCR batch **44885083**, new-fields batch **31787433**, and empty batch **30295430**. It checks source 1001, document/page navigation and TIFF pixels, barcode groups and multi-frame TIFFs, OCR source links/highlights, active locks with unpublished edits, reordered/regrouped/split pages, confirmed dropdown/shared-date values, DONE and EXPORTED, export-log/filter actions, missing TIFF/MDB feedback, and empty state. Every browsing boundary preserved all **24 SQL tables plus column schema**, every targeted local file (up to 28), and all **716 original input files**. Raw per-case fingerprints and scope are ignored in `.local/evidence/monitor-explorer-acceptance.json`.
+
+The recording-3 39:00 reference in [DEMO-WORKFLOW.md](DEMO-WORKFLOW.md) is a vendor batch editor, while this slice exposes inspection only. The video build differs from the supplied Monitor build; this pass does not establish pixel parity, original job rules, wider field types, production permissions or full vendor parity. It intentionally adds no edit, unlock, assignment, status/priority change, or process-launch control. Local test batch IDs and ignored files do not travel through Git.
+
+Separate native Computer Use inspection on EXPORTED **31787433** observed document 2's **5678 / Delivery note**, Confirmed (0), and matching scan, then the shared **29/02/2024** date/format/status. After closing the window, complete fingerprints still matched all 24 SQL tables/schema and 23 targeted local files. The local report is `.local/evidence/monitor-explorer-native.json`. This accepts the standalone visible state and navigation only.
+
 ## 2 December standalone batch list and status-filter trace
 
 Fresh REA selected-type record `ev_f5082b18c9fce9a50f8c2828d1842f3785a227d586b3601c8140985a0ffe5a96` has complete selected-type coverage for `ForService.frmMainMonitor`. It is bound to Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Complete raw evidence is ignored at `.local/evidence/monitor-status-list-2026-12-02.json`. Video 1's batch grid/status selector is the workflow reference (the local visual map identifies 06:00–07:00 and 42:00).
