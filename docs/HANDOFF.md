@@ -1,5 +1,20 @@
 # Team handoff - 9 December 2026
 
+## REA follow-up on scheduled process handoff
+
+The supplied Core tree contains additional batch workers, including an older executable named ReleaseProcessScheduler. Four complete selected-type REA inspections narrowed their roles. SHA-256 values were checked before and after static inspection. The exact identities below bind each method token to its build.
+
+| Worker under Core | SHA-256 and MVID | REA record and observed path |
+|---|---|---|
+| `_OLD/ReleaseProcessScheduler.exe` 1.0.0.0 | `56b98f3b6101b9e1fb323fa3f05b184302668e1967776fedcf73b3c1e078302d`, `8332c66d-8bc9-4e33-9b1d-36db53d2266a` | `ev_48bb37c0bd7fc6233dd12526d83f844c7c89f7c44cc68f86df6c1378c7487b`. `_4Service.frmMain.frmMain_Load` (`0x06000029`) reads arguments, resolves the supplied batch and handles result markers. `ScriviDocumentoOut` (`0x0600002c`) writes history. The `Batches` update in `ValorizzaScatola` (`0x06000037`, IL 399) writes `Box`. |
+| `Utils/ReleaseProcessImmagini/ReleaseProcess.exe` 1.0.0.0 | `22fe9043c83da05cdf12fd3f28d8d30837b6fb0d2a1d31c7b675541356f3fcc1`, `7d5f1498-9628-4e99-83cd-979e98e6c0fc` | `ev_570c39b804566e7fba9429c7711526f0bfe266911847a741e45118e14e5a2b82`. `HVDM.frmMain.frmMain_Load` (`0x06000029`) reads arguments and resolves the history database. `ValorizzaScatola` (`0x06000037`, IL 168) updates `Batches.Box`. |
+| `Utils/ReleaseProcessPopolaStorici/ReleaseProcessRecuperoStorici.exe` 1.0.0.0 | `440b9e297d0b87d248bb19f63a2f164a1619098a597234499ec012eb5b9ffd89`, `a0cd43a4-8deb-4a42-a838-f5a3c425ec9c` | `ev_d4c42d5d826838f53052415583b482769a9235d9eed4f52e5e656529a6cfde0f`. `HVDM.frmMain.frmMain_Load` (`0x06000029`) reads arguments and checks for the batch in the archive. `RecuperaNomeDBStorico` (`0x06000033`, IL 32) reads `Applications.ArchiveDB`. |
+| `EventiBatch/4Service.BatchProcessor.exe` 1.0.0.0 | `482e5c0d2eca467816854d0da8a53c994e620c3ee51af92386e467d455f23562`, `dc607963-439c-4b97-b6f8-af10a15e576e` | `ev_ae98336d66ec804277247a354aa024522d1b5217a9d6b6695c39cc90a74051d7`. `BatchProcessor.Form1.frmMain_Load` (`0x06000020`) reads command-line arguments, calls `ElaboraBatch` at IL 391 and handles result markers. `RecuperaIdApplicazione` (`0x06000029`, IL 25) reads the supplied batch's application. |
+
+The inspected paths contain no scheduler association lookup, eligible-batch poll, external process launch, or `Batches.Status` update. The 132 application exports contain process definitions, but no scheduler-instance section. Five process rows match the demo export's five transition values, and three of those are marked scheduled and reference a job-specific exporter. The demo-matched barcode profile is outside those five. The launchers, configs and logs searched did not identify the service behind the registrations observed in Configurator.
+
+The remaining evidence is the redacted `SchedulerProcessMatch` row for the demonstrated export, its scheduler/service registration and binary, and one success and one failure trace for the same process. Those inputs can identify who claims the batch and writes the resulting state. The raw follow-up records remain under ignored `.local/evidence/rea-dispatch-followup-*.json`. This pass was static. No vendor executable ran and no fixture or production database was opened.
+
 ## Current handoff from Henri to Ilir
 
 Henri pulled `main` at `2b900d4b020b3c9737b990168e6d8dc70142dc16`. Monitor now offers **Inspect job** for the selected fixture batch. It opens a SQL-only view of actual field definitions, process definitions and all eight configured transition columns, plus the job's Status rows. **Explore batch** still shows saved values and scans. The inspector works with locked batches and with the published MDB unavailable.
