@@ -1,5 +1,43 @@
 # Team handoff - 9 December 2026
 
+## Current handoff: Ilir to Rai, then Henri
+
+This section is the current assignment. Older next-step prompts below are historical; in particular, batch-wide correction history is already implemented by `70e0659` and must not be rebuilt. The relay remains **Henri -> Ilir -> Rai -> Henri**. One owner changes main at a time.
+
+### What Rai is receiving
+
+- Shared `c29dcd7` plus local selected-file importer `0abba82`, integrated in merge **f296d1b**. All conflicts are resolved. Individual TIFF selection, folder import and barcode-grouped import coexist and share preflight validation, background work and retry feedback.
+- Barcode grouping consumes an existing CodeReader results file. Windows OCR or existing OCR text can supply grouped references, with candidates linked to their source TIFF/page. Barcode separators stay in the new document. This does not mean the desktop import itself now decodes barcodes from pixels.
+- Job metadata now drives the tested document-type dropdown and shared batch date. Missing-reference approval, per-document and batch-wide correction history, fast persistent bridge, Monitor filters and verified PDF/log export remain present.
+- Local automated acceptance: 17 unit tests; job-defined fields batch **52371054**; grouped Windows OCR **60212022** and grouped text OCR **99441183**; selected-file Windows OCR **64183123**. Persistence, candidate/page associations, separator retention and source/input preservation passed. See the exact integration notes below. These are isolated replacement tests, not whole-application or original-vendor parity.
+- A fresh manual test window was launched on **38000653**. The user has not reported its result, so do not claim manual acceptance or reuse this batch on another machine. No new PDF-export run was performed for this integration; prior export acceptance remains historical evidence.
+
+### Copyable prompt for Rai's AI
+
+> Continue Optimo as Rai; Henri is next. Pull main and record the exact checkout SHA. Read AGENTS.md, README.md, this current handoff, docs/FIXTURE.md, docs/DEMO-WORKFLOW.md (Implementation gap audit), docs/MONITOR.md, docs/BARCODE-RECOGNITION.md, docs/OCR-IMPORT.md and docs/evidence-index.json. Work in the Optimo checkout, not the unrelated portfolio projects. Recreate ignored local SQL/Jet data through the existing fixture instructions; Git does not transport credentials, scans, databases or exports.
+>
+> First reproduce current import and field regressions on fresh disposable batches. Preserve the three import entry points, barcode/OCR source-page links, missing-reference approvals, existing history views and protected source batch 1001. Do not rebuild batch correction history: it is already implemented.
+>
+> Next implement a **read-only Monitor batch explorer** for the selected batch, following recording 3 around 39:00 and the retained evidence. Show the document/page tree, selected-document fields with their saved values and statuses, shared batch fields, and the selected page's scan preview. Reuse the existing image/page mapping, including barcode groups, multi-frame TIFFs, reordered/split documents and OCR source-page associations. Display actual stored values/statuses without inventing job rules. Start with fixture batches already supported by the app.
+>
+> Use REA to trace the exact supplied Monitor build's batch-view entry points. The gap audit records CaricaTREEListBoxImmagini (0x0600081b), CaricaDocumento (0x06000822) and CaricaDefinizioniCampi (0x0600086a). Verify hash, MVID and declaring type before using these tokens; retain raw evidence locally and track only sanitized findings. Static traces are not runtime acceptance.
+>
+> Opening or browsing must not acquire/release a batch, edit Jet, change SQL status/locks, append history or create exports. Do not reuse an acquire/edit path to populate the explorer. Verify reads before/after using complete SQL/Jet/TIFF fingerprints on a disposable grouped batch and a new-fields batch. Exercise document/page navigation, shared date and dropdown display, stored confirmation statuses, empty/missing-file feedback, DONE and EXPORTED batches, and preserve the existing Monitor filters/export-log actions. If a batch is actively locked, show its published snapshot read-only rather than pretending unpublished working edits are committed.
+>
+> Keep scope to inspection: no field editing, reassignment, unlock, status/priority mutations or process launch until permission and lock rules are evidenced. Record differences from the video, exact fresh batch IDs, tests and remaining blockers in this handoff. Finish with one concrete next task for Henri and commit/push only reviewed project files. Full visual/behavioral 1-to-1 parity remains incomplete.
+
+### Reproduction commands
+
+```powershell
+python -m unittest datavalidation_app.test_file_import datavalidation_app.test_store datavalidation_app.test_pdf_export datavalidation_app.test_monitor datavalidation_app.test_ocr_import datavalidation_app.test_barcode_import datavalidation_app.test_legacy_bridge -v
+python -m datavalidation_app.test_job_fields
+python -m datavalidation_app.test_barcode_ocr_legacy
+python -m datavalidation_app.test_ocr_legacy --windows-ocr --desktop --files
+```
+
+The isolated loopback SQL container, prepared Jet template, Windows OCR language, working Tk/Pillow and PDF dependencies must exist locally. Follow README/FIXTURE rather than copying secrets or assuming historic batch IDs exist. For a manual fields run use `python -m datavalidation_app --legacy-fixture new-fields`.
+
+
 ## 9 December local integration of shared main
 
 - Pulled shared checkpoint `c29dcd7` and merged it with local selected-file import commit `0abba82`. Resolved overlapping README, CLI, adapter, UI and OCR test changes by retaining both file selection and barcode grouping, the Windows OCR checkbox, import error recovery and job-defined fields. Folder and selected-file imports share the validation/creation path; barcode options reach the grouped importer. All three import buttons are disabled while an import runs and restored afterward.
@@ -63,7 +101,7 @@
 - Desktop Windows OCR import `60461490` and blank-reference approval/export `69906447` passed. An initial PDF unit run and approval/export run failed without readable ReportLab dependencies. Both passed after the declared dependencies were installed in the ignored project-local tools folder and supplied to the test process.
 - Next slice for Henri: map the supplied barcode recognition and code-reading entry points against the demonstration before implementing automatic document boundaries. Full vendor history behavior and visual parity remain unverified.
 
-## Start here: Ilir to Rai; next owner after Rai is Henri
+## Historical 7 December handoff (superseded by current assignment)
 
 The agreed relay is **Henri -> Ilir -> Rai -> Henri**. One person changes shared main at a time. Rai should pull this checkpoint before working; when finished, test, update this current handoff, commit and push, then give Henri the exact commit ID. Each person uses their own account and machine. Do not share credentials or wait for another account's token quota.
 
@@ -76,7 +114,7 @@ The agreed relay is **Henri -> Ilir -> Rai -> Henri**. One person changes shared
 - Passed 15 unit tests including canceled selection, import error recovery, atomic selection preflight, ordering and preserved input bytes. `python -m datavalidation_app.test_ocr_legacy --windows-ocr --desktop --files` passed fresh batch **68381544** through selected-file UI callbacks, actual Windows recognition, candidate review, confirmation, pause/reopen and published values **1234 / 4321 / 5679**. Source 1001's fingerprint matched before/after. `python -m datavalidation_app.test_legacy --import-tiffs` passed fresh batch **53374532** (three documents/four pages, blank pending fields, TIFF pixels, pause publication and unchanged inputs/template). Python compilation, CLI help and `git diff --check` passed. File dialogs were mocked in automated desktop tests; native pointer-driven picker acceptance was not performed.
 - Scope: local TIFF selection into the marked SQL/Jet fixture, not a network/server upload, arbitrary PDF/JPEG intake, automatic document boundaries or full vendor parity. The existing SQL/Jet importer remains the integration boundary for future upstream stages. No new vendor behavior is claimed and originals were untouched. Rai's batch-wide correction-history assignment below remains next; first reproduce this selected-file import as well as folder import. Restart older app processes to show the new button.
 
-## Copyable prompt for Rai's AI
+## Historical 7 December prompt (do not use as current assignment)
 
 > Continue the Optimo project as Rai, with Henri next in the relay. Read AGENTS.md, README.md, this current handoff, docs/OCR-IMPORT.md, docs/FIXTURE.md, docs/DEMO-WORKFLOW.md and docs/evidence-index.json. The client requires a 1-to-1 recreation of the demonstrated workflow and UI; the current standalone Python/Tk implementation is incomplete. Do not call a synthetic test or Windows OCR success proof of vendor parity.
 >
