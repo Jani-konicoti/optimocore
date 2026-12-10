@@ -37,6 +37,8 @@ Run `python -m datavalidation_app --legacy-fixture new-fields` to try a syntheti
 
 Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try dates per document and a dropdown shared across the batch, alongside the existing reference, document type and shared batch date. **Document date** uses `YYYY-MM-DD`; **Batch category (shared batch)** offers Standard/Urgent. Each document keeps its own date, while confirming the category updates the one shared field seen from every document. All required fields must be confirmed before completion. These are metadata-defined required list/date fields in the isolated fixture; optional fields and other field types remain separate. Test with `python -m datavalidation_app.test_field_scopes_legacy`.
 
+Run `python -m datavalidation_app --legacy-fixture new-text-fields` to try required text alongside the reference, document type and shared batch date. Enter a separate **Document note** of up to 24 characters for each document and one shared **Batch note** of up to 16 characters. Both accept nonblank, single-line text. Pause or complete to publish the fields. Run `python -m datavalidation_app.test_text_fields_legacy` to verify validation, persistence and export on a disposable batch.
+
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 

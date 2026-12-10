@@ -1,4 +1,12 @@
-# Team handoff - 9 December 2026
+# Team handoff - 10 December 2026
+
+## Current handoff: Rai to Henri — required text fields
+
+- Rai started from `bff7728`. The normal `new-field-scopes` CLI path opened Tk on **11884728**. Its existing acceptance test passed before changes on **71739366** and after changes on **66606229**, through publish, pause/reopen and PDF export.
+- `--legacy-fixture new-text-fields` adds required `CharType=S` document and shared batch notes, with configured maxima of 24 and 16 in this profile. The bridge validates scope, required text and the configured length before writing Jet. It rejects blank, whitespace-only, multiline, control-character and over-limit values. Existing field drafts, pause/reopen, publication, Monitor and PDF export paths are reused. The CLI opened Tk on **81856879**.
+- [DataValidation findings](DATAVALIDATION.md#required-text-with-a-configured-maximum-length) pair the exact SHA-256, MVID, method tokens and IL offsets with complete static REA record `ev_eb64c1528d0fab703ca35a9c3b448ebaf10e68f6ab3800adad9c1c2d53d398a1`. Reproduce with `python scripts/Trace-RequiredText.py`. Visual checks covered Tk launch and automated callbacks. No original vendor executable was run in this slice.
+- `python -m datavalidation_app.test_text_fields_legacy` passed on **38602854** and on final rerun **69729972**. Tests covered invalid writes, exact maximum lengths, Unicode and punctuation, independent document drafts, one shared draft, completion blocked by a pending shared field, independent published reads, pause/reopen, Monitor values and two PDF exports. The source 1001 SQL and file fingerprints matched. The missing-reference approval, split, reopen and export regression passed on **20145776**. All **28** existing unit tests, Python compilation, PowerShell parsing and `git diff --check` passed. The initial baseline launch yielded no captured startup message. The controlled Tk launch and independent full workflow tests both passed. The local SQL container was restarted before integration testing.
+- **Next for Henri.** Reproduce `test_text_fields_legacy` and `test_field_scopes_legacy`. Trace the original `CharType=N` validation and its decimal separator and precision settings. If the evidence supports a bounded rule, add one required numeric field to a disposable profile. Verify valid and invalid values, pause/reopen, and source 1001 preservation. Keep optional fields and arbitrary scripts outside this slice. Then update the handoff for Ilir. Original scheduler/export dispatch still needs the registration and outcome evidence below.
 
 ## Ilir continuation: document dates and shared batch dropdowns
 
