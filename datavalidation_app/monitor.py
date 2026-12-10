@@ -46,6 +46,13 @@ class LegacyMonitor:
         return LegacyWorkspace(int(key)).request('monitor-set-priority', priority=priority,
                                                  row_version=row_version, username=username, password=password)
 
+    def unlock_batch(self, batch_id, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to unlock.')
+        return LegacyWorkspace(int(key)).request('monitor-unlock', row_version=row_version,
+                                                 username=username, password=password)
+
     def _inspect(self, batch_id, action):
         key = str(batch_id)
         if not FIXTURE_BATCH_ID.fullmatch(key):
@@ -106,35 +113,42 @@ class LegacyMonitor:
             raise WorkflowError(f'Could not open {filename}. Check the file and your PDF app.') from error
 
 
-class PriorityDialog(simpledialog.Dialog):
+class MonitorActionDialog(simpledialog.Dialog):
+    action = 'Change priority'
+
     def __init__(self, parent, batch):
         self.batch = batch
-        super().__init__(parent, title=f'Change priority for batch {batch["id"]}')
+        super().__init__(parent, title=f'{self.action} for batch {batch["id"]}')
 
     def body(self, master):
-        self.priority = ttk.Combobox(master, values=list(range(10)), state='readonly', width=8)
-        self.priority.set(str(self.batch['priority']))
+        fields = []
+        if self.action == 'Change priority':
+            self.priority = ttk.Combobox(master, values=list(range(10)), state='readonly', width=8)
+            self.priority.set(str(self.batch['priority']))
+            fields.append(('Priority', self.priority))
+        else:
+            ttk.Label(master, text='Release the review lock so the batch can resume from its working copy.',
+                      wraplength=300).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
         self.username = ttk.Entry(master, width=24)
         self.password = ttk.Entry(master, width=24, show='*')
-        for row, (label, control) in enumerate((
-            ('Priority', self.priority), ('Fixture username', self.username), ('Fixture password', self.password),
-        )):
+        fields.extend((('Fixture username', self.username), ('Fixture password', self.password)))
+        for row, (label, control) in enumerate(fields, start=1):
             ttk.Label(master, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=4)
             control.grid(row=row, column=1, sticky='ew', pady=4)
         self.feedback = ttk.Label(master, foreground='#94252f')
-        self.feedback.grid(row=3, column=0, columnspan=2, sticky='w')
-        return self.priority
+        self.feedback.grid(row=len(fields)+1, column=0, columnspan=2, sticky='w')
+        return fields[0][1]
 
     def buttonbox(self):
         box = ttk.Frame(self, padding=(10, 0, 10, 10))
-        ttk.Button(box, text='Change priority', command=self.ok).pack(side='left', padx=(0, 8))
+        ttk.Button(box, text=self.action, command=self.ok).pack(side='left', padx=(0, 8))
         ttk.Button(box, text='Cancel', command=self.cancel).pack(side='left')
         self.bind('<Return>', self.ok)
         self.bind('<Escape>', self.cancel)
         box.pack()
 
     def validate(self):
-        if self.priority.get() not in map(str, range(10)):
+        if self.action == 'Change priority' and self.priority.get() not in map(str, range(10)):
             self.feedback.configure(text='Choose a priority from 0 through 9.')
             return False
         if not self.username.get() or not self.password.get():
@@ -143,8 +157,18 @@ class PriorityDialog(simpledialog.Dialog):
         return True
 
     def apply(self):
-        self.result = int(self.priority.get()), self.username.get(), self.password.get()
+        self.result = self.username.get(), self.password.get()
+        if self.action == 'Change priority':
+            self.result = (int(self.priority.get()), *self.result)
         self.password.delete(0, 'end')
+
+
+class PriorityDialog(MonitorActionDialog):
+    pass
+
+
+class UnlockDialog(MonitorActionDialog):
+    action = 'Unlock'
 
 
 class MonitorPanel(ttk.Frame):
@@ -216,6 +240,8 @@ class MonitorPanel(ttk.Frame):
         self.zip_intake_button.pack(side='left', padx=8)
         self.priority_button = ttk.Button(actions, text='Change priority', command=self.change_priority, state='disabled')
         self.priority_button.pack(side='left')
+        self.unlock_button = ttk.Button(actions, text='Unlock batch', command=self.unlock_batch, state='disabled')
+        self.unlock_button.pack(side='left', padx=8)
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
         self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'date'),
@@ -257,6 +283,7 @@ class MonitorPanel(ttk.Frame):
         self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
         batch = self.visible_batches.get(selection[0], {}) if selection else {}
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
+        self.unlock_button.configure(state='normal' if batch.get('unlock_available') else 'disabled')
 
     def change_priority(self):
         selection = self.table.selection()
@@ -279,6 +306,26 @@ class MonitorPanel(ttk.Frame):
             if not result['changed']:
                 message = f'Batch {batch["id"]} already has priority {priority}.'
             self.note.configure(text=message, foreground='#36504a')
+
+    def unlock_batch(self):
+        selection = self.table.selection()
+        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        if not batch.get('unlock_available'):
+            return
+        dialog = UnlockDialog(self, batch)
+        if dialog.result is None:
+            return
+        username, password = dialog.result
+        dialog.result = None
+        try:
+            self.monitor.unlock_batch(batch['id'], batch['row_version'], username, password)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        self.refresh(self.page)
+        if self.table.exists(str(batch['id'])):
+            self.note.configure(text=f'Batch {batch["id"]} unlocked. Resume it in DataValidation.',
+                                foreground='#36504a')
 
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer

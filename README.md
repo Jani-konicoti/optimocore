@@ -124,6 +124,8 @@ Click the **Batch ID** column header to switch between ascending and descending 
 
 Select an unlocked disposable batch and choose **Change priority** to set a priority from 0 through 9. Use the isolated fixture account with an active profile that permits priority changes for the job's area. Monitor refreshes the grid after saving and records the change in the fixture audit. Source batch `1001` remains available for inspection.
 
+For a locked disposable batch in active validation, choose **Unlock batch** and sign in with an authorized fixture account. Open it in DataValidation and choose **Resume batch** to continue from the existing working copy. Pause or complete the batch to publish those edits. `python -m datavalidation_app.test_monitor_unlock_legacy` verifies lock release, resume, and Jet publication.
+
 Monitor is scoped to the synthetic fixture. `python -m datavalidation_app.test_monitor_priority_legacy` verifies the priority action, permission and lock checks, and audit. `python -m datavalidation_app.test_monitor_legacy` checks a new disposable clone through DONE, PDF export and EXPORTED. `python -m datavalidation_app.test_monitor_legacy --filter-batch BATCH_ID` checks Status, Client, Job, batch ID and date range on an existing exported fixture batch. `python -m unittest datavalidation_app.test_monitor -v` checks missing, malformed and mismatched logs and path handling without SQL.
 
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.

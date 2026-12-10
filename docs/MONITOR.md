@@ -4,7 +4,15 @@
 
 Fresh complete REA records bind the priority dialog and main form to Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4` and MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Dialog record `ev_1f90a82cb2bcac719da5f6d923c634803a9a64be93b133f2600a07a7c8b178dd` shows the values 0 through 9 in `frmCambiaPriorita.InitializeComponent` (`0x060003e6`, IL 2131–2204). Main-form record `ev_e48cdac7012493920855f069c28ceab9d41f9a71a8ebd48a89b39ca4cf9ab401` shows `MONITORBATCHCHANGEPRIORITY` in `VisualizzaProfilo` (`0x0600040e`, IL 4628). The priority handler (`0x0600043b`) loads `CAMBIA PRIORITA` at IL 932, calls `LogDB` at IL 942, and loads the batch update at IL 1058. The observed update filters by selected batch ID.
 
-Standalone Monitor changes one selected, unlocked disposable batch. It checks the fixture username and password, active and dated profile membership, user and profile priority permissions, and the job's area. It also checks the displayed SQL row version. A real change and its `dbo.Operations` audit row commit together. A repeated identical value generates no audit row. The unlock and reassignment handlers still need separate acceptance evidence.
+Standalone Monitor changes one selected, unlocked disposable batch. It checks the fixture username and password, active and dated profile membership, user and profile priority permissions, and the job's area. It also checks the displayed SQL row version. A real change and its `dbo.Operations` audit row commit together. A repeated identical value generates no audit row.
+
+## Unlock and resume on the isolated fixture
+
+In the same exact-build Monitor record, `VisualizzaProfilo` (`0x0600040e`) loads `MONITORBATCHUNLOCK` at IL 3905. `SbloccaBatch` (`0x06000462`) clears `LockUser`, `LockStation` and `ProcessorId` at IL 234 and logs `SBLOCCO BATCH` at IL 529–539. The SQL leaves status and the Jet files as they were.
+
+DataValidation evidence `ev_5441224590212bb1493b2cee9fc2323a052dd77c53ecd590f478532e87703362` uses SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` and MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. `CercaBatchDaLavorare` (`0x060002e0`) builds its unlocked queue from `StatusStart` and `StatusEndInt` (IL 1268, 1464 and 1543). It does not make a cleared active status eligible on its own. The Open handler (`0x060002e1`, IL 1151 and 1163) calls the separate `RecuperoBatchLocali` routine. That routine enumerates station-local data files (IL 123), compares dates (IL 1283–1296), and can back up the older server data file and promote the newer local one (IL 1396 and 1488). `CopiaFileDatiInLocale` (`0x060002c5`, IL 622) can also request an application restart to recover a batch already worked on the station. These findings come from static inspection.
+
+The standalone version provides an explicit **Resume batch** path after unlock. Monitor releases the lock and records the audit in one SQL transaction. DataValidation claims the unlocked active batch using its existing working MDB and rejects a missing or unreadable copy. The new SQL row version identifies the acquisition and blocks edits from the previous reviewer. The published file changes when the resumed reviewer pauses or completes. This recovery flow is specific to the standalone fixture.
 
 ## 9 December read-only job inspector
 

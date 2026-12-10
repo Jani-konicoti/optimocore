@@ -9,6 +9,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 . (Join-Path $PSScriptRoot 'ScanRotations.ps1')
 . (Join-Path $PSScriptRoot 'MonitorPriority.ps1')
+. (Join-Path $PSScriptRoot 'MonitorUnlock.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -616,6 +617,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
+    if ($Request.action -eq 'monitor-unlock') { return Unlock-MonitorBatch $Request }
     if ($Request.action -eq 'monitor-list') {
         $filters = @{}
         foreach ($filter in 'status', 'client', 'job', 'batch_search') {
@@ -658,8 +660,12 @@ SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,
        Status AS sql_status,Priority AS priority,COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date,
        sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
        CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
-           (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available
-FROM dbo.Batches
+           (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available,
+       CONVERT(bit,CASE WHEN (LockUser<>N'' OR LockStation<>N'') AND
+           (Note=@clone OR Note=@import OR Note=@ocrImport) AND
+           EXISTS(SELECT 1 FROM dbo.Process p WHERE p.IDApplication=b.IDApplication AND p.Exe=b.Status)
+           THEN 1 ELSE 0 END) AS unlock_available
+FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
   AND (@client IS NULL OR Customer=@client)
@@ -747,6 +753,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
+       sys.fn_varbintohexstr(CONVERT(varbinary(max),b.RowVersion)) AS review_version,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
 FROM dbo.Batches b WITH (UPDLOCK,HOLDLOCK)
 JOIN dbo.Process p ON p.IDApplication=b.IDApplication AND p.ProcessName=@processName
@@ -773,11 +780,18 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $work = Join-Path $directory "$id.mdb"
     Assert-LocalItem $server
     if (Test-Path -LiteralPath $work) { Assert-LocalItem $work }
-    $owned = $batch.Status -eq $batch.Exe -and $batch.LockUser -eq $operator -and $batch.LockStation -eq $station
+    # The row version changes on unlock and acquisition, even on the same station.
+    $owned = $batch.Status -eq $batch.Exe -and $batch.LockUser -eq $operator -and
+        $batch.LockStation -eq $station -and $Request.review_version -eq $batch.review_version
+    $unlockedActive = $phase -eq 'IN_VALIDATION' -and -not ($batch.LockUser -or $batch.LockStation)
+    $resumeWorking = $unlockedActive -and $Request.action -eq 'open'
+    if ($resumeWorking -and -not (Test-Path -LiteralPath $work -PathType Leaf)) {
+        throw [ArgumentException]::new('The unpublished working copy is missing. The published batch is still available in Monitor.')
+    }
     if ($Request.action -notin 'read','published','open','reopen','record-export','record-ocr-rerun' -and -not $owned) {
         throw [ArgumentException]::new('Open the batch before making changes.')
     }
-    $data = if ($owned -and $Request.action -ne 'published') { $work } else { $server }
+    $data = if (($owned -and $Request.action -ne 'published') -or $resumeWorking) { $work } else { $server }
     $fields = @(Read-Rows (New-Command "SELECT IDField,Name,Label,Picture,CharType,Source,OnCheck,PreProc,PostProc,MaxLength,FixedLength,Uppercase,Decimals,DecimalSeparator,DocField,BatchField,FRequired,[List],COALESCE(DATALENGTH(CompiledScript),0) AS CompiledSize FROM dbo.Fields WHERE IDApplication=@app AND FEnabled=1 AND FVisible=1 ORDER BY Serial,IDField" @{app=[int]$batch.IDApplication}))
     if (-not $fields.Count -or $fields[0].Name -cne 'REFERENCE' -or $fields[0].Picture -cne '^[0-9]{4}$' -or $fields[0].CharType -ne 'R' -or $fields[0].MaxLength -ne 4 -or $fields[0].BatchField -or $fields[0].Source -or $fields[0].CompiledSize) {
         throw [ArgumentException]::new('This batch requires a field definition or script the app does not support.')
@@ -917,8 +931,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     }
     $rerunPath = Join-Path $directory 'ocr-rerun.json'
     if ($Request.action -eq 'record-ocr-rerun') {
-        if (-not $owned -and ($batch.LockUser -or $batch.LockStation)) {
-            throw [ArgumentException]::new('This batch is locked by another review.')
+        if (-not $owned -and (($batch.LockUser -or $batch.LockStation) -or $unlockedActive)) {
+            throw [ArgumentException]::new('Open the batch before rerunning OCR in this review.')
         }
         Save-OcrRerun $Request.scans $scanPaths $rerunPath
         return @{}
@@ -1109,22 +1123,26 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if (-not $next) { $next = $documents[-1] }
             return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
-                locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; scripted=$scripted; grouping=[string]$pageOrders[0];
+                locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; resumable=$unlockedActive;
+                scripted=$scripted; grouping=[string]$pageOrders[0];
                 hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents;
                 scan_paths=$scanPaths; ocr_rerun=$ocrRerun; ocr_import=$importOcr}
         }
         { $_ -in 'open','reopen' } {
-            if ($_ -eq 'open' -and $owned) { return @{} }
+            if ($_ -eq 'open' -and $owned) { return @{review_version=$batch.review_version} }
             $canAcquire = if ($_ -eq 'reopen') { $phase -eq 'DONE' }
-                          else { $batch.Status -in @($batch.StartStatus,$batch.EndInt) }
+                          else { $resumeWorking -or $batch.Status -in @($batch.StartStatus,$batch.EndInt) }
             if (-not $canAcquire -or $batch.LockUser -or $batch.LockStation) {
                 throw [ArgumentException]::new('This batch is unavailable or locked.')
             }
-            Copy-Item -LiteralPath $server -Destination $work -Force
+            if (-not $resumeWorking) { Copy-Item -LiteralPath $server -Destination $work -Force }
             $parameters = @{state=$batch.Exe; owner=$operator; station=$station; id=$id}
-            $cmd = New-Command 'UPDATE dbo.Batches SET Status=@state,LockUser=@owner,LockStation=@station WHERE IDBatch=@id' $parameters
-            $null = $cmd.ExecuteNonQuery()
-            return @{}
+            $cmd = New-Command @'
+UPDATE dbo.Batches SET Status=@state,LockUser=@owner,LockStation=@station
+WHERE IDBatch=@id;
+SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batches WHERE IDBatch=@id;
+'@ $parameters
+            try { return @{review_version=[string]$cmd.ExecuteScalar()} } finally { $cmd.Dispose() }
         }
         'approve-missing' {
             $row = $documents | Where-Object position -eq ([int]$Request.position)
@@ -1343,7 +1361,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-unlock','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

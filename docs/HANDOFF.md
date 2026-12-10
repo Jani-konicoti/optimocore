@@ -1,5 +1,12 @@
 # Team handoff - 10 December 2026
 
+## Monitor unlock and DataValidation recovery
+
+- **Unlock batch** requires an active authorized fixture user and profile for the job's area. It clears a disposable active batch's lock and records one `SBLOCCO BATCH` audit event in the same SQL transaction. It preserves the SQL status and both Jet copies. **Resume batch** acquires the unlocked active batch from its working MDB. The new acquisition rejects requests from the previous review.
+- The [exact-build REA findings](MONITOR.md#unlock-and-resume-on-the-isolated-fixture) distinguish the vendor's SQL-only unlock, its start/interrupted queue, and its separate timestamp-based station-local file recovery. The standalone resumes the working copy directly and publishes only on pause or completion. No vendor runtime recovery was executed.
+- `python -m datavalidation_app.test_monitor_unlock_legacy` passed on `44445467`. It rejected a read-only profile, stale selection, source `1001`, and an unlocked READY batch. It verified that unlock left both Jet hashes intact and Monitor still showed the published values. A missing working MDB failed without acquiring the lock. A fresh review recovered unpublished `1234`, rejected stale writes and pause from the old review, published on pause, and finished with `1234` and `5678`. Source batch `1001` remained unchanged.
+- A separate read-only Jet connection verified both final values with confirmed status. All 28 unit tests passed. Regressions passed for Monitor priority (`32602653`), Monitor filtering and export (`75240176`), saved rotation and export (`99067287`), and SETRIGHT (`95495924`).
+
 ## Monitor priority changes
 
 - **Change priority** now accepts values 0 through 9 for an unlocked disposable batch. The standalone bridge verifies the fixture account, active user and profile permissions, job area and selected row version. A priority change and one `CAMBIA PRIORITA` audit record commit together. Source batch `1001` is protected.

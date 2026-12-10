@@ -112,6 +112,7 @@ class ValidationApp:
         self.ruler_visible = tk.BooleanVar(master=root)
         self.ruler_position = 0.1
         self.batch_id = None
+        self.resumable_batches = set()
         self.position = None
         self.records = []
         self.scan = None
@@ -479,7 +480,7 @@ class ValidationApp:
                 "PAUSED": "Resume batch",
                 "DONE": "Review batch",
                 "EXPORTED": "Review batch",
-            }.get(state, "Open batch"),
+            }.get(state, "Resume batch" if selection and selection[0] in self.resumable_batches else "Open batch"),
             state="normal" if selection else "disabled",
         )
 
@@ -586,6 +587,7 @@ class ValidationApp:
             "EXPORTED": "Exported",
         }
         self.batch_states = {str(b["id"]): b["state"] for b in batches}
+        self.resumable_batches = {str(b["id"]) for b in batches if b.get("resumable")}
         wanted = self.queue.selection() or tuple(str(b["id"]) for b in batches[:1])
         for batch in batches:
             key = str(batch["id"])

@@ -26,6 +26,7 @@ class LegacyWorkspace:
         self.process_name = process_name
         self.process_id = process_id
         self.snapshot = None
+        self.review_version = None
 
     @classmethod
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
@@ -139,7 +140,13 @@ class LegacyWorkspace:
 
     def request(self, action, **arguments):
         result = bridge.request(dict(action=action, id=self.batch_id, process_name=self.process_name,
-                                     process_id=self.process_id, **arguments))
+                                     process_id=self.process_id, review_version=self.review_version, **arguments))
+        if action in ('open', 'reopen'):
+            self.review_version = result['review_version']
+            self.snapshot = None
+        elif action in ('pause', 'finish'):
+            self.review_version = None
+            self.snapshot = None
         if action in ('read', 'published', 'monitor-batch') and result.get('ocr_rerun'):
             from datavalidation_app.ocr_import import apply_rerun_results
             try:
