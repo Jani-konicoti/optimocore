@@ -41,6 +41,8 @@ Run `python -m datavalidation_app --legacy-fixture new-text-fields` to try requi
 
 Run `python -m datavalidation_app --legacy-fixture new-numeric-fields` to review a required **Document amount** on each scan. The fixture accepts up to eight characters and up to two decimal places with a comma, such as `00123,40`. Confirm each reference and amount, then pause or complete to publish. Run `python -m datavalidation_app.test_numeric_fields_legacy` to verify validation, reopen and export on a disposable batch.
 
+Use `python -m datavalidation_app --legacy-fixture new-numeric-codes` for nine-digit document numbers and a shared batch number that pads `7` to `007`. Use `python -m datavalidation_app --legacy-fixture new-compact-dates` for a four-digit year on each document and a shared `DDMMYY` date such as `290224`. Monitor's **Inspect job** shows the configured formats.
+
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 

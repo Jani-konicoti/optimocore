@@ -53,6 +53,9 @@ FROM dbo.Applications WHERE IDApplication=@app
     $fields = @(Read-Rows (New-Command @'
 SELECT IDField AS id, IDDocument AS document_type, Serial AS serial, Name AS name, Label AS label,
        Description AS description, CharType AS field_type, Picture AS picture, MaxLength AS max_length,
+       CASE WHEN CharType=N'N' THEN FixedLength END AS fixed_length,
+       CONVERT(bit,CASE WHEN CharType=N'N' AND Source=N'M' THEN 1 ELSE 0 END) AS manual_number,
+       CONVERT(bit,CASE WHEN CharType=N'N' AND DATALENGTH(PreProc)>0 THEN 1 ELSE 0 END) AS has_numeric_preprocessor,
        CASE WHEN CharType=N'N' THEN Decimals END AS decimals,
        CASE WHEN CharType=N'N' THEN DecimalSeparator END AS decimal_separator,
        DocField AS document_field, BatchField AS batch_field, FRequired AS required, FEnabled AS enabled,

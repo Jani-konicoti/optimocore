@@ -114,8 +114,11 @@ class JobInspector(ttk.Frame):
             ('Configured rule or source', yes_no(field['has_rule'])),
         ]
         if field['field_type'] == 'N':
-            settings.extend([('Decimal places', field.get('decimals')),
-                             ('Decimal separator', field.get('decimal_separator'))])
+            settings.extend([('Fixed length', field.get('fixed_length')),
+                             ('Decimal places', field.get('decimals')),
+                             ('Decimal separator', field.get('decimal_separator')),
+                             ('Manual source (M)', yes_no(field.get('manual_number'))),
+                             ('Preprocessing configured', yes_no(field.get('has_numeric_preprocessor')))])
         for label, value in settings:
             self.field_details.insert('', 'end', values=(label, value))
 

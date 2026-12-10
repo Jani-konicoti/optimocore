@@ -181,7 +181,7 @@ function Assert-WorkflowStatuses($Statuses) {
     }
 }
 
-function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields) {
+function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates) {
     $pre = ''
     $post = ''
     $withFill = $WithPicker -and $WithMultipleFields
@@ -249,21 +249,44 @@ SELECT @app,IDDocument,Serial+4,N'BATCH_NOTE',N'Batch note',N'Synthetic required
 FROM dbo.Fields WHERE @withTextFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+1,N'DOCUMENT_AMOUNT',N'Document amount',N'Synthetic required decimal number',N'N',N'',1,1,1,8,N'',N'',N'',N'',1,0,N''
-FROM dbo.Fields WHERE @withNumericFields=1 AND IDApplication=2 AND Name=N'REFERENCE';
+FROM dbo.Fields WHERE @withNumericFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+1,N'DOCUMENT_NUMBER',N'Document number',N'Synthetic fixed-length document number',N'N',N'',1,1,1,9,N'M',N'',N'',N'',1,0,N''
+FROM dbo.Fields WHERE @withNumericCodes=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+2,N'BATCH_NUMBER',N'Batch number',N'Synthetic shared number with zero padding',N'N',N'',1,1,1,3,N'M',N'',N'BATCH_NUMBER=PADL(BATCH_NUMBER,3,0)',N'',0,1,N''
+FROM dbo.Fields WHERE @withNumericCodes=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+1,N'DOCUMENT_YEAR',N'Document year',N'Synthetic per-document year',N'D',N'YYYY',1,1,1,4,N'M',N'',N'',N'',1,0,N''
+FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+2,N'BATCH_STAMP',N'Batch date',N'Synthetic shared compact date',N'D',N'DDMMYY',1,1,1,6,N'M',N'',N'',N'',0,1,N''
+FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE';
 '@ @{
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
         withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields; withFieldScopes=$WithFieldScopes;
-        withTextFields=$WithTextFields; withNumericFields=$WithNumericFields;
+        withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
+        withCompactDates=$WithCompactDates;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done
     }
     $fieldIds = @(Read-Rows $cmd)
-    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * ([int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields) + [int]$WithNumericFields)) { throw 'Unexpected cloned field definitions.' }
+    $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates
+    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields)) { throw 'Unexpected cloned field definitions.' }
     if ($WithNumericFields) {
         $numberField = $fieldIds | Where-Object Name -CEQ 'DOCUMENT_AMOUNT'
         $cmd = New-Command "UPDATE dbo.Fields SET Decimals=2,DecimalSeparator=N',' WHERE IDApplication=@app AND IDField=@field" `
             @{app=$Application; field=[int]$numberField.IDField}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not configure the cloned numeric field.' }
+    }
+    if ($WithNumericCodes) {
+        $cmd = New-Command @'
+UPDATE dbo.Fields SET Decimals=0, FixedLength=MaxLength
+WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
+'@ @{app=$Application}
+        try {
+            if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Could not configure the cloned numeric codes.' }
+        } finally { $cmd.Dispose() }
     }
     $jet = Open-Jet $DataPath $true
     try {
@@ -282,7 +305,7 @@ FROM dbo.Fields WHERE @withNumericFields=1 AND IDApplication=2 AND Name=N'REFERE
                 $null = $cmd.Parameters.AddWithValue('field',[int]$box.IDField)
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
             }
-            if ($WithJobFields -or $WithNumericFields) {
+            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates) {
                 foreach ($field in $fieldIds | Where-Object Name -CNE 'REFERENCE') {
                     $cmd.Parameters.Clear()
                     $cmd.CommandText = if ($field.BatchField) {
@@ -641,7 +664,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         }
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates') {
         $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -692,7 +715,8 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
                 ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill') `
                 ($Request.action -in 'create-fields','create-field-scopes','create-text-fields') `
                 ($Request.action -eq 'create-field-scopes') ($Request.action -eq 'create-text-fields') `
-                ($Request.action -eq 'create-numeric-fields')
+                ($Request.action -eq 'create-numeric-fields') ($Request.action -eq 'create-numeric-codes') `
+                ($Request.action -eq 'create-compact-dates')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
@@ -753,8 +777,14 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('The lookup is missing its supported field mapping.')
     }
     foreach ($field in ($fields | Select-Object -Skip 1)) {
-        if ($batch.IDApplication -eq 2 -or $field.Source -or $field.CompiledSize -or
-            $field.OnCheck -or $field.PreProc -or $field.PostProc -or ($fields[0].OnCheck -and -not $fill)) {
+        $manualNumber = $field.CharType -ceq 'N' -and $field.Source -ceq 'M'
+        $manualDate = $field.CharType -ceq 'D' -and $field.Source -ceq 'M'
+        # Recognize a self-assignment to PADL only. Never execute supplied hook text.
+        $padNumber = $manualNumber -and $field.BatchField -and $field.Decimals -eq 0 -and
+            $field.FixedLength -gt 0 -and $field.Name -cmatch '\A[A-Z][A-Z0-9_]*\z' -and
+            $field.PreProc -ceq ('{0}=PADL({0},{1},0)' -f $field.Name,$field.FixedLength)
+        if ($batch.IDApplication -eq 2 -or ($field.Source -and -not ($manualNumber -or $manualDate)) -or $field.CompiledSize -or
+            $field.OnCheck -or ($field.PreProc -and -not $padNumber) -or $field.PostProc -or ($fields[0].OnCheck -and -not $fill)) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
         if ($field.CharType -ceq 'L' -and ([bool]$field.DocField -xor [bool]$field.BatchField) -and $field.FRequired) {
@@ -766,7 +796,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             }
             $options[$field.IDField] = $choices
         } elseif ($field.CharType -ceq 'D' -and ([bool]$field.DocField -xor [bool]$field.BatchField) -and
-            $field.FRequired -and $field.MaxLength -eq 10 -and $field.Picture -cin 'DD/MM/YYYY','YYYY-MM-DD') {
+            $field.FRequired -and $field.Picture -cin 'DD/MM/YYYY','YYYY-MM-DD','DDMMYY','YYYY' -and
+            $field.MaxLength -eq $field.Picture.Length) {
             $dateFormats[$field.IDField] = $field.Picture.Replace('D','d').Replace('Y','y')
         } elseif ($field.CharType -ceq 'S') {
             if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or -not $field.FRequired -or
@@ -774,14 +805,19 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 throw [ArgumentException]::new('Text fields require one scope, a maximum length of 1 to 255, and plain required text settings.')
             }
         } elseif ($field.CharType -ceq 'N') {
-            if (-not $field.DocField -or $field.BatchField -or -not $field.FRequired -or
-                $field.MaxLength -notin (1..255) -or $field.FixedLength -or $field.Picture -or $field.List -or
+            if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or -not $field.FRequired -or
+                $field.MaxLength -notin (1..255) -or $field.Picture -or $field.List -or
+                ($field.FixedLength -and ($field.FixedLength -notin (1..$field.MaxLength) -or $field.Decimals -ne 0)) -or
                 $field.Decimals -isnot [int] -or $field.Decimals -lt 0 -or
                 ($field.Decimals -gt 0 -and ($field.DecimalSeparator -cnotin ',', '.' -or
                     $field.Decimals + 2 -gt $field.MaxLength))) {
-                throw [ArgumentException]::new('The required document number has unsupported length, precision, separator or field settings.')
+                throw [ArgumentException]::new('The required number has unsupported length, precision, separator or field settings.')
             }
             $numberFormats[$field.IDField] = @{decimals=$field.Decimals; separator=[string]$field.DecimalSeparator}
+            if ($field.FixedLength) {
+                $numberFormats[$field.IDField].fixed_length = [int]$field.FixedLength
+                $numberFormats[$field.IDField].zero_pad = $padNumber
+            }
         } elseif ($fields.Count -ne 2 -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
             $field.Picture -cne '^[0-9]{3}$' -or $field.CharType -ne 'R' -or $field.MaxLength -ne 3) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
@@ -1095,8 +1131,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
             } elseif ($target.date_format) {
                 $parsedDate = [datetime]::MinValue
+                $culture = if ($target.date_format -ceq 'ddMMyy') { [Globalization.CultureInfo]::GetCultureInfo('it-IT') }
+                           else { [Globalization.CultureInfo]::InvariantCulture }
                 if ($value.Length -ne $target.date_format.Length -or -not [datetime]::TryParseExact(
-                    $value, $target.date_format, [Globalization.CultureInfo]::InvariantCulture,
+                    $value, $target.date_format, $culture,
                     [Globalization.DateTimeStyles]::None, [ref]$parsedDate)) {
                     return @{error=('Enter a valid date in {0} format.' -f $target.date_format.ToUpperInvariant()); field_message=$message}
                 }
@@ -1118,6 +1156,12 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
                 if (-not [regex]::IsMatch($value, $pattern + '\z')) {
                     return @{error=$hint; field_message=$message}
+                }
+                if ($format.fixed_length) {
+                    if ($format.zero_pad) { $value = $value.PadLeft($format.fixed_length, [char]'0') }
+                    if ($value.Length -ne $format.fixed_length) {
+                        return @{error="Enter a number with exactly $($format.fixed_length) digits."; field_message=$message}
+                    }
                 }
             } elseif (-not [regex]::IsMatch($value, '\A[0-9]{' + $target.digits + '}\z')) {
                 $errorText = if ($target.name -eq 'BOX_CODE') { 'Box code must contain exactly three digits (0–9).' }
@@ -1219,7 +1263,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

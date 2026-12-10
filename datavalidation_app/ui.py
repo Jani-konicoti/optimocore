@@ -1337,6 +1337,9 @@ class ValidationApp:
                 number = field["number_format"]
                 if number["decimals"]:
                     label += f" (e.g. 1{number['separator']}2)"
+                elif number.get("fixed_length"):
+                    suffix = " · zero-padded" if number["zero_pad"] else ""
+                    label += f" ({number['fixed_length']} digits{suffix})"
             ttk.Label(self.multi_editor, text=label).grid(
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )

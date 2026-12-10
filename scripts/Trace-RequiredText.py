@@ -42,17 +42,22 @@ def main(numeric=False):
 
     strings = {row['token']: row['value'] for row in members['user_strings']['literals']}
     print(record['evidence_id'], expected['sha256'], expected['mvid'])
-    methods = {**METHODS, '0x060002a4': 'TextBox_KeyPress'} if numeric else METHODS
-    captured_literals = LITERALS | {'CharType', 'N', 'Decimals', 'DecimalSeparator'} if numeric else LITERALS
-    captured_calls = {'set_MaxLength', 'IsNumeric', 'ToDouble'} if numeric else {'set_MaxLength'}
+    methods = {**METHODS, '0x060002a4': 'TextBox_KeyPress', '0x06000287': 'ElaboraScript',
+               '0x060002f9': 'ValoreCalcolato', '0x06000319': 'VerificaData'} if numeric else METHODS
+    captured_literals = LITERALS | {'CharType', 'N', 'Decimals', 'DecimalSeparator', 'Source', 'PreProc',
+                                    'PostProc', 'PADL', 'SETRIGHT', 'it-IT'} if numeric else LITERALS
+    captured_calls = {'set_MaxLength', 'IsNumeric', 'ToDouble', 'TryParseExact'} if numeric else {'set_MaxLength'}
     for token, name in methods.items():
         method = next(row for row in members['methods'] if row['token'] == token)
         if (method['name'], method['declaring_type']) != (name, TYPE):
             raise ValueError(f'Unexpected method for {token}.')
         literals = [(row['il_offset'], strings.get(row['operand'])) for row in method['body']['anchors']
                     if row['opcode'] == 'ldstr' and strings.get(row['operand']) in captured_literals]
+        method_calls = captured_calls if name != 'ValoreCalcolato' else set()
         calls = [(edge['il_offset'], edge['target_name']) for edge in members['call_edges']
-                 if edge['caller_token'] == token and edge['target_name'] in captured_calls]
+                 if edge['caller_token'] == token and (edge['target_name'] in method_calls
+                     or (name == 'ValoreCalcolato' and edge['target_name'] == 'PadLeft'
+                         and edge['il_offset'] == 15917))]
         print(token, name, sorted(literals + calls))
     print(output.relative_to(ROOT))
 
