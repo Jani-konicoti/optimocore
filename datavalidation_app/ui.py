@@ -1307,6 +1307,7 @@ class ValidationApp:
             widget.destroy()
         self.field_inputs.clear()
         self.field_buttons.clear()
+        self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
         self.lookup_field_id = (
             next((f["id"] for f in fields if f["name"] == "REFERENCE"), None)
             if self.lookup_fill
@@ -1386,9 +1387,11 @@ class ValidationApp:
                 if key != field_id
             }
         )
-        saved, field_message = self.confirm_value(
-            self.field_inputs[field_id].get(), field_id=field_id
-        )
+        targets = self.setright_targets[field_id]
+        options = {"field_id": field_id}
+        if targets:
+            options["setright_drafts"] = {key: drafts[key] for key in targets if key != field_id}
+        saved, field_message = self.confirm_value(self.field_inputs[field_id].get(), **options)
         if not saved:
             self.field_buttons[field_id].focus_set()
             return
@@ -1399,7 +1402,8 @@ class ValidationApp:
         )
         self.show_field_message(field_message or "")
         for key, value in drafts.items():
-            self.field_inputs[key].set(value)
+            if key not in targets:
+                self.field_inputs[key].set(value)
         self.field_buttons[field_id].focus_set()
 
     def show_field_message(self, message):

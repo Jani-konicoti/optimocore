@@ -181,7 +181,7 @@ function Assert-WorkflowStatuses($Statuses) {
     }
 }
 
-function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates) {
+function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates, [bool]$WithSetRight) {
     $pre = ''
     $post = ''
     $withFill = $WithPicker -and $WithMultipleFields
@@ -281,9 +281,12 @@ FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFEREN
     }
     if ($WithNumericCodes) {
         $cmd = New-Command @'
-UPDATE dbo.Fields SET Decimals=0, FixedLength=MaxLength
+UPDATE dbo.Fields SET Decimals=0, FixedLength=MaxLength,
+    PostProc=CASE WHEN @setRight=0 THEN N''
+        WHEN Name=N'BATCH_NUMBER' THEN N'SETRIGHT(BATCH_NUMBER)~SETRIGHT(DOCUMENT_NUMBER)'
+        ELSE N'SETRIGHT(BATCH_NUMBER)' END
 WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
-'@ @{app=$Application}
+'@ @{app=$Application; setRight=$WithSetRight}
         try {
             if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Could not configure the cloned numeric codes.' }
         } finally { $cmd.Dispose() }
@@ -664,7 +667,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         }
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
         $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -715,8 +718,8 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
                 ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill') `
                 ($Request.action -in 'create-fields','create-field-scopes','create-text-fields') `
                 ($Request.action -eq 'create-field-scopes') ($Request.action -eq 'create-text-fields') `
-                ($Request.action -eq 'create-numeric-fields') ($Request.action -eq 'create-numeric-codes') `
-                ($Request.action -eq 'create-compact-dates')
+                ($Request.action -eq 'create-numeric-fields') ($Request.action -in 'create-numeric-codes','create-setright') `
+                ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
@@ -771,6 +774,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $options = @{}
     $dateFormats = @{}
     $numberFormats = @{}
+    $setRightTargets = @{}
     $fill = $fields[0].OnCheck -ceq $fillRule
     if ($fill -and ($fields.Count -ne 2 -or $fields[1].Name -cne 'BOX_CODE' -or
         $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
@@ -784,7 +788,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $field.FixedLength -gt 0 -and $field.Name -cmatch '\A[A-Z][A-Z0-9_]*\z' -and
             $field.PreProc -ceq ('{0}=PADL({0},{1},0)' -f $field.Name,$field.FixedLength)
         if ($batch.IDApplication -eq 2 -or ($field.Source -and -not ($manualNumber -or $manualDate)) -or $field.CompiledSize -or
-            $field.OnCheck -or ($field.PreProc -and -not $padNumber) -or $field.PostProc -or ($fields[0].OnCheck -and -not $fill)) {
+            $field.OnCheck -or ($field.PreProc -and -not $padNumber) -or ($field.PostProc -and -not $manualNumber) -or
+            ($fields[0].OnCheck -and -not $fill)) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
         if ($field.CharType -ceq 'L' -and ([bool]$field.DocField -xor [bool]$field.BatchField) -and $field.FRequired) {
@@ -817,6 +822,23 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if ($field.FixedLength) {
                 $numberFormats[$field.IDField].fixed_length = [int]$field.FixedLength
                 $numberFormats[$field.IDField].zero_pad = $padNumber
+            }
+            if ($field.PostProc) {
+                $targets = @(foreach ($command in $field.PostProc.Split('~')) {
+                    if ($command -cnotmatch '\ASETRIGHT\(([A-Z][A-Z0-9_]{0,63})\)\z') {
+                        throw [ArgumentException]::new('The number has an unsupported postprocess command.')
+                    }
+                    $destination = @($fields | Where-Object Name -CEQ $Matches[1])
+                    if ($destination.Count -ne 1 -or $destination[0].CharType -cne 'N' -or
+                        $destination[0].Source -cne 'M' -or -not $destination[0].FixedLength -or $destination[0].Decimals -ne 0) {
+                        throw [ArgumentException]::new('SETRIGHT requires a configured fixed-length whole number.')
+                    }
+                    [int]$destination[0].IDField
+                })
+                if (@($targets | Select-Object -Unique).Count -ne $targets.Count) {
+                    throw [ArgumentException]::new('SETRIGHT targets must be unique.')
+                }
+                $setRightTargets[$field.IDField] = $targets
             }
         } elseif ($fields.Count -ne 2 -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
             $field.Picture -cne '^[0-9]{3}$' -or $field.CharType -ne 'R' -or $field.MaxLength -ne 3) {
@@ -923,6 +945,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 batch_field=[bool]$field.BatchField; options=$options[$field.IDField]; date_format=$dateFormats[$field.IDField];
                 text_max_length=$(if ($field.CharType -ceq 'S') { [int]$field.MaxLength });
                 number_format=$numberFormats[$field.IDField];
+                setright_targets=$setRightTargets[$field.IDField];
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
                 ocr_value=[string]$entries[0].OCRValue
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
@@ -1190,33 +1213,51 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                     return @{error='Enter a correction reason of 1 to 255 characters on one line.'; field_message=$message}
                 }
             }
-            $updates = @(@{id=$target.id; value=$value})
+            $updates = @(@{field=$target; value=$value; status=0})
             if ($fillsRow) {
                 $boxField = $row.fields | Where-Object name -CEQ 'BOX_CODE'
                 $boxValue = [string]$selected.box_code
                 if (-not [regex]::IsMatch($boxValue, '\A[0-9]{3}\z')) {
                     return @{error='The lookup row has an invalid box code. No fields were saved.'; field_message=$message}
                 }
-                $updates += @{id=$boxField.id; value=$boxValue}
+                $updates += @{field=$boxField; value=$boxValue; status=0}
+            }
+            foreach ($destinationId in $target.setright_targets) {
+                # The ordinary confirmation already saves a self-target and its normalized input.
+                if ($destinationId -eq $target.id) { continue }
+                $destination = $row.fields | Where-Object id -eq $destinationId
+                $draft = if ($null -ne $Request.setright_drafts) {
+                    $Request.setright_drafts.PSObject.Properties[[string]$destinationId]
+                }
+                $destinationValue = if ($null -ne $draft) { $draft.Value } else { $destination.value }
+                $digits = $destination.number_format.fixed_length
+                if ($destinationValue -isnot [string] -or
+                    -not [regex]::IsMatch($destinationValue, ('\A[0-9]{{{0}}}\z' -f $digits))) {
+                    return @{error="Enter exactly $digits digits for $($destination.label) before confirming this field."; field_message=$message}
+                }
+                $status = if ($destination.batch_field) { $destination.status } else { 0 }
+                $updates += @{field=$destination; value=$destinationValue; status=$status}
             }
             $jet = Open-Jet $work $true
             try {
                 $cmd = $jet.CreateCommand()
                 if ($recordCorrection) { Ensure-OcrCorrectionMetadata $jet $cmd }
-                $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=0,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
+                $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=?,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
                 $valueParameter = $cmd.Parameters.AddWithValue('value',$value)
+                $statusParameter = $cmd.Parameters.AddWithValue('status',[int]0)
                 $null = $cmd.Parameters.AddWithValue('user',$operator)
-                $targetRecord = if ($target.batch_field) { 0 } else { [int]$row.recnum }
-                $targetDocument = if ($target.batch_field) { 0 } else { [int]$row.document }
-                $null = $cmd.Parameters.AddWithValue('rec',$targetRecord)
-                $null = $cmd.Parameters.AddWithValue('doc',$targetDocument)
+                $recordParameter = $cmd.Parameters.AddWithValue('rec',[int]$row.recnum)
+                $documentParameter = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
                 $idParameter = $cmd.Parameters.AddWithValue('field',[int]$target.id)
                 $jetTx = $jet.BeginTransaction()
                 $cmd.Transaction = $jetTx
                 try {
                     foreach ($update in $updates) {
                         $valueParameter.Value = $update.value
-                        $idParameter.Value = [int]$update.id
+                        $statusParameter.Value = [int]$update.status
+                        $recordParameter.Value = if ($update.field.batch_field) { 0 } else { [int]$row.recnum }
+                        $documentParameter.Value = if ($update.field.batch_field) { 0 } else { [int]$row.document }
+                        $idParameter.Value = [int]$update.field.id
                         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Jet update did not match exactly one field.' }
                     }
                     if ($recordCorrection) {
@@ -1263,7 +1304,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

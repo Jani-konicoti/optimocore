@@ -43,6 +43,8 @@ Run `python -m datavalidation_app --legacy-fixture new-numeric-fields` to review
 
 Use `python -m datavalidation_app --legacy-fixture new-numeric-codes` for nine-digit document numbers and a shared batch number that pads `7` to `007`. Use `python -m datavalidation_app --legacy-fixture new-compact-dates` for a four-digit year on each document and a shared `DDMMYY` date such as `290224`. Monitor's **Inspect job** shows the configured formats.
 
+Use `python -m datavalidation_app --legacy-fixture new-setright` to review related numeric fields together. Enter a nine-digit document number and a three-digit batch number before confirming the document number. That saves both values and leaves batch confirmation pending. Confirming the batch number can also save the current document's number. Pause or complete to publish the working values.
+
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 

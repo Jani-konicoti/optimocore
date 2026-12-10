@@ -30,14 +30,15 @@ class LegacyWorkspace:
     @classmethod
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
                job_fields=False, field_scopes=False, text_fields=False, numeric_fields=False, numeric_codes=False,
-               compact_dates=False,
+               compact_dates=False, setright=False,
                process_name=None, process_id=None, statuses=None):
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
                         process_name=process_name, process_id=process_id)
         if statuses is not None:
             workspace.request('create-workflow', statuses=statuses)
         else:
-            action = ('create-compact-dates' if compact_dates else 'create-numeric-codes' if numeric_codes else
+            action = ('create-setright' if setright else 'create-compact-dates' if compact_dates else
+                      'create-numeric-codes' if numeric_codes else
                       'create-numeric-fields' if numeric_fields else
                       'create-text-fields' if text_fields else
                       'create-field-scopes' if field_scopes else
@@ -222,7 +223,7 @@ class LegacyWorkspace:
         return next(doc['position'] for doc in self.snapshot['documents'] if doc['document'] == result['document'])
 
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
-                correction_reason=None):
+                correction_reason=None, setright_drafts=None):
         from datavalidation_app.ocr_import import reference_differs_from_ocr
         record = next((doc for doc in self.documents(batch_id) if doc['position'] == position), None)
         reference_check = None
@@ -232,7 +233,7 @@ class LegacyWorkspace:
                 reference_check = {'value': reference['value'], 'mismatch': reference_differs_from_ocr(record)}
         result = self.request('confirm', position=position, value=value, selection=selection,
                               selection_box=selection_box, field_id=field_id, reference_check=reference_check,
-                              correction_reason=correction_reason)
+                              correction_reason=correction_reason, setright_drafts=setright_drafts)
         if 'choices' in result:
             return result['choices']
         if result.get('reason_required'):

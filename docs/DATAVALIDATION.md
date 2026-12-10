@@ -51,7 +51,20 @@ Two redacted export rows establish the configurations. Export SHA-256 `9bab331de
 
 Fresh complete REA record `ev_5441224590212bb1493b2cee9fc2323a052dd77c53ecd590f478532e87703362` matches the DataValidation SHA-256 and MVID above. `VerificaValoreCampoCorrente` (`0x06000282`) references `PreProc` at IL 231, `PostProc` at IL 5740, `Source` at IL 6067, and `FixedLength` at IL 6214. `ValoreCalcolato` (`0x060002f9`) recognizes `PADL` at IL 15548 and calls `PadLeft` at IL 15917. `ElaboraScript` (`0x06000287`) references `SETRIGHT` at IL 8352. These are static observations. The export rows do not contain native accepted and rejected input captures.
 
-The `new-numeric-codes` fixture demonstrates both numeric configurations. An operator can confirm `000000123` as a document number. Eight digits fail the fixed-length check. The shared field accepts one to three ASCII digits and stores `7` as `007`. Blank, negative, decimal and over-width entries fail before Jet writes. The prototype recognizes only the exact same-field zero-padding expression for this path and implements it with string padding. Other scripts, including the reference job's `SETRIGHT` postprocess, still require their own acceptance evidence. Inspect job shows the configured fixed length, manual source marker and preprocessing flag.
+The `new-numeric-codes` fixture demonstrates both numeric configurations. An operator can confirm `000000123` as a document number. Eight digits fail the fixed-length check. The shared field accepts one to three ASCII digits and stores `7` as `007`. Blank, negative, decimal and over-width entries fail before Jet writes. The prototype recognizes the exact same-field zero-padding expression for this path and implements it with string padding. Inspect job shows the configured fixed length, manual source marker and preprocessing flag.
+
+### SETRIGHT numeric postprocessing
+
+Field row 2 in export `a60ae86d534feaa57d53b5f14ebde8b94cf924a2944b80ab8b75ae05d98a9ce7` targets its own shared number. Field row 7 in export `b5d1c4786b448d28e7eb9439690043b2f476f409bc28e85793795a94126d6ecc` lists four other targets in the order of field-array rows 9, 10, 11 and 12. The order and scopes come from the export. The supplied database copies had identical hashes and an empty `Data` table. No matching before/after pair surfaced in the supplied logs or retained demo material.
+
+The exact-build REA record above places `SETRIGHT` at IL 8352 of `ElaboraScript` (`0x06000287`). The target control text is read at IL 5439 immediately before the call to `ScriviCampoSuDb` (`0x060002dc`) at IL 5451. A compiled-method probe provided synthetic before/after data keyed to this build. It ran the literal commands `SETRIGHT(BATCH_NUMBER)~SETRIGHT(DOCUMENT_NUMBER)` against a disposable Jet copy, then reopened it. The command kept the existing target text and set the target control's confirmed color.
+
+| Synthetic Jet row | Before | After |
+| --- | --- | --- |
+| Shared batch number, record 0 and document 0 | `111`, pending (1) | `007`, pending (1) |
+| Current document number, record 2 and document 2 | `000000222`, pending (1) | `000000333`, confirmed (0) |
+
+The standalone `new-setright` profile accepts tilde-separated literal targets that resolve uniquely to enabled, visible, fixed-length whole-number fields. It validates the supplied target text before saving, and commits the primary confirmation and target writes in one Jet transaction. A separately targeted shared row retains its current status. Ordinary confirmation of the shared field itself marks it confirmed and applies its existing padding. General vendor scripts and native UI acceptance remain open.
 
 ### Compact dates and year-only fields
 

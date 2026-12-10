@@ -1,5 +1,12 @@
 # Team handoff - 10 December 2026
 
+## SETRIGHT postprocessing
+
+- The [redacted export and REA trace](DATAVALIDATION.md#setright-numeric-postprocessing) identify a shared self-target and a separate ordered list of cross-field targets. The supplied Jet database was an empty template, and the supplied logs and retained demo material yielded no matching before/after capture.
+- The hash- and MVID-checked compiled `ElaboraScript` method ran on a disposable Jet copy from fixture batch `93942478`. The shared row moved from `111` to `007` and stayed pending. Document 2 moved from `000000222` pending to `000000333` confirmed. All other rows and the source MDB hash matched. Reproduce with 32-bit PowerShell and `scripts/Test-SetRightMethod.ps1 -BatchId ID` against a disposable `new-numeric-codes` batch. Synthetic output is retained under ignored `.local/evidence/setright-method-result.json`.
+- `--legacy-fixture new-setright` adds bounded postprocessing of configured fixed-length numeric controls. The bridge validates target drafts before committing the primary and target values in one Jet transaction. On `91564651`, bad input changed no working values, a separately targeted batch number stayed pending, and current-document and shared values survived pause/reopen. A separate read-only Jet connection verified the DONE publication contained shared `007` and document numbers `000000123` and `000000333` on rows 1 and 2. Source batch 1001 was unchanged.
+- All 28 unit tests, PowerShell parser checks and Git whitespace checks passed. The numeric-code regression passed on `10304515`, the lookup-fill regression on `32087108`, and the normal CLI opened the test profile on `65445272`. The vendor method acceptance used synthetic controls and a copied MDB. Captured native job history, general hook evaluation and other field types remain open.
+
 ## Henri to Ilir — fixed numeric codes and compact dates
 
 - Fetched `main` and verified it was already at `28ccf31`. The baseline decimal workflow passed on `98841319`; the baseline Monitor inspector passed on `14627045` and `50889040`. The first baseline attempt stopped at the source fingerprint because the isolated SQL container was down. Starting the existing container restored the fixture.
