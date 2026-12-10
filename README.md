@@ -39,6 +39,8 @@ Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try date
 
 Run `python -m datavalidation_app --legacy-fixture new-text-fields` to try required text alongside the reference, document type and shared batch date. Enter a separate **Document note** of up to 24 characters for each document and one shared **Batch note** of up to 16 characters. Both accept nonblank, single-line text. Pause or complete to publish the fields. Run `python -m datavalidation_app.test_text_fields_legacy` to verify validation, persistence and export on a disposable batch.
 
+Run `python -m datavalidation_app --legacy-fixture new-numeric-fields` to review a required **Document amount** on each scan. The fixture accepts up to eight characters and up to two decimal places with a comma, such as `00123,40`. Confirm each reference and amount, then pause or complete to publish. Run `python -m datavalidation_app.test_numeric_fields_legacy` to verify validation, reopen and export on a disposable batch.
+
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 

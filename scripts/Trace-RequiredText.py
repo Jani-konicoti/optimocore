@@ -1,5 +1,6 @@
-"""Record static REA evidence for the indexed DataValidation text field paths."""
+"""Record static REA evidence for the indexed DataValidation field paths."""
 
+from argparse import ArgumentParser
 import hashlib
 import json
 from pathlib import Path
@@ -15,7 +16,7 @@ LITERALS = {'MaxLength', 'Uppercase', 'FRequired', 'FixedLength', 'Campo obbliga
             'BatchField', 'DocField'}
 
 
-def main():
+def main(numeric=False):
     index = json.loads((ROOT / 'docs/evidence-index.json').read_text(encoding='utf-8'))
     expected = next(row for row in index['artifacts'] if row['name'] == 'DataValidation.exe')
     target = ROOT / '.local/input/4s core/Core/DataValidation.exe'
@@ -24,7 +25,8 @@ def main():
 
     evidence = ROOT / '.local/evidence'
     evidence.mkdir(exist_ok=True)
-    output = evidence / f'required-text-rea-{uuid4().hex}.json'
+    prefix = 'numeric-fields' if numeric else 'required-text'
+    output = evidence / f'{prefix}-rea-{uuid4().hex}.json'
     local_tools = ROOT / '.local/tools'
     with output.open('xb') as stream:
         subprocess.run([str(local_tools / 'node-v24.22.3-win-x64/node.exe'),
@@ -40,17 +42,22 @@ def main():
 
     strings = {row['token']: row['value'] for row in members['user_strings']['literals']}
     print(record['evidence_id'], expected['sha256'], expected['mvid'])
-    for token, name in METHODS.items():
+    methods = {**METHODS, '0x060002a4': 'TextBox_KeyPress'} if numeric else METHODS
+    captured_literals = LITERALS | {'CharType', 'N', 'Decimals', 'DecimalSeparator'} if numeric else LITERALS
+    captured_calls = {'set_MaxLength', 'IsNumeric', 'ToDouble'} if numeric else {'set_MaxLength'}
+    for token, name in methods.items():
         method = next(row for row in members['methods'] if row['token'] == token)
         if (method['name'], method['declaring_type']) != (name, TYPE):
             raise ValueError(f'Unexpected method for {token}.')
         literals = [(row['il_offset'], strings.get(row['operand'])) for row in method['body']['anchors']
-                    if row['opcode'] == 'ldstr' and strings.get(row['operand']) in LITERALS]
+                    if row['opcode'] == 'ldstr' and strings.get(row['operand']) in captured_literals]
         calls = [(edge['il_offset'], edge['target_name']) for edge in members['call_edges']
-                 if edge['caller_token'] == token and edge['target_name'] == 'set_MaxLength']
+                 if edge['caller_token'] == token and edge['target_name'] in captured_calls]
         print(token, name, sorted(literals + calls))
     print(output.relative_to(ROOT))
 
 
 if __name__ == '__main__':
-    main()
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--numeric', action='store_true', help='Include numeric format and keyboard anchors.')
+    main(parser.parse_args().numeric)
