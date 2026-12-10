@@ -2,12 +2,15 @@
 
 import json
 from pathlib import Path
-from tkinter import Tk
+from tkinter import Tk, Toplevel
 
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
+from datavalidation_app.monitor_job import JobInspector
 from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.test_field_scopes_legacy import values
+from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint
+from datavalidation_app.test_monitor_job_legacy import table_rows
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp
@@ -68,11 +71,28 @@ def exercise():
         app.finish()
         done = fresh.request('published')
         assert done['batch']['state'] == 'DONE' and values(done) == expected
-        monitor = LegacyMonitor().batch_snapshot(batch_id)
+        monitor = LegacyMonitor()
+        snapshot = monitor.batch_snapshot(batch_id)
         confirmed = [next(field for field in doc['fields'] if field['name'] == 'DOCUMENT_AMOUNT')
-                     for doc in monitor['documents']]
+                     for doc in snapshot['documents']]
         assert [(field['field_type'], field['value'], field['status']) for field in confirmed] == [
             ('N', first, 0), ('N', second, 0)]
+        inputs = ROOT / '.local/documents/1001'
+        before = fingerprint([batch_id], inputs)
+        definition = monitor.job_definition(batch_id)
+        settings = next(field for field in definition['fields'] if field['name'] == 'DOCUMENT_AMOUNT')
+        assert (settings['max_length'], settings['decimals'], settings['decimal_separator']) == (8, 2, ',')
+        assert 'value' not in settings
+        inspector = Toplevel(root)
+        inspector.withdraw()
+        viewer = JobInspector(inspector, definition)
+        viewer.fields.selection_set(str(definition['fields'].index(settings)))
+        viewer.fields.event_generate('<<TreeviewSelect>>')
+        root.update()
+        details = dict(table_rows(viewer.field_details))
+        assert (details['Decimal places'], details['Decimal separator']) == ('2', ',')
+        inspector.destroy()
+        assert fingerprint([batch_id], inputs) == before
         destination = export_batch(fresh)
         log = json.loads((destination / 'export-log.json').read_text(encoding='utf-8'))
         assert len(log['documents']) == 2 and len(list(destination.glob('*.pdf'))) == 2

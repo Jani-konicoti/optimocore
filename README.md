@@ -104,6 +104,8 @@ Select a row and choose **Explore batch**, press **Enter**, or double-click it t
 
 Choose **Inspect job** on a selected fixture batch to see its SQL field definitions, processes, configured transitions and status definitions in a separate read-only window. Select a field or process to see its settings. The status tab shows the selected job's actual status rows, including an empty state for cloned jobs without their own status catalog. The inspector is available while the batch is locked or its published Jet file is unavailable. Run `python -m datavalidation_app.test_monitor_job_legacy` to check both synthetic profiles and verify browsing invariance.
 
+Selecting a numeric field in **Inspect job** also shows its configured decimal places and separator. Use **Explore batch** to review the confirmed values for each document.
+
 Run `python -m unittest datavalidation_app.test_monitor_explorer -v` for SQL-free contracts, and `python -m datavalidation_app.test_monitor_explorer_legacy` for disposable SQL/Jet/Tk acceptance. The latter creates its own grouped OCR, new-fields and empty batches; before/after browsing it compares every SQL table and column schema, all batch files (including working/published Jet, history, TIFFs and exports), and input hashes. Use Python 3.12+; the prepared Windows environment is `.local/venv/Scripts/python.exe`.
 
 Use **Batch ID contains** to search for a full or partial ID. Press **Enter** or **Refresh** to apply the search together with the other filters. Clear the field to remove the ID search.
