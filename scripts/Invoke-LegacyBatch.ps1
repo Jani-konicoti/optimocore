@@ -8,6 +8,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'Read-MonitorBatch.ps1')
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 . (Join-Path $PSScriptRoot 'ScanRotations.ps1')
+. (Join-Path $PSScriptRoot 'MonitorPriority.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -614,6 +615,7 @@ function Invoke-Batch($Request) {
     }
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
+    if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
     if ($Request.action -eq 'monitor-list') {
         $filters = @{}
         foreach ($filter in 'status', 'client', 'job', 'batch_search') {
@@ -653,7 +655,10 @@ function Invoke-Batch($Request) {
         $filters.descending = [bool]$Request.descending
         $rows = @(Read-Rows (New-Command @'
 SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
-       Status AS sql_status,COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date
+       Status AS sql_status,Priority AS priority,COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date,
+       sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
+       CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
+           (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available
 FROM dbo.Batches
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
@@ -665,7 +670,7 @@ WHERE (@status IS NULL OR Status=@status)
 ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
          CASE WHEN @descending=1 THEN IDBatch END DESC
 OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
-'@ $filters))
+'@ ($filters + @{clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker})))
         $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize)}
         foreach ($option in @{statuses='Status'; clients='Customer'; jobs='Job'}.GetEnumerator()) {
             $column = $option.Value
@@ -1338,7 +1343,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

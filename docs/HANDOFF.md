@@ -1,5 +1,13 @@
 # Team handoff - 10 December 2026
 
+## Monitor priority changes
+
+- **Change priority** now accepts values 0 through 9 for an unlocked disposable batch. The standalone bridge verifies the fixture account, active user and profile permissions, job area and selected row version. A priority change and one `CAMBIA PRIORITA` audit record commit together. Source batch `1001` is protected.
+- [Monitor findings](MONITOR.md#priority-changes-on-the-isolated-fixture) record the exact-build REA dialog range, profile gate, audit call and update anchors. The native trace is static. The standalone lock and stale-row checks are fixture behavior.
+- `python -m datavalidation_app.test_monitor_priority_legacy` passed on `59722674`. An authenticated Tk submission changed priority from 0 to 1. A later authorized change restored 0. The test verified both audit notes and the acting fixture account, denied a valid account with a read-only profile, blocked stale and locked writes and generated no duplicate audit event for a no-op. Source `1001` was unchanged.
+- All 28 unit tests passed. The existing Monitor DONE-to-EXPORTED, filters and export-log regression passed on `98882579`.
+- The same REA build shows `MONITORBATCHUNLOCK` in `VisualizzaProfilo` at IL 3905. `SbloccaBatch` (`0x06000462`) clears `LockUser`, `LockStation` and `ProcessorId` at IL 234, and calls the unlock audit at IL 539. It leaves SQL status as-is. Verify how the original reopens an unlocked active batch and handles unpublished Jet data before implementing this control.
+
 ## Saved per-page rotation
 
 - In an open isolated SQL/Jet batch, rotate a TIFF frame in **Rotate preview**, then choose **Save page rotation**. Rotation is stored by physical scan ID and frame in the working Jet file. Pause or complete publishes it. Thumbnails, the read-only Monitor preview, and PDF output use the saved orientation at their respective snapshot boundaries.

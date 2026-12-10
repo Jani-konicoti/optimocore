@@ -122,7 +122,9 @@ Use **Previous** and **Next** below the list to move through the filtered result
 
 Click the **Batch ID** column header to switch between ascending and descending order. The arrow shows the current direction. Changing the order returns to page one and keeps the active filters and page size.
 
-Monitor is read-only and scoped to the synthetic fixture. It does not reproduce vendor authentication, area/profile permissions, hidden-status exclusions, or batch mutations. `python -m datavalidation_app.test_monitor_legacy` checks a new disposable clone through DONE, PDF export and EXPORTED. `python -m datavalidation_app.test_monitor_legacy --filter-batch BATCH_ID` checks Status, Client, Job, batch ID and date range on an existing exported fixture batch. `python -m unittest datavalidation_app.test_monitor -v` checks missing, malformed and mismatched logs and path handling without SQL.
+Select an unlocked disposable batch and choose **Change priority** to set a priority from 0 through 9. Use the isolated fixture account with an active profile that permits priority changes for the job's area. Monitor refreshes the grid after saving and records the change in the fixture audit. Source batch `1001` remains available for inspection.
+
+Monitor is scoped to the synthetic fixture. `python -m datavalidation_app.test_monitor_priority_legacy` verifies the priority action, permission and lock checks, and audit. `python -m datavalidation_app.test_monitor_legacy` checks a new disposable clone through DONE, PDF export and EXPORTED. `python -m datavalidation_app.test_monitor_legacy --filter-batch BATCH_ID` checks Status, Client, Job, batch ID and date range on an existing exported fixture batch. `python -m unittest datavalidation_app.test_monitor -v` checks missing, malformed and mismatched logs and path handling without SQL.
 
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.
 

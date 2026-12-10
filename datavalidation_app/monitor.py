@@ -1,10 +1,10 @@
-"""Read-only batch monitoring for the marked local SQL fixture."""
+"""Batch monitoring and operator actions for the marked local SQL fixture."""
 
 import json
 import os
 import re
 import tkinter as tk
-from tkinter import ttk
+from tkinter import simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from datavalidation_app.legacy import LegacyWorkspace
@@ -38,6 +38,13 @@ class LegacyMonitor:
 
     def zip_intake(self):
         return self.bridge.request('monitor-zip-intake')['archives']
+
+    def set_priority(self, batch_id, priority, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to change priority.')
+        return LegacyWorkspace(int(key)).request('monitor-set-priority', priority=priority,
+                                                 row_version=row_version, username=username, password=password)
 
     def _inspect(self, batch_id, action):
         key = str(batch_id)
@@ -99,6 +106,47 @@ class LegacyMonitor:
             raise WorkflowError(f'Could not open {filename}. Check the file and your PDF app.') from error
 
 
+class PriorityDialog(simpledialog.Dialog):
+    def __init__(self, parent, batch):
+        self.batch = batch
+        super().__init__(parent, title=f'Change priority for batch {batch["id"]}')
+
+    def body(self, master):
+        self.priority = ttk.Combobox(master, values=list(range(10)), state='readonly', width=8)
+        self.priority.set(str(self.batch['priority']))
+        self.username = ttk.Entry(master, width=24)
+        self.password = ttk.Entry(master, width=24, show='*')
+        for row, (label, control) in enumerate((
+            ('Priority', self.priority), ('Fixture username', self.username), ('Fixture password', self.password),
+        )):
+            ttk.Label(master, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=4)
+            control.grid(row=row, column=1, sticky='ew', pady=4)
+        self.feedback = ttk.Label(master, foreground='#94252f')
+        self.feedback.grid(row=3, column=0, columnspan=2, sticky='w')
+        return self.priority
+
+    def buttonbox(self):
+        box = ttk.Frame(self, padding=(10, 0, 10, 10))
+        ttk.Button(box, text='Change priority', command=self.ok).pack(side='left', padx=(0, 8))
+        ttk.Button(box, text='Cancel', command=self.cancel).pack(side='left')
+        self.bind('<Return>', self.ok)
+        self.bind('<Escape>', self.cancel)
+        box.pack()
+
+    def validate(self):
+        if self.priority.get() not in map(str, range(10)):
+            self.feedback.configure(text='Choose a priority from 0 through 9.')
+            return False
+        if not self.username.get() or not self.password.get():
+            self.feedback.configure(text='Enter your fixture username and password.')
+            return False
+        return True
+
+    def apply(self):
+        self.result = int(self.priority.get()), self.username.get(), self.password.get()
+        self.password.delete(0, 'end')
+
+
 class MonitorPanel(ttk.Frame):
     def __init__(self, parent, monitor=None):
         super().__init__(parent, padding=(24, 18))
@@ -110,6 +158,7 @@ class MonitorPanel(ttk.Frame):
         self.page = 1
         self.descending = False
         self.applied_filters = None
+        self.visible_batches = {}
         ttk.Label(self, text='Monitor', font=('Segoe UI', 21, 'bold')).pack(anchor='w')
         ttk.Label(self, text='Batches in the isolated SQL fixture · actual SQL statuses').pack(anchor='w', pady=(3, 16))
         controls = ttk.Frame(self)
@@ -165,15 +214,17 @@ class MonitorPanel(ttk.Frame):
         self.log_button.pack(side='left')
         self.zip_intake_button = ttk.Button(actions, text='ZIP intake', command=self.open_zip_intake)
         self.zip_intake_button.pack(side='left', padx=8)
+        self.priority_button = ttk.Button(actions, text='Change priority', command=self.change_priority, state='disabled')
+        self.priority_button.pack(side='left')
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'date'),
+        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'date'),
                                   show='headings', selectmode='browse')
         for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
-                                     ('job', 'Job', 200), ('status', 'SQL status', 140),
+                                     ('job', 'Job', 200), ('status', 'SQL status', 140), ('priority', 'Priority', 82),
                                      ('date', 'Insertion date', 112)):
             self.table.heading(column, text=label)
-            self.table.column(column, width=width, minwidth=100)
+            self.table.column(column, width=width, minwidth=72 if column == 'priority' else 100)
         self.table.heading('id', text='Batch ID ↑', command=self.toggle_batch_sort)
         self.table.pack(side='left', fill='both', expand=True)
         scrollbar = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
@@ -204,6 +255,30 @@ class MonitorPanel(ttk.Frame):
         self.log_button.configure(state='normal' if selection else 'disabled')
         self.explore_button.configure(state='normal' if selection else 'disabled')
         self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
+        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
+
+    def change_priority(self):
+        selection = self.table.selection()
+        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        if not batch.get('priority_available'):
+            return
+        dialog = PriorityDialog(self, batch)
+        if dialog.result is None:
+            return
+        priority, username, password = dialog.result
+        dialog.result = None
+        try:
+            result = self.monitor.set_priority(batch['id'], priority, batch['row_version'], username, password)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        self.refresh(self.page)
+        if self.table.exists(str(batch['id'])):
+            message = f'Batch {batch["id"]} priority is {priority}.'
+            if not result['changed']:
+                message = f'Batch {batch["id"]} already has priority {priority}.'
+            self.note.configure(text=message, foreground='#36504a')
 
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer
@@ -300,10 +375,11 @@ class MonitorPanel(ttk.Frame):
             self.client_filter.configure(values=(ALL_CLIENTS, *result['clients']))
             self.job_filter.configure(values=(ALL_JOBS, *result['jobs']))
             self.table.delete(*self.table.get_children())
+            self.visible_batches = {str(batch['id']): batch for batch in result['batches']}
             for batch in result['batches']:
                 self.table.insert('', 'end', iid=str(batch['id']),
                                   values=(batch['id'], batch['name'], batch['client'], batch['job'],
-                                          batch['sql_status'], batch['batch_date']))
+                                          batch['sql_status'], batch.get('priority', ''), batch['batch_date']))
             if selected and self.table.exists(selected[0]):
                 self.table.selection_set(selected[0])
             count = len(result['batches'])
@@ -312,6 +388,7 @@ class MonitorPanel(ttk.Frame):
         except WorkflowError as error:
             # Clear stale rows on failure rather than presenting old state as current.
             self.table.delete(*self.table.get_children())
+            self.visible_batches = {}
             self.note.configure(text=str(error), foreground='#94252f')
             page = 1
         self.page = page

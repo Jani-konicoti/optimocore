@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Priority changes on the isolated fixture
+
+Fresh complete REA records bind the priority dialog and main form to Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4` and MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Dialog record `ev_1f90a82cb2bcac719da5f6d923c634803a9a64be93b133f2600a07a7c8b178dd` shows the values 0 through 9 in `frmCambiaPriorita.InitializeComponent` (`0x060003e6`, IL 2131–2204). Main-form record `ev_e48cdac7012493920855f069c28ceab9d41f9a71a8ebd48a89b39ca4cf9ab401` shows `MONITORBATCHCHANGEPRIORITY` in `VisualizzaProfilo` (`0x0600040e`, IL 4628). The priority handler (`0x0600043b`) loads `CAMBIA PRIORITA` at IL 932, calls `LogDB` at IL 942, and loads the batch update at IL 1058. The observed update filters by selected batch ID.
+
+Standalone Monitor changes one selected, unlocked disposable batch. It checks the fixture username and password, active and dated profile membership, user and profile priority permissions, and the job's area. It also checks the displayed SQL row version. A real change and its `dbo.Operations` audit row commit together. A repeated identical value generates no audit row. The unlock and reassignment handlers still need separate acceptance evidence.
+
 ## 9 December read-only job inspector
 
 The standalone **Inspect job** action reads the selected fixture batch's application association and SQL field, process and status definitions. **Explore batch** continues to read saved values. The inspector accepts the protected source or an app-created batch, and opens without Jet. Field defaults and transition states are displayed as configured. An empty status catalog stays empty even when a process defines destination strings. Process parameters and field hooks are represented by presence flags. The inspector performs no acquire, write, unlock, permission inference or launch.
