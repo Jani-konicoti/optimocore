@@ -1,4 +1,4 @@
-function Get-MonitorOperator($Request, $Batch, [ValidateSet('priority','unlock','assignment')][string]$Permission) {
+function Get-MonitorOperator($Request, $Batch, [ValidateSet('priority','unlock','assignment','routing')][string]$Permission) {
     if ($Request.username -isnot [string] -or $Request.username.Length -notin (1..128) -or
         $Request.password -isnot [string] -or $Request.password.Length -notin (1..255)) {
         throw [ArgumentException]::new('Enter your isolated fixture username and password.')
@@ -15,11 +15,14 @@ WHERE u.UserName=@username
   AND ((@permission=N'priority' AND u.MonitorBatchChangePriority=1 AND p.MONITORBATCHCHANGEPRIORITY=1)
        OR (@permission=N'unlock' AND u.MonitorBatchUnlock=1 AND p.MONITORBATCHUNLOCK=1)
        OR (@permission=N'assignment' AND u.Monitor=1 AND p.MONITOR=1 AND
-           u.MonitorAssignBatch=1 AND p.MONITORASSIGNBATCH=1))
+           u.MonitorAssignBatch=1 AND p.MONITORASSIGNBATCH=1)
+       OR (@permission=N'routing' AND u.Monitor=1 AND p.MONITOR=1 AND
+           u.MonitorAssignBatchLine=1 AND p.MONITORASSIGNBATCHLINE=1))
+  AND (@permission<>N'routing' OR COALESCE(p.Line,N'')=N'' OR p.Line=@targetLine)
   AND GETDATE()>=m.Validity_From AND GETDATE()<DATEADD(day,1,m.Validity_To)
   AND GETDATE()>=p.Validity_From AND GETDATE()<DATEADD(day,1,p.Validity_To)
 ORDER BY p.IDUserProfile
-'@ @{app=[int]$Batch.IDApplication; username=$Request.username; password=$Request.password; permission=$Permission}))
+'@ @{app=[int]$Batch.IDApplication; username=$Request.username; password=$Request.password; permission=$Permission; targetLine=[string]$Request.site_line}))
     if ($auth.Count -ne 1) {
         throw [ArgumentException]::new("An active fixture account with $Permission permission for this job is required.")
     }

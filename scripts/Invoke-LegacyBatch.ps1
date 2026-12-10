@@ -620,9 +620,11 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
     if ($Request.action -eq 'monitor-unlock') { return Unlock-MonitorBatch $Request }
     if ($Request.action -eq 'monitor-assign') { return Set-MonitorAssignee $Request }
+    if ($Request.action -eq 'monitor-route') { return Set-MonitorRoute $Request }
+    if ($Request.action -eq 'monitor-routing-options') { return Read-MonitorRoutingOptions ([string]$Request.id) }
     if ($Request.action -eq 'monitor-reviewers') {
         $header = (Read-MonitorBatchHeader ([string]$Request.id)).batch
-        return @{reviewers=@(Find-FixtureReviewers $header.IDApplication '' $false '' | ForEach-Object UserName)}
+        return @{reviewers=@(Find-FixtureReviewers $header.IDApplication '' $false '' $header.DestLine | ForEach-Object UserName)}
     }
     if ($Request.action -eq 'monitor-list') {
         $filters = @{}
@@ -663,7 +665,7 @@ function Invoke-Batch($Request) {
         $filters.descending = [bool]$Request.descending
         $rows = @(Read-Rows (New-Command @'
 SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
-       Status AS sql_status,Priority AS priority,COALESCE(DestUser,N'') AS assignee,
+       Status AS sql_status,Priority AS priority,COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
        COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date,
        sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
        CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
@@ -760,7 +762,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
-       COALESCE(b.DestUser,N'') AS DestUser,
+       COALESCE(b.DestUser,N'') AS DestUser,COALESCE(b.DestLine,N'') AS DestLine,
        sys.fn_varbintohexstr(CONVERT(varbinary(max),b.RowVersion)) AS review_version,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
 FROM dbo.Batches b WITH (UPDLOCK,HOLDLOCK)
@@ -1133,7 +1135,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; resumable=$unlockedActive;
-                assignee=$batch.DestUser;
+                assignee=$batch.DestUser; site_line=$batch.DestLine;
                 scripted=$scripted; grouping=[string]$pageOrders[0];
                 hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents;
                 scan_paths=$scanPaths; ocr_rerun=$ocrRerun; ocr_import=$importOcr}
@@ -1145,21 +1147,22 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if (-not $canAcquire -or $batch.LockUser -or $batch.LockStation) {
                 throw [ArgumentException]::new('This batch is unavailable or locked.')
             }
-            if ($batch.DestUser) {
+            if ($batch.DestUser -or $batch.DestLine) {
                 $login = if ($null -ne $Request.review_login) { $Request.review_login }
                          else { Get-Content -LiteralPath (Join-Path $local 'fixture/credentials.json') -Raw | ConvertFrom-Json }
                 if ($null -eq $Request.review_login) {
                     $login = @{username=$login.app_user; password=$login.app_password}
                 }
-                $valid = $login.username -is [string] -and $login.username -eq $batch.DestUser -and
+                $valid = $login.username -is [string] -and (-not $batch.DestUser -or $login.username -eq $batch.DestUser) -and
                     $login.password -is [string] -and $login.password.Length -in (1..255)
                 if ($valid) {
-                    $valid = @(Find-FixtureReviewers $batch.IDApplication $login.username $true $login.password).Count -eq 1
+                    $eligible = @(Find-FixtureReviewers $batch.IDApplication $login.username $true $login.password $batch.DestLine)
+                    $valid = $eligible.Count -eq 1
                 }
                 if (-not $valid) {
                     return @{assignment_required=$true; assignee=[string]$batch.DestUser}
                 }
-                $operator = [string]$batch.DestUser
+                $operator = [string]$eligible[0].UserName
             }
             if (-not $resumeWorking) { Copy-Item -LiteralPath $server -Destination $work -Force }
             $parameters = @{state=$batch.Exe; owner=$operator; station=$station; id=$id}
@@ -1387,7 +1390,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-unlock','monitor-assign','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

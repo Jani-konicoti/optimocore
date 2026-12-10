@@ -22,7 +22,8 @@ class CorrectionReasonRequired(WorkflowError):
 
 class AssignedReviewerRequired(WorkflowError):
     def __init__(self, assignee):
-        super().__init__(f'Sign in as the assigned fixture reviewer ({assignee}).')
+        super().__init__(f'Sign in as the assigned fixture reviewer ({assignee}).' if assignee
+                         else 'Sign in as an eligible fixture reviewer for the assigned site/line.')
         self.assignee = assignee
 
 

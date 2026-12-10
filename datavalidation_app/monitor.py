@@ -64,6 +64,16 @@ class LegacyMonitor:
         return LegacyWorkspace(int(key)).request('monitor-assign', assignee=assignee, row_version=row_version,
                                                  username=username, password=password)
 
+    def routing_options(self, batch_id):
+        return self._inspect(batch_id, 'monitor-routing-options')
+
+    def route_batch(self, batch_id, site_line, assignee, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to reassign.')
+        return LegacyWorkspace(int(key)).request('monitor-route', site_line=site_line, assignee=assignee,
+                                                 row_version=row_version, username=username, password=password)
+
     def _inspect(self, batch_id, action):
         key = str(batch_id)
         if not FIXTURE_BATCH_ID.fullmatch(key):
@@ -142,6 +152,14 @@ class MonitorActionDialog(simpledialog.Dialog):
                                         state='readonly', width=24)
             self.assignee.set(self.batch['assignee'] or UNASSIGNED)
             fields.append(('Assigned reviewer', self.assignee))
+        elif self.action == 'Assign site/line':
+            self.site_line = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['lines']), state='readonly', width=24)
+            self.site_line.set(self.batch.get('site_line') or UNASSIGNED)
+            self.assignee = ttk.Combobox(master, state='readonly', width=24)
+            self.assignee.set(self.batch.get('assignee') or UNASSIGNED)
+            self.site_line.bind('<<ComboboxSelected>>', self.update_reviewers)
+            self.update_reviewers()
+            fields.extend((('Site / line', self.site_line), ('Assigned reviewer', self.assignee)))
         elif self.action == 'Unlock':
             ttk.Label(master, text='Release the review lock so the batch can resume from its working copy.',
                       wraplength=300).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
@@ -149,7 +167,8 @@ class MonitorActionDialog(simpledialog.Dialog):
         self.password = ttk.Entry(master, width=24, show='*')
         if self.action == 'Sign in':
             self.username.insert(0, self.batch['assignee'])
-            self.username.configure(state='readonly')
+            if self.batch['assignee']:
+                self.username.configure(state='readonly')
         fields.extend((('Fixture username', self.username), ('Fixture password', self.password)))
         for row, (label, control) in enumerate(fields, start=1):
             ttk.Label(master, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=4)
@@ -179,9 +198,12 @@ class MonitorActionDialog(simpledialog.Dialog):
         self.result = self.username.get(), self.password.get()
         if self.action == 'Change priority':
             self.result = (int(self.priority.get()), *self.result)
-        elif self.action == 'Assign reviewer':
+        elif self.action in ('Assign reviewer', 'Assign site/line'):
             assignee = self.assignee.get()
             self.result = ('' if assignee == UNASSIGNED else assignee, *self.result)
+            if self.action == 'Assign site/line':
+                line = self.site_line.get()
+                self.result = ('' if line == UNASSIGNED else line, *self.result)
         self.password.delete(0, 'end')
 
 
@@ -195,6 +217,17 @@ class UnlockDialog(MonitorActionDialog):
 
 class AssigneeDialog(MonitorActionDialog):
     action = 'Assign reviewer'
+
+
+class RoutingDialog(MonitorActionDialog):
+    action = 'Assign site/line'
+
+    def update_reviewers(self, _event=None):
+        line = self.site_line.get()
+        choices = self.batch['routing_reviewers'].get('' if line == UNASSIGNED else line, [])
+        self.assignee.configure(values=(UNASSIGNED, *choices))
+        if self.assignee.get() not in (UNASSIGNED, *choices):
+            self.assignee.set(UNASSIGNED)
 
 
 class ReviewLoginDialog(MonitorActionDialog):
@@ -274,17 +307,22 @@ class MonitorPanel(ttk.Frame):
         self.unlock_button.pack(side='left', padx=8)
         self.assign_button = ttk.Button(actions, text='Assign reviewer', command=self.assign_batch, state='disabled')
         self.assign_button.pack(side='left')
+        self.route_button = ttk.Button(actions, text='Assign site/line', command=self.route_batch, state='disabled')
+        self.route_button.pack(side='left', padx=8)
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'assignee', 'date'),
+        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'assignee', 'site_line', 'date'),
                                   show='headings', selectmode='browse')
         for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
                                      ('job', 'Job', 200), ('status', 'SQL status', 140), ('priority', 'Priority', 82),
-                                     ('assignee', 'Assigned reviewer', 150),
+                                     ('assignee', 'Assigned reviewer', 150), ('site_line', 'Site / line', 150),
                                      ('date', 'Insertion date', 112)):
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=72 if column == 'priority' else 100)
         self.table.heading('id', text='Batch ID ↑', command=self.toggle_batch_sort)
+        horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
+        self.table.configure(xscrollcommand=horizontal.set)
+        horizontal.pack(side='bottom', fill='x')
         self.table.pack(side='left', fill='both', expand=True)
         scrollbar = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
         scrollbar.pack(side='right', fill='y')
@@ -318,6 +356,7 @@ class MonitorPanel(ttk.Frame):
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.unlock_button.configure(state='normal' if batch.get('unlock_available') else 'disabled')
         self.assign_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
+        self.route_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
 
     def change_priority(self):
         selection = self.table.selection()
@@ -382,6 +421,26 @@ class MonitorPanel(ttk.Frame):
             name = result['assignee']
             self.note.configure(text=f'Batch {batch["id"]} assigned to {name}.' if name
                                 else f'Batch {batch["id"]} is unassigned.', foreground='#36504a')
+
+    def route_batch(self):
+        selection = self.table.selection()
+        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        if not batch.get('priority_available'):
+            return
+        try:
+            options = self.monitor.routing_options(batch['id'])
+            dialog = RoutingDialog(self, {**batch, 'lines': options['lines'],
+                                          'routing_reviewers': options['reviewers']})
+            if dialog.result is None:
+                return
+            line, assignee, username, password = dialog.result
+            dialog.result = None
+            self.monitor.route_batch(batch['id'], line, assignee, batch['row_version'], username, password)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        self.refresh(self.page)
+        self.note.configure(text=f'Batch {batch["id"]} site/line assignment saved.', foreground='#36504a')
 
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer
@@ -483,7 +542,7 @@ class MonitorPanel(ttk.Frame):
                 self.table.insert('', 'end', iid=str(batch['id']),
                                   values=(batch['id'], batch['name'], batch['client'], batch['job'],
                                           batch['sql_status'], batch.get('priority', ''),
-                                          batch.get('assignee', ''), batch['batch_date']))
+                                          batch.get('assignee', ''), batch.get('site_line', ''), batch['batch_date']))
             if selected and self.table.exists(selected[0]):
                 self.table.selection_set(selected[0])
             count = len(result['batches'])
