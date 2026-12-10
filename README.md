@@ -18,7 +18,7 @@ Choose **Review preferences** to set **Fit page**, **Fit width**, or **Fit heigh
 
 Turn on **Reading ruler** in the **Scan** tab to add a movable horizontal guide. Click or drag on a TIFF preview or use **Up** and **Down** when the preview has focus. Set the guide color and height in **Review preferences**.
 
-Use **Rotate preview** in the **Scan** tab to turn the selected frame left, right or 180°, or to reset it. Each frame keeps its own viewed orientation in the open batch window. OCR highlights rotate with the preview. Source TIFFs and exported PDFs retain their stored orientation.
+Use **Rotate preview** in the **Scan** tab to turn the selected frame left, right or 180°, or to reset it. OCR highlights follow the preview. In an open isolated SQL/Jet batch, choose **Save page rotation** from the same menu to save that frame's orientation. Pause or complete to publish it for review, Monitor and PDF export. The published orientation follows the frame if you move it to another document. The TIFF pixels stay intact.
 
 From the repository root, run `python -m datavalidation_app` with Python and Tkinter. Open batch 1001 and confirm each document's four-digit reference. The app saves confirmations, remembers where you left off when pausing, and enables completion after both documents are confirmed. Pillow and the two locally prepared fixture TIFFs enable scan previews. The app can also display built-in synthetic reference sheets on a clean checkout.
 

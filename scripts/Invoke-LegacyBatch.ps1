@@ -7,6 +7,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
 . (Join-Path $PSScriptRoot 'Read-MonitorBatch.ps1')
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
+. (Join-Path $PSScriptRoot 'ScanRotations.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -424,6 +425,12 @@ function Record-Export($Batch, $Phase, $Documents) {
         }
         if (($document.page_order -join ',') -cne ($entries[0].page_order -join ',')) {
             throw [ArgumentException]::new('The PDF page order does not match the published batch.')
+        }
+        $logged = $entries[0].page_rotations
+        $expected = $document.page_rotations
+        if (@($logged.PSObject.Properties | Where-Object MemberType -eq 'NoteProperty').Count -ne $expected.Count -or
+            @($expected.Keys | Where-Object { $logged.$_ -isnot [int] -or $logged.$_ -ne $expected[$_] }).Count) {
+            throw [ArgumentException]::new('The PDF page rotations do not match the published batch.')
         }
         if (($document.page_group -join ',') -cne ($entries[0].page_group -join ',') -or
             ($document.page_group -and $entries[0].pages -ne $document.page_group.Count)) {
@@ -890,6 +897,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         $seenPages[$page.RecNum] = $true
     }
     $pageOrders = Read-PageOrders $data
+    $rotations = @(Read-ScanRotations $data)
     $scanPaths = @{}
     if ($imported) {
         for ($scanId=1; $scanId -le $initialDocuments; $scanId++) {
@@ -987,10 +995,36 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         }
         @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; image=$images[0];
           images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
+          page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group);
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
     switch ($Request.action) {
         'record-export' { return (Record-Export $batch $phase $documents) }
+        'save-page-rotation' {
+            $document = $documents | Where-Object position -eq $Request.position
+            $scanId = [string]$Request.scan_id
+            $frame = $Request.frame
+            $key = "${scanId}:$frame"
+            $image = $scanPaths[$scanId]
+            if (-not $document -or -not $image -or $frame -isnot [int] -or $frame -lt 0 -or
+                $Request.turns -isnot [int] -or $Request.turns -notin 0,1,2,3 -or
+                $(if ($document.page_group) { $key -cnotin $document.page_group } else { $image -cnotin $document.images })) {
+                throw [ArgumentException]::new('Choose a valid page in the current document.')
+            }
+            Add-Type -AssemblyName System.Drawing
+            $scan = [Drawing.Image]::FromFile($image)
+            try {
+                if ($frame -ge $scan.GetFrameCount([Drawing.Imaging.FrameDimension]::Page)) {
+                    throw [ArgumentException]::new('Choose an existing TIFF frame.')
+                }
+            } finally { $scan.Dispose() }
+            $previous = [int]$document.page_rotations[('{0}:{1}' -f [IO.Path]::GetFileName($image),$frame)]
+            if ($Request.previous -isnot [int] -or $previous -ne $Request.previous) {
+                throw [ArgumentException]::new('The saved rotation changed. Refresh the batch before editing it.')
+            }
+            if ($previous -ne $Request.turns) { Write-ScanRotation $work $scanId $frame $Request.turns $previous }
+            return @{}
+        }
         { $_ -in 'regroup-pages','split-document' } {
             $groups = @($Request.groups)
             if ([string]$pageOrders[0] -cne [string]$Request.previous_groups -or
@@ -1304,7 +1338,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

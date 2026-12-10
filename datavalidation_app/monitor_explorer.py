@@ -4,7 +4,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
-from datavalidation_app.scan_pages import document_scan_pages
+from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -234,7 +234,9 @@ class BatchExplorer(ttk.Frame):
         if self.scan is None:
             self.canvas.create_text(width/2, height/2, text=self.preview_message, width=width-30, fill='#455b56')
             return
-        preview = self.scan.copy()
+        rotations = self.records[self.current_document].get('page_rotations') or {}
+        turns = rotations.get(rotation_key(*self.current_page), 0)
+        preview = rotate_image(self.scan, turns) if turns else self.scan.copy()
         preview.thumbnail((max(1, width-20), max(1, height-20)))
         self.preview_image = ImageTk.PhotoImage(preview, master=self)
         left, top = (width-preview.width)/2, (height-preview.height)/2
@@ -243,7 +245,10 @@ class BatchExplorer(ttk.Frame):
             hit = self.highlight[1]
             box = hit.get('box')
             if box and len(box) == 4 and hit.get('width') and hit.get('height'):
-                x1, y1, x2, y2 = box
-                self.canvas.create_rectangle(left+x1*preview.width/hit['width'], top+y1*preview.height/hit['height'],
-                                             left+x2*preview.width/hit['width'], top+y2*preview.height/hit['height'],
+                image_width, image_height = hit['width'], hit['height']
+                x1, y1, x2, y2 = rotated_box(box, (image_width, image_height), turns)
+                if turns % 2:
+                    image_width, image_height = image_height, image_width
+                self.canvas.create_rectangle(left+x1*preview.width/image_width, top+y1*preview.height/image_height,
+                                             left+x2*preview.width/image_width, top+y2*preview.height/image_height,
                                              outline='#d35e21', width=2)

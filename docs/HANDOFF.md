@@ -1,5 +1,12 @@
 # Team handoff - 10 December 2026
 
+## Saved per-page rotation
+
+- In an open isolated SQL/Jet batch, rotate a TIFF frame in **Rotate preview**, then choose **Save page rotation**. Rotation is stored by physical scan ID and frame in the working Jet file. Pause or complete publishes it. Thumbnails, the read-only Monitor preview, and PDF output use the saved orientation at their respective snapshot boundaries.
+- [REA evidence](DATAVALIDATION.md#saved-frame-rotation) binds the vendor's multi-frame TIFF writer to the exact SHA-256 and MVID. The standalone implementation uses Jet metadata and rotates at render time. The original executable was inspected statically.
+- `python -m datavalidation_app.test_saved_scan_rotation_legacy` passed on `37421252` and on the final run `35601173`. The test exercised the Tk controls, rejected a wrong document, nonexistent frame and stale write, checked the working/published split, paused and reopened, saved a reset, and moved the rotated frame into document 2. The Monitor OCR highlight followed the frame. The published PDF contained the expected rotated pixels and page size. Sibling frames, disposable TIFF hashes, imported inputs, and source batch `1001` were unchanged. A separate read-only Jet connection found the published row `ScanId=1, FrameIndex=1, QuarterTurns=1` on `37421252`.
+- All 28 unit tests passed. The existing unrotated export passed on `23264327`. All ten read-only Monitor explorer cases passed on `80794950`, `87776542` and `59658276`, including lock and SQL/file invariance checks.
+
 ## SETRIGHT postprocessing
 
 - The [redacted export and REA trace](DATAVALIDATION.md#setright-numeric-postprocessing) identify a shared self-target and a separate ordered list of cross-field targets. The supplied Jet database was an empty template, and the supplied logs and retained demo material yielded no matching before/after capture.

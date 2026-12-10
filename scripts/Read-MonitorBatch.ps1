@@ -98,6 +98,7 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
 '@ @{app=[int]$batch.IDApplication}))
     $rows = @(Read-Documents $published)
     $orders = Read-PageOrders $published
+    $rotations = @(Read-ScanRotations $published)
     $scanPaths = @{}
     foreach ($row in $rows) {
         if ($row.RecNum -le 0 -or -not $row.ImageName -or $row.ImageName -is [DBNull]) { continue }
@@ -145,6 +146,7 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
         @{position=($index+1); document=$documentId; fields=$items; images=$images
           image=$(if ($images.Count) { $images[0] } else { $null }); pages=$pages
           page_group=$group; page_order=$(if (-not $groups.Count) { $orders[$documentId] } else { $null })
+          page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group)
           scan_ids=$scanIds}
     })
     $ocr = @{}

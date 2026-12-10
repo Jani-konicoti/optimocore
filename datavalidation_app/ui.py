@@ -12,7 +12,7 @@ from datavalidation_app.ocr_import import (
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
-from datavalidation_app.scan_pages import document_scan_pages, rotated_box
+from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError
 
@@ -117,6 +117,7 @@ class ValidationApp:
         self.scan = None
         self.scan_preview = None
         self.preview_rotations = {}
+        self.saved_rotations = {}
         self.scan_document = None
         self.ocr_highlight = None
         self.ocr_choices = []
@@ -329,6 +330,10 @@ class ValidationApp:
             self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
         self.rotation_menu.add_separator()
         self.rotation_menu.add_command(label="Reset rotation", command=lambda: self.rotate_preview(0))
+        if self.legacy:
+            self.rotation_menu.add_separator()
+            self.rotation_menu.add_command(label="Save page rotation", state="disabled",
+                                           command=lambda: self.run(self.save_page_rotation))
         self.rotate_button.configure(menu=self.rotation_menu)
         self.rotate_button.pack(side="right")
         self.ruler_hint = ttk.Label(scan_tools, text="Click, drag, or use ↑ / ↓ to move the ruler.")
@@ -605,6 +610,12 @@ class ValidationApp:
         )
         self.entry_hint = self.entry_help.cget("text")
         self.records = self.workspace.documents(self.batch_id) if batch else []
+        saved_rotations = {key: turns for record in self.records
+                           for key, turns in (record.get("page_rotations") or {}).items()}
+        if saved_rotations != self.saved_rotations:
+            self.saved_rotations = saved_rotations
+            self.thumbnail_images.clear()
+            self.clear_thumbnails()
         self.active = bool(
             batch and batch["state"] == "IN_VALIDATION" and batch.get("editable", True)
         )
@@ -1000,14 +1011,35 @@ class ValidationApp:
         if self.scan is None:
             return
         page = self.scan_pages[self.page_index]
-        angle = (self.preview_rotations.get(page, 0) + turns) % 4 if turns else 0
-        if angle:
+        saved = self.saved_rotations.get(rotation_key(*page), 0)
+        angle = (self.preview_rotations.get(page, saved) + turns) % 4 if turns else 0
+        if angle != saved:
             self.preview_rotations[page] = angle
         else:
             self.preview_rotations.pop(page, None)
         self.preview.xview_moveto(0)
         self.preview.yview_moveto(0)
         self.draw_document()
+
+    def save_page_rotation(self):
+        if not self.active or self.scan is None:
+            return
+        page = self.scan_pages[self.page_index]
+        if page not in self.preview_rotations:
+            return
+        key = rotation_key(*page)
+        turns = self.preview_rotations[page]
+        self.workspace.save_page_rotation(self.batch_id, self.position, page, turns, self.saved_rotations.get(key, 0))
+        if turns:
+            self.saved_rotations[key] = turns
+        else:
+            self.saved_rotations.pop(key, None)
+        self.preview_rotations.pop(page)
+        self.thumbnail_images.pop(page, None)
+        self.clear_thumbnails()
+        self.draw_document()
+        self.note.configure(text="Page rotation saved to the working copy. Pause or complete to publish.",
+                            foreground="#36504a")
 
     def update_scan_page_controls(self):
         if self.page_count <= 1:
@@ -1281,7 +1313,7 @@ class ValidationApp:
             try:
                 with Image.open(path) as source:
                     source.seek(frame)
-                    preview = source.convert("RGB")
+                    preview = rotate_image(source.convert("RGB"), self.saved_rotations.get(rotation_key(path, frame), 0))
                     preview.thumbnail((112, 96))
                 tile = Image.new("RGB", (112, 96), "#e5ebea")
                 tile.paste(
@@ -1417,9 +1449,14 @@ class ValidationApp:
         self.preview.delete("all")
         self.scan_preview = None
         w, h = self.preview.winfo_width(), self.preview.winfo_height()
-        turns = self.preview_rotations.get(self.scan_pages[self.page_index], 0) if self.scan is not None else 0
+        page = self.scan_pages[self.page_index] if self.scan is not None else None
+        saved = self.saved_rotations.get(rotation_key(*page), 0) if page else 0
+        turns = self.preview_rotations.get(page, saved)
         self.rotate_button.configure(state="normal" if self.scan is not None else "disabled")
         self.rotation_menu.entryconfigure("Reset rotation", state="normal" if turns else "disabled")
+        if self.legacy:
+            self.rotation_menu.entryconfigure("Save page rotation",
+                                              state="normal" if self.active and turns != saved else "disabled")
         if self.scan is None or w <= 32 or h <= 24:
             self.preview.configure(scrollregion=(0, 0, w, h))
         if not self.records or self.position is None:
@@ -1432,11 +1469,7 @@ class ValidationApp:
             )
             return
         if self.scan is not None and w > 32 and h > 24:
-            if turns:
-                transpose = (Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_90)
-                fitted = self.scan.transpose(transpose[turns - 1])
-            else:
-                fitted = self.scan.copy()
+            fitted = rotate_image(self.scan, turns) if turns else self.scan.copy()
             image_width, image_height = fitted.size
             fit = self.review_preferences.image_fit
             fitted.thumbnail((image_width if fit == "Fit height" else w - 32,
@@ -1528,7 +1561,7 @@ class ValidationApp:
         self.document_drafts.clear()
         self.clear_thumbnails()
         self.thumbnail_images.clear()
-        if batch_id != self.batch_id:
+        if self.legacy or batch_id != self.batch_id:
             self.preview_rotations.clear()
         self.review_tabs.select(self.scan_tab)
         self.batch_id, self.position = batch_id, None
@@ -1638,6 +1671,8 @@ class ValidationApp:
 
     def pause(self):
         self.workspace.pause(self.batch_id)
+        if self.legacy:
+            self.preview_rotations.clear()
         self.document_drafts.clear()
         self.refresh("Batch paused. Confirmed references are saved.")
 
@@ -1651,6 +1686,8 @@ class ValidationApp:
 
     def finish(self):
         self.workspace.finish(self.batch_id)
+        if self.legacy:
+            self.preview_rotations.clear()
         self.document_drafts.clear()
         self.refresh("Batch complete. All document reviews are saved.")
 

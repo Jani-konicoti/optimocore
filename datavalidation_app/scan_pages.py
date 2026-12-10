@@ -1,11 +1,32 @@
 """Shared saved scan/frame mapping for review and read-only inspection."""
 
-from datavalidation_app.pdf_export import order_pages
+from pathlib import Path
+
+from datavalidation_app.store import WorkflowError
 
 try:
     from PIL import Image
 except ImportError:
     Image = None
+
+
+def order_pages(pages, order):
+    if not order:
+        return pages
+    if sorted(order) != list(range(len(pages))):
+        raise WorkflowError('The saved page order does not match the document scans.')
+    return [pages[index] for index in order]
+
+
+def rotation_key(path, frame):
+    return f'{Path(path).name}:{frame}'
+
+
+def rotate_image(image, turns):
+    if not turns:
+        return image
+    transpose = (Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_90)
+    return image.transpose(transpose[turns - 1])
 
 
 def document_scan_pages(record, *, paths=None):

@@ -222,6 +222,17 @@ class LegacyWorkspace:
         self.snapshot = self.request('read')
         return next(doc['position'] for doc in self.snapshot['documents'] if doc['document'] == result['document'])
 
+    def save_page_rotation(self, batch_id, position, page, turns, previous):
+        self.require_batch(batch_id)
+        path, frame = page
+        snapshot = self.snapshot or self.request('read')
+        scan_id = next((key for key, source in snapshot['scan_paths'].items() if source == path), None)
+        if scan_id is None:
+            raise WorkflowError('Choose a page from the isolated batch.')
+        self.request('save-page-rotation', position=position, scan_id=scan_id, frame=frame,
+                     turns=turns, previous=previous)
+        self.snapshot = None
+
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
                 correction_reason=None, setright_drafts=None):
         from datavalidation_app.ocr_import import reference_differs_from_ocr

@@ -10,17 +10,10 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from datavalidation_app.scan_pages import order_pages, rotate_image, rotation_key
 from datavalidation_app.store import WorkflowError
 
 OUTPUT_ROOT = Path(__file__).resolve().parents[1] / '.local' / 'legacy-pdf'
-
-
-def order_pages(pages, order):
-    if not order:
-        return pages
-    if sorted(order) != list(range(len(pages))):
-        raise WorkflowError('The saved page order does not match the document scans.')
-    return [pages[index] for index in order]
 
 
 def export_batch(workspace):
@@ -74,17 +67,24 @@ def export_batch(workspace):
                         if scan.format != 'TIFF':
                             raise WorkflowError('The batch contains a scan that is not a TIFF.')
                         scans[source] = scan
-                        frames.extend((scan, index) for index in range(scan.n_frames))
+                        frames.extend((source, index) for index in range(scan.n_frames))
                     page_order = document.get('page_order')
                     page_group = document.get('page_group')
-                    pages = ([(scans[Path(page['image'])], page['frame']) for page in document['pages']]
+                    rotations = document.get('page_rotations') or {}
+                    pages = ([(Path(page['image']), page['frame']) for page in document['pages']]
                              if page_group else order_pages(frames, page_order))
-                    for scan, index in pages:
+                    if rotations.keys() - {rotation_key(source, index) for source, index in pages}:
+                        raise WorkflowError('The saved page rotations do not match the document scans.')
+                    for source, index in pages:
+                        scan = scans[source]
                         scan.seek(index)
                         dpi_x, dpi_y = scan.info.get('dpi', (96, 96))
                         if not all(math.isfinite(dpi) and 36 <= dpi <= 2400 for dpi in (dpi_x, dpi_y)):
                             dpi_x = dpi_y = 96
-                        rgb = scan.convert('RGB')
+                        turns = rotations.get(rotation_key(source, index), 0)
+                        rgb = rotate_image(scan.convert('RGB'), turns)
+                        if turns % 2:
+                            dpi_x, dpi_y = dpi_y, dpi_x
                         width = rgb.width * 72 / dpi_x
                         height = rgb.height * 72 / dpi_y
                         pdf.setPageSize((width, height))
@@ -104,6 +104,8 @@ def export_batch(workspace):
                     entry['page_order'] = page_order
                 if page_group:
                     entry['page_group'] = page_group
+                if rotations:
+                    entry['page_rotations'] = rotations
                 if len(source_entries) > 1:
                     entry['sources'] = source_entries
                 entries.append(entry)
