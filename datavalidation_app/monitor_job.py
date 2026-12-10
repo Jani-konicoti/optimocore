@@ -105,14 +105,18 @@ class JobInspector(ttk.Frame):
 
     def show_field(self, field):
         self.field_details.delete(*self.field_details.get_children())
-        for label, value in (
+        settings = [
             ('Name', field['name']), ('Field ID', field['id']), ('Document type ID', field['document_type']),
             ('Serial', field['serial']), ('Description', field['description']), ('Enabled', yes_no(field['enabled'])),
             ('Visible', yes_no(field['visible'])), ('Format or pattern', field['picture']),
             ('Maximum length', field['max_length']), ('List definition', field['list']),
             ('Default value', field['default_value']), ('Default status', field['default_status']),
             ('Configured rule or source', yes_no(field['has_rule'])),
-        ):
+        ]
+        if field['field_type'] == 'N':
+            settings.extend([('Decimal places', field.get('decimals')),
+                             ('Decimal separator', field.get('decimal_separator'))])
+        for label, value in settings:
             self.field_details.insert('', 'end', values=(label, value))
 
     def show_process(self, process):

@@ -1333,6 +1333,10 @@ class ValidationApp:
                 label += f" ({field['date_format'].upper()})"
             if field.get("text_max_length"):
                 label += f" (max. {field['text_max_length']})"
+            if field.get("number_format"):
+                number = field["number_format"]
+                if number["decimals"]:
+                    label += f" (e.g. 1{number['separator']}2)"
             ttk.Label(self.multi_editor, text=label).grid(
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )

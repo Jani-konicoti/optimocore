@@ -1,5 +1,14 @@
 # Team handoff - 10 December 2026
 
+## Follow-up branch for review — configured document numbers
+
+- Based on the published `ff9a1a4` handoff. `--legacy-fixture new-numeric-fields` adds required `DOCUMENT_AMOUNT`, a per-document `CharType=N` field with maximum length eight and up to two fractional digits using a comma. Whole numbers are accepted. The bridge rejects invalid syntax, a wrong separator, excessive precision and excessive total length before writing. It preserves the accepted spelling in Jet.
+- The exact-build [REA trace](DATAVALIDATION.md#required-document-numbers-with-configured-decimals) anchors the original numeric checks and configured precision and separator. `python scripts/Trace-RequiredText.py --numeric` reproduces the evidence. The validation above is the standalone fixture rule.
+- Controlled CLI launch opened Tk on **23035495**. `python -m datavalidation_app.test_numeric_fields_legacy` passed **54471531** through invalid-input checks, completion blocking, independent document drafts, pause/reopen, Monitor values and two PDFs. The source **1001** SQL and file fingerprints matched. Required text regression passed on **44146641**, and all **28** existing unit tests passed.
+- Monitor's read-only **Inspect job** shows the configured decimal places and separator. The numeric regression on **44878587** verified both inspector rows, compared the complete fixture SQL and targeted source and batch file fingerprints across inspection, then exported two PDFs. `test_monitor_job_legacy` passed on **63847881** and **11343344**, including a missing published MDB and invariance across 24 SQL/schema entries and 728 files. All **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed with the inspector changes.
+- Across 132 supplied exports, all 285 numeric definitions recorded zero decimal places and an empty separator. All required document or batch numeric fields had a source marker, and most also had hooks. The comma-decimal job demonstrates the standalone configuration on disposable data.
+- **Next for Henri.** Review `rai/configured-numeric-fields` against `main` and rerun `test_numeric_fields_legacy` on a disposable batch. If the team accepts the numeric input rules, integrate the branch in the current relay. Then choose one redacted numeric field and check its source marker, relevant hook and expected input/output before extending its behavior. Original scheduler/export dispatch still needs its registration and outcome evidence.
+
 ## Current handoff: Rai to Henri — required text fields
 
 - Rai started from `bff7728`. The normal `new-field-scopes` CLI path opened Tk on **11884728**. Its existing acceptance test passed before changes on **71739366** and after changes on **66606229**, through publish, pause/reopen and PDF export.

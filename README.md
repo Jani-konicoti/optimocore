@@ -39,6 +39,8 @@ Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try date
 
 Run `python -m datavalidation_app --legacy-fixture new-text-fields` to try required text alongside the reference, document type and shared batch date. Enter a separate **Document note** of up to 24 characters for each document and one shared **Batch note** of up to 16 characters. Both accept nonblank, single-line text. Pause or complete to publish the fields. Run `python -m datavalidation_app.test_text_fields_legacy` to verify validation, persistence and export on a disposable batch.
 
+Run `python -m datavalidation_app --legacy-fixture new-numeric-fields` to review a required **Document amount** on each scan. The fixture accepts up to eight characters and up to two decimal places with a comma, such as `00123,40`. Confirm each reference and amount, then pause or complete to publish. Run `python -m datavalidation_app.test_numeric_fields_legacy` to verify validation, reopen and export on a disposable batch.
+
 
 The document list shows **Prefilled**, **Missing**, or **Ambiguous** in its **OCR** column. The **Review** column tracks operator confirmation separately, so the OCR label remains visible after a correction.
 
@@ -101,6 +103,8 @@ The legacy desktop app also has a **Monitor** tab. It lists batch ID, name, clie
 Select a row and choose **Explore batch**, press **Enter**, or double-click it to inspect its published snapshot. The explorer shows the document/page tree, saved document values and status codes, shared batch fields, and a scan preview. **Saved OCR locations** navigates to the original TIFF/frame and outlines a located word. Grouped, reordered and split pages use the same saved mapping as review. An actively locked batch is explicitly labeled: only published `Data.mdb` values are shown, never unpublished working edits. **Refresh published snapshot** rereads without acquiring, releasing or changing the batch. Missing scans keep their fields visible; a missing local Jet database produces actionable feedback. This is limited to source 1001 and app-created batches in the marked fixture. It offers no editing or workflow operations.
 
 Choose **Inspect job** on a selected fixture batch to see its SQL field definitions, processes, configured transitions and status definitions in a separate read-only window. Select a field or process to see its settings. The status tab shows the selected job's actual status rows, including an empty state for cloned jobs without their own status catalog. The inspector is available while the batch is locked or its published Jet file is unavailable. Run `python -m datavalidation_app.test_monitor_job_legacy` to check both synthetic profiles and verify browsing invariance.
+
+Selecting a numeric field in **Inspect job** also shows its configured decimal places and separator. Use **Explore batch** to review the confirmed values for each document.
 
 Run `python -m unittest datavalidation_app.test_monitor_explorer -v` for SQL-free contracts, and `python -m datavalidation_app.test_monitor_explorer_legacy` for disposable SQL/Jet/Tk acceptance. The latter creates its own grouped OCR, new-fields and empty batches; before/after browsing it compares every SQL table and column schema, all batch files (including working/published Jet, history, TIFFs and exports), and input hashes. Use Python 3.12+; the prepared Windows environment is `.local/venv/Scripts/python.exe`.
 

@@ -53,6 +53,8 @@ FROM dbo.Applications WHERE IDApplication=@app
     $fields = @(Read-Rows (New-Command @'
 SELECT IDField AS id, IDDocument AS document_type, Serial AS serial, Name AS name, Label AS label,
        Description AS description, CharType AS field_type, Picture AS picture, MaxLength AS max_length,
+       CASE WHEN CharType=N'N' THEN Decimals END AS decimals,
+       CASE WHEN CharType=N'N' THEN DecimalSeparator END AS decimal_separator,
        DocField AS document_field, BatchField AS batch_field, FRequired AS required, FEnabled AS enabled,
        FVisible AS visible, DefaultValue AS default_value, DefaultStatus AS default_status,
        CASE WHEN CharType=N'L' THEN [List] ELSE N'' END AS list,

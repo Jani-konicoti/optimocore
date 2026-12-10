@@ -4,6 +4,8 @@
 
 The standalone **Inspect job** action reads the selected fixture batch's application association and SQL field, process and status definitions. **Explore batch** continues to read saved values. The inspector accepts the protected source or an app-created batch, and opens without Jet. Field defaults and transition states are displayed as configured. An empty status catalog stays empty even when a process defines destination strings. Process parameters and field hooks are represented by presence flags. The inspector performs no acquire, write, unlock, permission inference or launch.
 
+Selecting a numeric field shows the SQL `Decimals` and `DecimalSeparator` settings with its other definition metadata. The numeric workflow integration checks both the inspector rows and an unchanged fingerprint of the fixture SQL tables, source files and selected batch files across inspection.
+
 The supplied executables were hash-checked before and after a pinned REA 6.10.1 selected-type trace. All three module IDs and declaring types matched. These anchors identify the reference reads and labels.
 
 | Supplied build | SHA-256 and MVID | REA record and method anchors |
