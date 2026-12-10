@@ -1,5 +1,12 @@
 # Team handoff - 10 December 2026
 
+## Monitor reviewer reassignment
+
+- **Assign reviewer** displays active reviewers for the job's fixture area and supports clearing an assignment. The bridge checks the acting account and assignment permission, rejects locked or stale selections, and updates `DestUser` with one `ASSEGNA BATCH` audit row. DataValidation requires the assigned fixture account when acquiring the batch.
+- The [exact-build REA trace](MONITOR.md#reassigning-a-batch) identifies the vendor dialog, eligible user query, profile permissions, source row-version check, assignment SQL and audit. The traced vendor setter has no explicit lock predicate. The standalone lock check protects an ongoing review.
+- `python -m datavalidation_app.test_monitor_assignment_legacy` passed on `88250828`. It verified the Monitor selection and DataValidation sign-in, denied a valid operator without assignment permission, rejected an unknown recipient, stale selection and locked batch, and cleared the assignment. Reassignment preserved READY and the existing Jet/file hashes. Two audit events recorded the actual changes. The batch reached DONE with `1234` and `5678`, and source batch `1001` was unchanged.
+- All 28 unit tests passed. Monitor priority, unlock and export regressions passed on `97768683`, `23827696` and `69000879`.
+
 ## Monitor unlock and DataValidation recovery
 
 - **Unlock batch** requires an active authorized fixture user and profile for the job's area. It clears a disposable active batch's lock and records one `SBLOCCO BATCH` audit event in the same SQL transaction. It preserves the SQL status and both Jet copies. **Resume batch** acquires the unlocked active batch from its working MDB. The new acquisition rejects requests from the previous review.

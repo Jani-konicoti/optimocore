@@ -24,7 +24,7 @@ function Convert-MonitorFields($Rows, $Definitions) {
 function Read-MonitorBatchHeader([string]$BatchId) {
     # Normal SQL reads: specifically no UPDLOCK/HOLDLOCK, UPDATE, history or export calls.
     $batches = @(Read-Rows (New-Command @'
-SELECT IDBatch,Name,Status,Path,IDApplication,Note,NDoc,NPag,NImg,Priority,
+SELECT IDBatch,Name,Status,Path,IDApplication,Note,NDoc,NPag,NImg,Priority,COALESCE(DestUser,N'') AS DestUser,
        LockUser,LockStation,sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS snapshot_version
 FROM dbo.Batches WHERE IDBatch=@id
 '@ @{id=$BatchId}))

@@ -7,7 +7,7 @@ function Unlock-MonitorBatch($Request) {
     if ($batch.snapshot_version -ne $Request.row_version) {
         throw [ArgumentException]::new('The batch changed. Refresh Monitor before unlocking it.')
     }
-    $actor = Get-MonitorOperator $Request $batch $true
+    $actor = Get-MonitorOperator $Request $batch 'unlock'
     $column = New-Command "SELECT COL_LENGTH(N'dbo.Batches',N'ProcessorId')"
     try {
         $clearProcessor = if ($column.ExecuteScalar() -isnot [DBNull]) { ",ProcessorId=N''" } else { '' }

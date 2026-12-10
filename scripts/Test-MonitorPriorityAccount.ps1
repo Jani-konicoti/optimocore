@@ -24,11 +24,11 @@ DELETE dbo.UserProfiles WHERE Name=@username AND Description=N'Standalone priori
 '@
         } else {
 @'
-INSERT dbo.Users (UserName,Password,Description,Active,MonitorBatchChangePriority,MonitorBatchUnlock)
-VALUES (@username,@password,N'Standalone priority denial test',1,1,1);
+INSERT dbo.Users (UserName,Password,Description,Active,MonitorBatchChangePriority,MonitorBatchUnlock,MonitorAssignBatch)
+VALUES (@username,@password,N'Standalone priority denial test',1,1,1,1);
 DECLARE @user int=SCOPE_IDENTITY();
-INSERT dbo.UserProfiles (Name,Description,Active,MONITORBATCHCHANGEPRIORITY,MONITORBATCHUNLOCK)
-VALUES (@username,N'Standalone priority denial test',1,0,0);
+INSERT dbo.UserProfiles (Name,Description,Active,MONITORBATCHCHANGEPRIORITY,MONITORBATCHUNLOCK,MONITORASSIGNBATCH)
+VALUES (@username,N'Standalone priority denial test',1,0,0,0);
 INSERT dbo.UsersUsersProfilesMatch (IDUser,IDProfile) VALUES (@user,SCOPE_IDENTITY());
 '@
         }

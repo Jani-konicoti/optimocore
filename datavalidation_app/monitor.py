@@ -16,6 +16,7 @@ ALL_CLIENTS = 'All clients'
 ALL_JOBS = 'All jobs'
 PAGE_SIZE = 25
 PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
+UNASSIGNED = '— Unassigned —'
 PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
 
@@ -51,6 +52,16 @@ class LegacyMonitor:
         if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
             raise WorkflowError('Choose a disposable fixture batch to unlock.')
         return LegacyWorkspace(int(key)).request('monitor-unlock', row_version=row_version,
+                                                 username=username, password=password)
+
+    def reviewers(self, batch_id):
+        return self._inspect(batch_id, 'monitor-reviewers')['reviewers']
+
+    def assign_batch(self, batch_id, assignee, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to reassign.')
+        return LegacyWorkspace(int(key)).request('monitor-assign', assignee=assignee, row_version=row_version,
                                                  username=username, password=password)
 
     def _inspect(self, batch_id, action):
@@ -126,18 +137,26 @@ class MonitorActionDialog(simpledialog.Dialog):
             self.priority = ttk.Combobox(master, values=list(range(10)), state='readonly', width=8)
             self.priority.set(str(self.batch['priority']))
             fields.append(('Priority', self.priority))
-        else:
+        elif self.action == 'Assign reviewer':
+            self.assignee = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['reviewers']),
+                                        state='readonly', width=24)
+            self.assignee.set(self.batch['assignee'] or UNASSIGNED)
+            fields.append(('Assigned reviewer', self.assignee))
+        elif self.action == 'Unlock':
             ttk.Label(master, text='Release the review lock so the batch can resume from its working copy.',
                       wraplength=300).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
         self.username = ttk.Entry(master, width=24)
         self.password = ttk.Entry(master, width=24, show='*')
+        if self.action == 'Sign in':
+            self.username.insert(0, self.batch['assignee'])
+            self.username.configure(state='readonly')
         fields.extend((('Fixture username', self.username), ('Fixture password', self.password)))
         for row, (label, control) in enumerate(fields, start=1):
             ttk.Label(master, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=4)
             control.grid(row=row, column=1, sticky='ew', pady=4)
         self.feedback = ttk.Label(master, foreground='#94252f')
         self.feedback.grid(row=len(fields)+1, column=0, columnspan=2, sticky='w')
-        return fields[0][1]
+        return self.password if self.action == 'Sign in' else fields[0][1]
 
     def buttonbox(self):
         box = ttk.Frame(self, padding=(10, 0, 10, 10))
@@ -160,6 +179,9 @@ class MonitorActionDialog(simpledialog.Dialog):
         self.result = self.username.get(), self.password.get()
         if self.action == 'Change priority':
             self.result = (int(self.priority.get()), *self.result)
+        elif self.action == 'Assign reviewer':
+            assignee = self.assignee.get()
+            self.result = ('' if assignee == UNASSIGNED else assignee, *self.result)
         self.password.delete(0, 'end')
 
 
@@ -169,6 +191,14 @@ class PriorityDialog(MonitorActionDialog):
 
 class UnlockDialog(MonitorActionDialog):
     action = 'Unlock'
+
+
+class AssigneeDialog(MonitorActionDialog):
+    action = 'Assign reviewer'
+
+
+class ReviewLoginDialog(MonitorActionDialog):
+    action = 'Sign in'
 
 
 class MonitorPanel(ttk.Frame):
@@ -242,12 +272,15 @@ class MonitorPanel(ttk.Frame):
         self.priority_button.pack(side='left')
         self.unlock_button = ttk.Button(actions, text='Unlock batch', command=self.unlock_batch, state='disabled')
         self.unlock_button.pack(side='left', padx=8)
+        self.assign_button = ttk.Button(actions, text='Assign reviewer', command=self.assign_batch, state='disabled')
+        self.assign_button.pack(side='left')
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'date'),
+        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'assignee', 'date'),
                                   show='headings', selectmode='browse')
         for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
                                      ('job', 'Job', 200), ('status', 'SQL status', 140), ('priority', 'Priority', 82),
+                                     ('assignee', 'Assigned reviewer', 150),
                                      ('date', 'Insertion date', 112)):
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=72 if column == 'priority' else 100)
@@ -284,6 +317,7 @@ class MonitorPanel(ttk.Frame):
         batch = self.visible_batches.get(selection[0], {}) if selection else {}
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.unlock_button.configure(state='normal' if batch.get('unlock_available') else 'disabled')
+        self.assign_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
 
     def change_priority(self):
         selection = self.table.selection()
@@ -326,6 +360,28 @@ class MonitorPanel(ttk.Frame):
         if self.table.exists(str(batch['id'])):
             self.note.configure(text=f'Batch {batch["id"]} unlocked. Resume it in DataValidation.',
                                 foreground='#36504a')
+
+    def assign_batch(self):
+        selection = self.table.selection()
+        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        if not batch.get('priority_available'):
+            return
+        try:
+            reviewers = self.monitor.reviewers(batch['id'])
+            dialog = AssigneeDialog(self, {**batch, 'reviewers': reviewers})
+            if dialog.result is None:
+                return
+            assignee, username, password = dialog.result
+            dialog.result = None
+            result = self.monitor.assign_batch(batch['id'], assignee, batch['row_version'], username, password)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        self.refresh(self.page)
+        if self.table.exists(str(batch['id'])):
+            name = result['assignee']
+            self.note.configure(text=f'Batch {batch["id"]} assigned to {name}.' if name
+                                else f'Batch {batch["id"]} is unassigned.', foreground='#36504a')
 
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer
@@ -426,7 +482,8 @@ class MonitorPanel(ttk.Frame):
             for batch in result['batches']:
                 self.table.insert('', 'end', iid=str(batch['id']),
                                   values=(batch['id'], batch['name'], batch['client'], batch['job'],
-                                          batch['sql_status'], batch.get('priority', ''), batch['batch_date']))
+                                          batch['sql_status'], batch.get('priority', ''),
+                                          batch.get('assignee', ''), batch['batch_date']))
             if selected and self.table.exists(selected[0]):
                 self.table.selection_set(selected[0])
             count = len(result['batches'])

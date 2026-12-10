@@ -20,6 +20,12 @@ class CorrectionReasonRequired(WorkflowError):
     """The validated OCR correction needs an operator reason before saving."""
 
 
+class AssignedReviewerRequired(WorkflowError):
+    def __init__(self, assignee):
+        super().__init__(f'Sign in as the assigned fixture reviewer ({assignee}).')
+        self.assignee = assignee
+
+
 class LegacyWorkspace:
     def __init__(self, batch_id, *, process_name=None, process_id=None):
         self.batch_id = batch_id
@@ -142,6 +148,8 @@ class LegacyWorkspace:
         result = bridge.request(dict(action=action, id=self.batch_id, process_name=self.process_name,
                                      process_id=self.process_id, review_version=self.review_version, **arguments))
         if action in ('open', 'reopen'):
+            if result.get('assignment_required'):
+                raise AssignedReviewerRequired(result['assignee'])
             self.review_version = result['review_version']
             self.snapshot = None
         elif action in ('pause', 'finish'):
@@ -204,13 +212,13 @@ class LegacyWorkspace:
         if position not in {document['position'] for document in self.documents(batch_id)}:
             raise WorkflowError('This document does not exist in the batch.')
 
-    def open_batch(self, batch_id):
+    def open_batch(self, batch_id, *, review_login=None):
         self.require_batch(batch_id)
-        self.request('open')
+        self.request('open', review_login=review_login)
 
-    def reopen_batch(self, batch_id):
+    def reopen_batch(self, batch_id, *, review_login=None):
         self.require_batch(batch_id)
-        self.request('reopen')
+        self.request('reopen', review_login=review_login)
 
     def reorder_pages(self, batch_id, position, order, previous_order):
         self.require_batch(batch_id)

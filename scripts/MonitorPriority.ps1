@@ -1,4 +1,4 @@
-function Get-MonitorOperator($Request, $Batch, [bool]$Unlock) {
+function Get-MonitorOperator($Request, $Batch, [ValidateSet('priority','unlock','assignment')][string]$Permission) {
     if ($Request.username -isnot [string] -or $Request.username.Length -notin (1..128) -or
         $Request.password -isnot [string] -or $Request.password.Length -notin (1..255)) {
         throw [ArgumentException]::new('Enter your isolated fixture username and password.')
@@ -12,15 +12,16 @@ INNER JOIN dbo.Applications a WITH (HOLDLOCK) ON a.IDArea=p.IDArea AND a.IDAppli
 WHERE u.UserName=@username
   AND CONVERT(varbinary(max),u.Password)=CONVERT(varbinary(max),CONVERT(nvarchar(255),@password))
   AND u.Active=1 AND p.Active=1 AND a.Active=1
-  AND ((@unlock=0 AND u.MonitorBatchChangePriority=1 AND p.MONITORBATCHCHANGEPRIORITY=1)
-       OR (@unlock=1 AND u.MonitorBatchUnlock=1 AND p.MONITORBATCHUNLOCK=1))
+  AND ((@permission=N'priority' AND u.MonitorBatchChangePriority=1 AND p.MONITORBATCHCHANGEPRIORITY=1)
+       OR (@permission=N'unlock' AND u.MonitorBatchUnlock=1 AND p.MONITORBATCHUNLOCK=1)
+       OR (@permission=N'assignment' AND u.Monitor=1 AND p.MONITOR=1 AND
+           u.MonitorAssignBatch=1 AND p.MONITORASSIGNBATCH=1))
   AND GETDATE()>=m.Validity_From AND GETDATE()<DATEADD(day,1,m.Validity_To)
   AND GETDATE()>=p.Validity_From AND GETDATE()<DATEADD(day,1,p.Validity_To)
 ORDER BY p.IDUserProfile
-'@ @{app=[int]$Batch.IDApplication; username=$Request.username; password=$Request.password; unlock=$Unlock}))
+'@ @{app=[int]$Batch.IDApplication; username=$Request.username; password=$Request.password; permission=$Permission}))
     if ($auth.Count -ne 1) {
-        $permission = if ($Unlock) { 'unlock' } else { 'priority' }
-        throw [ArgumentException]::new("An active fixture account with $permission permission for this job is required.")
+        throw [ArgumentException]::new("An active fixture account with $Permission permission for this job is required.")
     }
     return $auth[0]
 }
@@ -39,7 +40,7 @@ function Set-MonitorPriority($Request) {
         throw [ArgumentException]::new('The batch changed. Refresh Monitor before updating priority.')
     }
 
-    $actor = Get-MonitorOperator $Request $batch $false
+    $actor = Get-MonitorOperator $Request $batch 'priority'
     if ($batch.Priority -eq $Request.priority) { return @{changed=$false} }
     $cmd = New-Command @'
 UPDATE dbo.Batches SET Priority=@priority

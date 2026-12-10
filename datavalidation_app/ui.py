@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog, simpledialog, ttk
 
-from datavalidation_app.legacy import CorrectionReasonRequired, LegacyWorkspace
+from datavalidation_app.legacy import AssignedReviewerRequired, CorrectionReasonRequired, LegacyWorkspace
 from datavalidation_app.ocr_import import (
     document_ocr_text,
     reference_candidates,
@@ -13,7 +13,7 @@ from datavalidation_app.ocr_import import (
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
 from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
-from datavalidation_app.monitor import MonitorPanel
+from datavalidation_app.monitor import MonitorPanel, ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -1559,7 +1559,8 @@ class ValidationApp:
             return
         batch_id = int(selection[0])
         if self.batch_states[selection[0]] not in ("DONE", "EXPORTED"):
-            self.workspace.open_batch(batch_id)
+            if not self.acquire_review(self.workspace.open_batch, batch_id):
+                return
         self.document_drafts.clear()
         self.clear_thumbnails()
         self.thumbnail_images.clear()
@@ -1583,7 +1584,8 @@ class ValidationApp:
         if self.reopen_button.instate(("disabled",)):
             return
         mismatches = [record["position"] for record in self.records if self.has_ocr_mismatch(record)]
-        self.workspace.reopen_batch(self.batch_id)
+        if not self.acquire_review(self.workspace.reopen_batch, self.batch_id):
+            return
         if self.position not in mismatches:
             self.position = mismatches[0]
         if self.ocr_filter.get() == "Mismatch":
@@ -1591,6 +1593,18 @@ class ValidationApp:
         self.review_tabs.select(self.scan_tab)
         self.refresh("Batch reopened. Confirm the correction, then complete the batch.")
         self.entry.focus_set()
+
+    def acquire_review(self, acquire, batch_id):
+        try:
+            acquire(batch_id)
+        except AssignedReviewerRequired as error:
+            dialog = ReviewLoginDialog(self.root, {'id': batch_id, 'assignee': error.assignee})
+            if dialog.result is None:
+                return False
+            username, password = dialog.result
+            dialog.result = None
+            acquire(batch_id, review_login={'username': username, 'password': password})
+        return True
 
     def show_document(self, position):
         shared_draft = {}

@@ -1,5 +1,13 @@
 # Monitor.exe findings
 
+## Reassigning a batch
+
+Complete REA evidence `ev_6660c1ebf4fb03ec0e9a3dcca006dd1313e498ba572ac28d631ac7651cff8f1d` covers `ForService.frmAssegnaBatch` and `ForService.frmMainMonitor` in Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. `VisualizzaProfilo` (`0x0600040e`) loads `MONITORASSIGNBATCH` at IL 2948 and the separate line permission at IL 1946. `CaricaComboUtenti` (`0x06000457`) reads active users and dated profile memberships for eligible areas and sites. At IL 267 it includes DataValidation or ImageHighlighter profiles.
+
+`AbilitaFunzioni` (`0x0600045b`, assignment button at IL 3046) enables the control when a row is selected and the operator has user or line assignment permission. `AssegnaSedeUtente` (`0x06000476`) checks each selected row with `CheckRowVersion` at IL 197, reads the assignment dialog at IL 1321, and constructs the `DestUser` update at IL 2652. The separate `DestLine` clause appears at IL 2085. It logs `ASSEGNA BATCH` at IL 864–919. The traced setter only filters its update by selected IDs. Its path and row-version helper contain no explicit lock predicate.
+
+Standalone Monitor supports user assignment and clearing for an unlocked disposable batch. It verifies the acting user's current Monitor assignment permission and the target reviewer's active DataValidation profile for the job's area. It rechecks the row version and both lock fields in the update, and records one audit event in the same transaction. Changing the assignee preserves SQL status and both Jet copies. DataValidation requires the assigned fixture account to acquire or reopen the batch. Line and site reassignment and the vendor ImageHighlighter-only routing remain outside this implementation.
+
 ## Priority changes on the isolated fixture
 
 Fresh complete REA records bind the priority dialog and main form to Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4` and MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Dialog record `ev_1f90a82cb2bcac719da5f6d923c634803a9a64be93b133f2600a07a7c8b178dd` shows the values 0 through 9 in `frmCambiaPriorita.InitializeComponent` (`0x060003e6`, IL 2131–2204). Main-form record `ev_e48cdac7012493920855f069c28ceab9d41f9a71a8ebd48a89b39ca4cf9ab401` shows `MONITORBATCHCHANGEPRIORITY` in `VisualizzaProfilo` (`0x0600040e`, IL 4628). The priority handler (`0x0600043b`) loads `CAMBIA PRIORITA` at IL 932, calls `LogDB` at IL 942, and loads the batch update at IL 1058. The observed update filters by selected batch ID.
