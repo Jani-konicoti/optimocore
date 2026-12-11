@@ -173,3 +173,7 @@ Expected method-test result: the three deliberately invalid activation inputs re
 ## Sharing
 
 The ZIP, original executables, recovered source, connection strings, logs, database files, and patched DLL are ignored by Git. Coworkers reproduce those locally from the same privately supplied archive; only scripts and sanitized evidence summaries belong in this repository. A push shares a checkpoint, not a transfer of an account's remaining token allowance.
+
+## Scheduler/export evidence and combined status/site regression
+
+See [dispatch evidence and outcome boundaries](docs/EXPORT-DISPATCH.md). Run `python -m datavalidation_app.test_monitor_status_site_legacy` for a fresh isolated status/site/reviewer round trip and labeled export failure/retry evidence. Run `python scripts/Trace-ExportDispatch.py --fixture` to recheck the original Configurator registration paths and local fixture table presence. Original automatic dispatch still needs matching registration and runtime traces; standalone success/failure injection is not vendor runtime evidence.
