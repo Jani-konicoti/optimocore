@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Site / line batch filter
+
+Complete static record `ev_e842f63cb18a6f62d6f9e723686bd684dee43e3eebdba906716a8fe20b75f4a0` covers Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4` and MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. `CaricaComboSedi` (`0x06000458`) reads `Lines.Description` at IL 129 and applies an area predicate at IL 347. It reaches the search toolbar's `ComboBoxSedi` at IL 1643. `SearchingBatch` (`0x0600041c`) reads that selector at IL 3735 and 4688, compares its text with empty text at IL 3745 and 4698, and includes equality predicates on `DestLine` at IL 1677, 2036, 4241 and 6305. The reconstructed control flow skips the site predicate for an empty toolbar selection. Reproduce these anchors with `python scripts/Trace-MonitorSiteFilter.py`.
+
+Standalone Monitor lists the configured lines from the marked fixture catalog. **All sites / lines** omits the destination predicate. A selected line applies parameterized SQL equality to the stored `DestLine`. The standalone **Unassigned** choice filters for empty or NULL destinations. The site filter combines with the existing criteria and uses their paging and sorting path. The fixture listing continues to use its existing read scope. Routing, reviewer eligibility and recovery still use their existing checks.
+
 ## Site / line reassignment continuation
 
 Complete selected-type REA record **ev_304120ad81fef674e2dc735698021b1b8f7a53d05193cde8b855be738c6f4e1d** covers `ForService.frmAssegnaBatch` and `ForService.frmMainMonitor`, Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Input hash matched before/after inspection. `CaricaComboSedi` (`0x06000458`) loads `Lines.Description` at IL 129, filters by `IDAREA` at IL 347 and reads the selected profile's `LINE` at IL 560. `CaricaComboUtenti` (`0x06000457`) filters profiles by `line` at IL 346. `VisualizzaProfilo` (`0x0600040e`) reads `MONITORASSIGNBATCHLINE` at IL 1946. `AssegnaSedeUtente` (`0x06000476`) includes `DESTLINE` at IL 2085 and the `DESTUSER` update at IL 2652, with `ASSEGNA BATCH` at IL 864. The dialog labels the destination Sede. There is no evidence here for a second independent site column.

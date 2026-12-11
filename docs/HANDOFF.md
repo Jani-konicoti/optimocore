@@ -1,4 +1,13 @@
-# Team handoff - 10 December 2026
+# Team handoff - 11 December 2026
+
+## Current Rai to Henri handoff — Monitor site / line filter
+
+- Based on `80bfdb7`. **Site / line** now lists the configured fixture destinations, matches stored `Batches.DestLine` by parameterized SQL equality, and offers **All sites / lines** and **Unassigned**. It combines with Status, Client, Job, Batch ID and date range. Changes and Clear Filters return to page one. Paging and sorting keep the selection. Explore batch, Inspect job and export logs retain their existing read paths.
+- [Monitor findings](MONITOR.md#site--line-batch-filter) record the exact SHA-256, MVID and IL anchors from complete static REA record `ev_e842f63cb18a6f62d6f9e723686bd684dee43e3eebdba906716a8fe20b75f4a0`. The original reads the Lines catalog, uses DestLine equality and treats a blank toolbar selection as unrestricted. **Unassigned** is an explicit standalone choice. The vendor executable was inspected statically. Reproduce with `python scripts/Trace-MonitorSiteFilter.py`.
+- `python -m datavalidation_app.test_monitor_site_filter_legacy` passed with disposable batches **70771700**, **72857752**, **87805608**, **69088205** and **30407036**. It verified matching and nonmatching lines, unassigned, an injection-like literal, reset, combined criteria, sorted paging, and Explorer and export-log access. All 24 SQL fingerprint entries and 23 fixture files matched before and after browsing. Source **1001** was unchanged. The selector fit at the 800-pixel Monitor width in Tk.
+- Before changes, all **28** unit tests passed and routing **49356828**, assignment **53799231** and unlock/resume **30909055** passed. The first baseline attempt hit SQL startup before readiness and passed after reconnecting. The first new filter test used a routing-only actor to clear a preassigned reviewer, which correctly triggered the separate assignment permission check. The final test setup used an authorized account. No permission or recovery rules were changed.
+- After changes, all **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed. Routing **66922724**, assignment **92395146** and unlock/resume **51331554** passed again. The existing `test_monitor_legacy --filter-batch 70771700` passed the client/job, full and partial ID, date, reset, paging, sort and export-log checks.
+- **Next for Henri.** Reproduce the site filter and routing tests. Trace native **Cambia stato** on the indexed Monitor to identify permission, valid destination statuses and audit behavior. If the evidence supports a bounded fixture transition, start with one unlocked disposable batch and verify stale selections, reviewer access, and preservation of source 1001 and unpublished recovery. Then hand it off to Ilir. Scheduler/export dispatch still needs registration and outcome evidence.
 
 ## Current Ilir to Rai handoff: site / line routing implemented
 

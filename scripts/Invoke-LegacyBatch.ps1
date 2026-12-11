@@ -637,6 +637,11 @@ function Invoke-Batch($Request) {
             }
             $filters[$filter] = if ($null -eq $value) { [DBNull]::Value } else { $value }
         }
+        $siteLine = $Request.site_line
+        if ($null -ne $siteLine -and ($siteLine -isnot [string] -or $siteLine.Length -gt 255)) {
+            throw [ArgumentException]::new('Choose a valid site / line filter.')
+        }
+        $filters.site_line = if ($null -eq $siteLine) { [DBNull]::Value } else { $siteLine }
         foreach ($bound in 'date_from', 'date_to') {
             $value = $Request.$bound
             if ($null -ne $value) {
@@ -679,6 +684,7 @@ CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate
 WHERE (@status IS NULL OR Status=@status)
   AND (@client IS NULL OR Customer=@client)
   AND (@job IS NULL OR Job=@job)
+  AND (@site_line IS NULL OR b.DestLine=@site_line OR (@site_line=N'' AND b.DestLine IS NULL))
   AND (@batch_search IS NULL OR CHARINDEX(@batch_search,IDBatch)>0)
   AND (@date_from IS NULL OR dates.batch_day>=CONVERT(date,@date_from,23))
   AND (@date_to IS NULL OR dates.batch_day<=CONVERT(date,@date_to,23))
@@ -692,6 +698,8 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
             $choices = @(Read-Rows (New-Command "SELECT DISTINCT $column AS name FROM dbo.Batches WHERE $column <> N'' ORDER BY $column"))
             $result[$option.Key] = @($choices | ForEach-Object { $_.name })
         }
+        $lines = @(Read-Rows (New-Command "SELECT DISTINCT Description AS name FROM dbo.Lines WHERE Description<>N'' ORDER BY Description"))
+        $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
     if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {

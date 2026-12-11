@@ -14,6 +14,7 @@ from datavalidation_app.store import WorkflowError
 ALL_STATUSES = 'All statuses'
 ALL_CLIENTS = 'All clients'
 ALL_JOBS = 'All jobs'
+ALL_SITE_LINES = 'All sites / lines'
 PAGE_SIZE = 25
 PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
 UNASSIGNED = '— Unassigned —'
@@ -25,9 +26,10 @@ class LegacyMonitor:
     def __init__(self):
         self.bridge = LegacyWorkspace(None)
 
-    def batches(self, status=None, *, client=None, job=None, batch_search=None, date_from=None, date_to=None,
+    def batches(self, status=None, *, client=None, job=None, site_line=None, batch_search=None, date_from=None, date_to=None,
                 page=1, page_size=PAGE_SIZE, descending=False):
         return self.bridge.request('monitor-list', status=status, client=client, job=job, batch_search=batch_search,
+                                   site_line=site_line,
                                    date_from=date_from, date_to=date_to, page=page, page_size=page_size,
                                    descending=descending)
 
@@ -260,6 +262,13 @@ class MonitorPanel(ttk.Frame):
         self.batch_search = ttk.Entry(controls, width=16)
         self.batch_search.pack(side='left')
         self.batch_search.bind('<Return>', lambda _: self.refresh())
+        ttk.Label(controls, text='Site / line').pack(side='left', padx=(16, 8))
+        self.site_lines = (None, '')
+        self.site_line_filter = ttk.Combobox(controls, state='readonly', width=20,
+                                             values=(ALL_SITE_LINES, UNASSIGNED))
+        self.site_line_filter.pack(side='left')
+        self.site_line_filter.current(0)
+        self.site_line_filter.bind('<<ComboboxSelected>>', lambda _: self.refresh())
         self.table_explorer = None
         filters = ttk.Frame(self)
         filters.pack(fill='x', pady=(0, 12))
@@ -497,7 +506,7 @@ class MonitorPanel(ttk.Frame):
         self.zip_intake_view.refresh()
 
     def clear_filters(self):
-        for selector in (self.status_filter, self.client_filter, self.job_filter):
+        for selector in (self.status_filter, self.client_filter, self.job_filter, self.site_line_filter):
             selector.current(0)
         for entry in (self.batch_search, self.date_from, self.date_to):
             entry.delete(0, 'end')
@@ -507,6 +516,19 @@ class MonitorPanel(ttk.Frame):
         self.descending = not self.descending
         self.table.heading('id', text='Batch ID ↓' if self.descending else 'Batch ID ↑')
         self.refresh()
+
+    def set_site_line_choices(self, catalog, chosen):
+        lines = list(catalog)
+        if chosen and chosen not in lines:
+            lines.append(chosen)
+        labels = []
+        for label in (ALL_SITE_LINES, UNASSIGNED):
+            while label in lines:
+                label += ' (filter)'
+            labels.append(label)
+        self.site_lines = (None, '', *lines)
+        self.site_line_filter.configure(values=(*labels, *lines))
+        self.site_line_filter.current(self.site_lines.index(chosen))
 
     def refresh(self, page=1):
         has_next = False
@@ -518,8 +540,10 @@ class MonitorPanel(ttk.Frame):
             self.table.heading('date', text=date_name)
             client = self.client_filter.get()
             job = self.job_filter.get()
+            site_line = self.site_lines[max(0, self.site_line_filter.current())]
             filters = dict(status=wanted, client=client if client.strip() and client != ALL_CLIENTS else None,
                            job=job if job.strip() and job != ALL_JOBS else None,
+                           site_line=site_line,
                            batch_search=self.batch_search.get().strip() or None,
                            date_from=self.date_from.get().strip() or None,
                            date_to=self.date_to.get().strip() or None)
@@ -536,6 +560,7 @@ class MonitorPanel(ttk.Frame):
             self.status_filter.configure(values=(ALL_STATUSES, *states))
             self.client_filter.configure(values=(ALL_CLIENTS, *result['clients']))
             self.job_filter.configure(values=(ALL_JOBS, *result['jobs']))
+            self.set_site_line_choices(result['site_lines'], site_line)
             self.table.delete(*self.table.get_children())
             self.visible_batches = {str(batch['id']): batch for batch in result['batches']}
             for batch in result['batches']:

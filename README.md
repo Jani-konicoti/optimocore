@@ -116,7 +116,9 @@ Use **Batch ID contains** to search for a full or partial ID. Press **Enter** or
 
 Enter either or both dates in **From** and **Through** as `YYYY-MM-DD`. Both endpoints are inclusive. When **EXPORTED** is selected, the range uses the UTC export date. Other status selections use the stored insertion date. The date column shows the date used by the filter.
 
-Click **Clear Filters** to reset Status, Client, Job, Batch ID and both dates, and reload the batch list.
+Use **Site / line** to match a configured destination against the batch's stored site or line. **Unassigned** shows batches without a destination and **All sites / lines** removes the destination filter. The selection combines with the other filters and stays selected during paging and sorting.
+
+Click **Clear Filters** to reset Status, Client, Job, Batch ID, Site / line and both dates, and reload the batch list.
 
 Use **Previous** and **Next** below the list to move through the filtered results. **Rows per page** offers 2, 10, 25, 50 or 100, with 25 as the default. Changing the size returns to the first page and keeps the active filters. Refresh and filter changes also return to the first page.
 
