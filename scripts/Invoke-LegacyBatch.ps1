@@ -618,6 +618,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
+    if ($Request.action -eq 'monitor-set-status') { return Set-MonitorStatus $Request }
     if ($Request.action -eq 'monitor-unlock') { return Unlock-MonitorBatch $Request }
     if ($Request.action -eq 'monitor-assign') { return Set-MonitorAssignee $Request }
     if ($Request.action -eq 'monitor-route') { return Set-MonitorRoute $Request }
@@ -1398,7 +1399,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-set-priority','monitor-set-status','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
