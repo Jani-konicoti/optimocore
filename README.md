@@ -35,7 +35,9 @@ Check **Windows OCR** before choosing **Import TIFFs by Barcode** to prefill a r
 
 Run `python -m datavalidation_app --legacy-fixture new-fields` to try a synthetic job with a **Document type** dropdown and a shared **Batch date** in `DD/MM/YYYY` format. Confirm a type for each document and the date once for the batch. Pause to publish your confirmed values, then reopen the printed batch ID with `--legacy-fixture`. Run `python -m datavalidation_app.test_job_fields` to verify the workflow on a fresh isolated batch.
 
-Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try dates per document and a dropdown shared across the batch, alongside the existing reference, document type and shared batch date. **Document date** uses `YYYY-MM-DD`; **Batch category (shared batch)** offers Standard/Urgent. Each document keeps its own date, while confirming the category updates the one shared field seen from every document. All required fields must be confirmed before completion. These are metadata-defined required list/date fields in the isolated fixture; optional fields and other field types remain separate. Test with `python -m datavalidation_app.test_field_scopes_legacy`.
+Run `python -m datavalidation_app --legacy-fixture new-field-scopes` to try dates per document and a dropdown shared across the batch, alongside the existing reference, document type and shared batch date. **Document date** uses `YYYY-MM-DD`; **Batch category (shared batch)** offers Standard/Urgent. Each document keeps its own date, while confirming the category updates the one shared field seen from every document. All required fields must be confirmed before completion. Test with `python -m datavalidation_app.test_field_scopes_legacy`.
+
+Run `python -m datavalidation_app --legacy-fixture new-optional-fields` to try optional text, list, date and number fields alongside a required reference. Leave optional fields blank or confirm a value using the field's configured rules. To clear a saved optional value, empty it (or select the blank list choice) and confirm. Pause or complete to publish. Test with `python -m datavalidation_app.test_optional_fields_legacy`.
 
 Run `python -m datavalidation_app --legacy-fixture new-text-fields` to try required text alongside the reference, document type and shared batch date. Enter a separate **Document note** of up to 24 characters for each document and one shared **Batch note** of up to 16 characters. Both accept nonblank, single-line text. Pause or complete to publish the fields. Run `python -m datavalidation_app.test_text_fields_legacy` to verify validation, persistence and export on a disposable batch.
 
@@ -137,6 +139,8 @@ For site/line routing, choose **Assign site/line** on an unlocked disposable bat
 Monitor is scoped to the synthetic fixture. `python -m datavalidation_app.test_monitor_priority_legacy` verifies the priority action, permission and lock checks, and audit. `python -m datavalidation_app.test_monitor_legacy` checks a new disposable clone through DONE, PDF export and EXPORTED. `python -m datavalidation_app.test_monitor_legacy --filter-batch BATCH_ID` checks Status, Client, Job, batch ID and date range on an existing exported fixture batch. `python -m unittest datavalidation_app.test_monitor -v` checks missing, malformed and mismatched logs and path handling without SQL.
 
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.
+
+Choose **Sessions** in Monitor, enter inclusive **From** and **Through** dates in `YYYY-MM-DD`, and optionally enter an exact user or site/line. **Search** shows the process, user, SQL start/end times, site/line and duration in seconds. Select rows to export that selection, or leave the table unselected to export all displayed results. Test with `python -m datavalidation_app.test_monitor_sessions_legacy`.
 
 ### Watched ZIP intake
 

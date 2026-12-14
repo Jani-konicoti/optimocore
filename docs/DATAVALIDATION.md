@@ -1,5 +1,9 @@
 # DataValidation.exe findings
 
+## Optional configured fields
+
+Standalone DataValidation respects `FRequired` on supported list, date, text and number definitions. An optional blank can remain unconfirmed at completion. Entered values use the same field validation as required values. Confirming a blank clears a saved optional value in the working Jet copy. The primary reference and explicit missing-reference approval retain their existing rules. The fixture requires confirmation for any stored nonblank pending field. This behavior is verified by `test_optional_fields_legacy` on the standalone SQL/Jet path.
+
 ## Scan preview rotation
 
 In the hash-checked DataValidation build (SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`), the right, 180° and left controls in `ForService.frmImageBrowser` (`0x060000fd`, `0x060000fe`, `0x060000ff`) reach `RotateImage`. See complete REA record `ev_5105b82eeed1537cbe4a12d9765cbe7bfd96d025a81cea0afcbf62c4fea58b5f`. In `ForService.frmMainDV`, `RotateImage` (`0x06000305`) reaches annotation rotation at IL 1183 and viewer rotation at IL 3725. `InizializzaLavorazione` (`0x0600029a`, IL 1586) reads the `SAVEROTATIONINDV` literal, and the captured build includes TIFF/PDF write paths. See record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046`.

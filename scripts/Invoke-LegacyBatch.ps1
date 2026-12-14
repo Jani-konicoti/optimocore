@@ -185,7 +185,7 @@ function Assert-WorkflowStatuses($Statuses) {
     }
 }
 
-function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates, [bool]$WithSetRight) {
+function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates, [bool]$WithSetRight, [bool]$WithOptionalFields) {
     $pre = ''
     $post = ''
     $withFill = $WithPicker -and $WithMultipleFields
@@ -234,10 +234,10 @@ UNION ALL
 SELECT @app,IDDocument,Serial+1,N'BOX_CODE',N'Box code',N'Three-digit synthetic box code',N'R',N'^[0-9]{3}$',1,1,1,3,N'',N'',N'',N'',0,0,N''
 FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+1,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,1,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
+SELECT @app,IDDocument,Serial+1,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,@required,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
 FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+2,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,1,10,N'',N'',N'',N'',0,1,N''
+SELECT @app,IDDocument,Serial+2,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,@required,10,N'',N'',N'',N'',0,1,N''
 FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+3,N'DOCUMENT_DATE',N'Document date',N'Synthetic per-document date',N'D',N'YYYY-MM-DD',1,1,1,10,N'',N'',N'',N'',1,0,N''
@@ -246,13 +246,13 @@ UNION ALL
 SELECT @app,IDDocument,Serial+4,N'BATCH_CATEGORY',N'Batch category',N'Synthetic shared batch list',N'L',N'',1,1,1,20,N'',N'',N'',N'',0,1,N'Standard~Urgent'
 FROM dbo.Fields WHERE @withFieldScopes=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+3,N'DOCUMENT_NOTE',N'Document note',N'Synthetic required document text',N'S',N'',1,1,1,24,N'',N'',N'',N'',1,0,N''
+SELECT @app,IDDocument,Serial+3,N'DOCUMENT_NOTE',N'Document note',N'Synthetic document text',N'S',N'',1,1,@required,24,N'',N'',N'',N'',1,0,N''
 FROM dbo.Fields WHERE @withTextFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+4,N'BATCH_NOTE',N'Batch note',N'Synthetic required batch text',N'S',N'',1,1,1,16,N'',N'',N'',N'',0,1,N''
+SELECT @app,IDDocument,Serial+4,N'BATCH_NOTE',N'Batch note',N'Synthetic batch text',N'S',N'',1,1,@required,16,N'',N'',N'',N'',0,1,N''
 FROM dbo.Fields WHERE @withTextFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+1,N'DOCUMENT_AMOUNT',N'Document amount',N'Synthetic required decimal number',N'N',N'',1,1,1,8,N'',N'',N'',N'',1,0,N''
+SELECT @app,IDDocument,Serial+1,N'DOCUMENT_AMOUNT',N'Document amount',N'Synthetic decimal number',N'N',N'',1,1,@required,8,N'',N'',N'',N'',1,0,N''
 FROM dbo.Fields WHERE @withNumericFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+1,N'DOCUMENT_NUMBER',N'Document number',N'Synthetic fixed-length document number',N'N',N'',1,1,1,9,N'M',N'',N'',N'',1,0,N''
@@ -270,7 +270,7 @@ FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFEREN
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
         withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields; withFieldScopes=$WithFieldScopes;
         withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
-        withCompactDates=$WithCompactDates;
+        withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields);
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done
     }
@@ -618,6 +618,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-status-history') { return Read-MonitorStatusHistory ([string]$Request.id) }
+    if ($Request.action -eq 'monitor-sessions') { return Read-MonitorSessions $Request }
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
     if ($Request.action -eq 'monitor-set-status') { return Set-MonitorStatus $Request }
     if ($Request.action -eq 'monitor-status-options') { return Read-MonitorStatusOptions $Request }
@@ -705,7 +706,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
         $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -754,10 +755,11 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
             New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow `
                 ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') `
                 ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill') `
-                ($Request.action -in 'create-fields','create-field-scopes','create-text-fields') `
-                ($Request.action -eq 'create-field-scopes') ($Request.action -eq 'create-text-fields') `
-                ($Request.action -eq 'create-numeric-fields') ($Request.action -in 'create-numeric-codes','create-setright') `
-                ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright')
+                ($Request.action -in 'create-fields','create-field-scopes','create-text-fields','create-optional-fields') `
+                ($Request.action -eq 'create-field-scopes') ($Request.action -in 'create-text-fields','create-optional-fields') `
+                ($Request.action -in 'create-numeric-fields','create-optional-fields') ($Request.action -in 'create-numeric-codes','create-setright') `
+                ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright') `
+                ($Request.action -eq 'create-optional-fields')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
@@ -840,7 +842,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             ($fields[0].OnCheck -and -not $fill)) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
-        if ($field.CharType -ceq 'L' -and ([bool]$field.DocField -xor [bool]$field.BatchField) -and $field.FRequired) {
+        if ($field.CharType -ceq 'L' -and ([bool]$field.DocField -xor [bool]$field.BatchField)) {
             $choices = ([string]$field.List).Split('~')
             if ($field.MaxLength -notin (1..255) -or @($choices | Where-Object {
                 -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
@@ -849,22 +851,22 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             }
             $options[$field.IDField] = $choices
         } elseif ($field.CharType -ceq 'D' -and ([bool]$field.DocField -xor [bool]$field.BatchField) -and
-            $field.FRequired -and $field.Picture -cin 'DD/MM/YYYY','YYYY-MM-DD','DDMMYY','YYYY' -and
+            $field.Picture -cin 'DD/MM/YYYY','YYYY-MM-DD','DDMMYY','YYYY' -and
             $field.MaxLength -eq $field.Picture.Length) {
             $dateFormats[$field.IDField] = $field.Picture.Replace('D','d').Replace('Y','y')
         } elseif ($field.CharType -ceq 'S') {
-            if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or -not $field.FRequired -or
+            if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or
                 $field.MaxLength -notin (1..255) -or $field.FixedLength -or $field.Uppercase -or $field.Picture -or $field.List) {
-                throw [ArgumentException]::new('Text fields require one scope, a maximum length of 1 to 255, and plain required text settings.')
+                throw [ArgumentException]::new('Text fields require one scope, a maximum length of 1 to 255, and plain text settings.')
             }
         } elseif ($field.CharType -ceq 'N') {
-            if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or -not $field.FRequired -or
+            if ((-not ([bool]$field.DocField -xor [bool]$field.BatchField)) -or
                 $field.MaxLength -notin (1..255) -or $field.Picture -or $field.List -or
                 ($field.FixedLength -and ($field.FixedLength -notin (1..$field.MaxLength) -or $field.Decimals -ne 0)) -or
                 $field.Decimals -isnot [int] -or $field.Decimals -lt 0 -or
                 ($field.Decimals -gt 0 -and ($field.DecimalSeparator -cnotin ',', '.' -or
                     $field.Decimals + 2 -gt $field.MaxLength))) {
-                throw [ArgumentException]::new('The required number has unsupported length, precision, separator or field settings.')
+                throw [ArgumentException]::new('The number has unsupported length, precision, separator or field settings.')
             }
             $numberFormats[$field.IDField] = @{decimals=$field.Decimals; separator=[string]$field.DecimalSeparator}
             if ($field.FixedLength) {
@@ -991,6 +993,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 throw [ArgumentException]::new('The missing-reference review state is inconsistent.')
             }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
+                required=([bool]$field.FRequired -or $field.Name -ceq 'REFERENCE');
                 batch_field=[bool]$field.BatchField; options=$options[$field.IDField]; date_format=$dateFormats[$field.IDField];
                 text_max_length=$(if ($field.CharType -ceq 'S') { [int]$field.MaxLength });
                 number_format=$numberFormats[$field.IDField];
@@ -999,7 +1002,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 ocr_value=[string]$entries[0].OCRValue
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
         })
-        $status = if ($items | Where-Object status -ne 0) { 1 } else { 0 }
+        $status = if ($items | Where-Object { $_.status -ne 0 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
         $ocrOutcome = if ($imported -and $documentId -le $initialDocuments) {
             $recognized = $items[0].ocr_value
             if ($recognized -cmatch '^[0-9]{4}$') { 'Prefilled' }
@@ -1203,6 +1206,7 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             return @{}
         }
         'confirm' {
+            if ($Request.value -isnot [string]) { throw [ArgumentException]::new('Enter a field value.') }
             $value = [string]$Request.value
             $message = Get-HookMessage $pre $value
             $row = $documents | Where-Object position -eq ([int]$Request.position)
@@ -1245,7 +1249,10 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 }
                 $value = [string]$selected.code
             }
-            if ($target.options) {
+            $blankOptional = -not $target.required -and $value -ceq ''
+            if ($blankOptional) {
+                # Keep the same Jet write path when clearing a saved optional value.
+            } elseif ($target.options) {
                 if ($value -cnotin $target.options) {
                     return @{error='Choose a value from the configured list.'; field_message=$message}
                 }
@@ -1261,7 +1268,8 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             } elseif ($target.text_max_length) {
                 if ([string]::IsNullOrWhiteSpace($value) -or $value.Length -gt $target.text_max_length -or
                     $value -match '[\p{Cc}\p{Zl}\p{Zp}]') {
-                    return @{error=('Enter required text on one line (maximum {0} characters).' -f $target.text_max_length); field_message=$message}
+                    $textKind = if ($target.required) { 'required ' } else { '' }
+                    return @{error=('Enter {0}text on one line (maximum {1} characters).' -f $textKind,$target.text_max_length); field_message=$message}
                 }
             } elseif ($target.number_format) {
                 $format = $target.number_format
@@ -1319,7 +1327,8 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 }
                 $updates += @{field=$boxField; value=$boxValue; status=0}
             }
-            foreach ($destinationId in $target.setright_targets) {
+            $destinations = if (-not $blankOptional) { $target.setright_targets }
+            foreach ($destinationId in $destinations) {
                 # The ordinary confirmation already saves a self-target and its normalized input.
                 if ($destinationId -eq $target.id) { continue }
                 $destination = $row.fields | Where-Object id -eq $destinationId
@@ -1399,9 +1408,9 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    $withoutBatch = $request.action -in 'monitor-list','monitor-zip-intake','record-zip-intake'
+    $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-batch','monitor-job','monitor-status-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-batch','monitor-job','monitor-status-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

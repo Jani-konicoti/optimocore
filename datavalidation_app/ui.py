@@ -1362,6 +1362,9 @@ class ValidationApp:
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
+            optional = not field.get("required", True)
+            if optional:
+                label += " (optional)"
             if field.get("batch_field"):
                 label += " (shared batch)"
             if field.get("date_format"):
@@ -1379,8 +1382,9 @@ class ValidationApp:
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )
             if field.get("options"):
+                choices = ("", *field["options"]) if optional else field["options"]
                 entry = ttk.Combobox(
-                    self.multi_editor, textvariable=value, values=field["options"],
+                    self.multi_editor, textvariable=value, values=choices,
                     width=12, state="readonly" if editable else "disabled",
                 )
             else:
@@ -1393,7 +1397,9 @@ class ValidationApp:
                 "<Return>",
                 lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
             )
-            status = "Confirmed" if field["status"] == 0 else "Pending"
+            status = "Blank" if optional and field["value"] == "" else (
+                "Confirmed" if field["status"] == 0 else "Pending"
+            )
             ttk.Label(self.multi_editor, text=status).grid(
                 row=row, column=2, sticky="w", padx=8
             )
@@ -1421,11 +1427,12 @@ class ValidationApp:
                 if key != field_id
             }
         )
-        targets = self.setright_targets[field_id]
+        value = self.field_inputs[field_id].get()
+        targets = self.setright_targets[field_id] if value else ()
         options = {"field_id": field_id}
         if targets:
             options["setright_drafts"] = {key: drafts[key] for key in targets if key != field_id}
-        saved, field_message = self.confirm_value(self.field_inputs[field_id].get(), **options)
+        saved, field_message = self.confirm_value(value, **options)
         if not saved:
             self.field_buttons[field_id].focus_set()
             return

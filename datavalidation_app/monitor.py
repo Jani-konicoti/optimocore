@@ -42,6 +42,10 @@ class LegacyMonitor:
     def status_history(self, batch_id):
         return self._inspect(batch_id, 'monitor-status-history')['entries']
 
+    def sessions(self, date_from, date_to, *, username='', line=''):
+        return self.bridge.request('monitor-sessions', date_from=date_from, date_to=date_to,
+                                   username=username, line=line)['entries']
+
     def zip_intake(self):
         return self.bridge.request('monitor-zip-intake')['archives']
 
@@ -315,6 +319,7 @@ class MonitorPanel(ttk.Frame):
         self.explorer_window = None
         self.job_window = None
         self.status_history_window = None
+        self.sessions_window = None
         self.zip_intake_window = None
         self.page = 1
         self.descending = False
@@ -385,6 +390,8 @@ class MonitorPanel(ttk.Frame):
         self.log_button.pack(side='left')
         self.zip_intake_button = ttk.Button(actions, text='ZIP intake', command=self.open_zip_intake)
         self.zip_intake_button.pack(side='left', padx=8)
+        self.sessions_button = ttk.Button(actions, text='Sessions', command=self.open_sessions)
+        self.sessions_button.pack(side='left')
         mutations = ttk.Frame(self)
         mutations.pack(fill='x', pady=(0, 8))
         self.priority_button = ttk.Button(mutations, text='Change priority', command=self.change_priority, state='disabled')
@@ -628,6 +635,19 @@ class MonitorPanel(ttk.Frame):
         for entry in entries:
             table.insert('', 'end', values=tuple(entry[key] for key in columns))
         table.focus_set()
+
+    def open_sessions(self):
+        from datavalidation_app.monitor_sessions import SessionsPanel
+
+        if self.sessions_window is not None and self.sessions_window.winfo_exists():
+            self.sessions_window.lift()
+            return
+        self.sessions_window = tk.Toplevel(self)
+        self.sessions_window.title('Monitor sessions')
+        self.sessions_window.geometry('850x460')
+        self.sessions_window.minsize(700, 350)
+        self.sessions_view = SessionsPanel(self.sessions_window, self.monitor)
+        self.sessions_view.pack(fill='both', expand=True)
 
     def open_zip_intake(self):
         from datavalidation_app.monitor_zip_intake import ZipIntakePanel

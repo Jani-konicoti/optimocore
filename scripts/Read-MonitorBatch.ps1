@@ -42,6 +42,33 @@ FROM dbo.Batches WHERE IDBatch=@id
     return @{batch=$batch; directory=$directory}
 }
 
+function Read-MonitorSessions($Request) {
+    $from = $through = [datetime]::MinValue
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $style = [Globalization.DateTimeStyles]::None
+    if (-not [datetime]::TryParseExact([string]$Request.date_from,'yyyy-MM-dd',$culture,$style,[ref]$from) -or
+        -not [datetime]::TryParseExact([string]$Request.date_to,'yyyy-MM-dd',$culture,$style,[ref]$through) -or
+        $from.Year -lt 1753 -or $through -lt $from) {
+        throw [ArgumentException]::new('Enter a valid From and Through date in YYYY-MM-DD order.')
+    }
+    foreach ($filter in @($Request.username,$Request.line)) {
+        if ($filter -isnot [string] -or $filter.Length -gt 128 -or $filter -match '[\x00-\x1F\x7F]') {
+            throw [ArgumentException]::new('Enter a user and line of up to 128 characters each, or leave them blank.')
+        }
+    }
+    $entries = @(Read-Rows (New-Command @'
+SELECT COALESCE(ProcessName,N'') AS process, COALESCE(UserName,N'') AS actor,
+       CONVERT(varchar(33),StartTime,126) AS started,
+       COALESCE(CONVERT(varchar(33),EndTime,126),'') AS ended,
+       COALESCE(Line,N'') AS line, COALESCE(CONVERT(varchar(16),Duration),'') AS seconds
+FROM dbo.Operations
+WHERE Activity=N'SESSIONE' AND StartTime>=@from AND CONVERT(date,StartTime)<=@through
+  AND (@username=N'' OR UserName=@username) AND (@line=N'' OR Line=@line)
+ORDER BY StartTime, IDOperation
+'@ @{from=$from; through=$through; username=$Request.username; line=$Request.line}))
+    return @{entries=$entries}
+}
+
 function Read-MonitorStatusHistory([string]$BatchId) {
     $selection = Read-MonitorBatchHeader $BatchId
     $rows = @(Read-Rows (New-Command @'

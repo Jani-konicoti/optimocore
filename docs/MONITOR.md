@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Sessions search and CSV
+
+Existing REA record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` covers Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Its `btnCercaSessioni_Click` (`0x060004b8`) reads process, user, start/end, line and duration from Operations. The earlier native checkpoint verifies finding sessions and exporting a selection in the isolated candidate. [Original Sessions checks](HANDOFF.md#25-november-checkpoint--sessions-csv-diagnosis-and-candidate)
+
+Standalone **Sessions** reads `SESSIONE` entries from the marked fixture using inclusive SQL start dates and optional exact user/line filters. It exports the displayed results or selected rows to a new UTF-8 CSV. Start and end times use stored SQL time and durations use seconds. Export does not overwrite an existing CSV. Spreadsheet formula-like values are escaped. Fixture acceptance is available through `test_monitor_sessions_legacy`.
+
 ## Batch status history
 
 Two complete static REA records cover Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Entry record `ev_72788275377ef12d9e37859e7cda09798244e05a3647539c405d77931e75d187` shows `frmModificaBatch.ButtonHistory_Click` (`0x06000829`) passing the batch name and working path at IL 12–17 and 71–76, then opening the dialog at IL 106. Reader record `ev_a7bafc3a8af290caee7f2d2ee181b362b89df131782bc87885ebf5c86cae1553` shows `frmHistory_Shown` (`0x06000409`) issuing `SELECT * FROM History;` at IL 55–60 and binding the result at IL 88. `EseguiOleSql` (`0x0600040a`) uses an OleDb adapter, fills the data at IL 310, and references the batch editor connection at IL 359–374 and 463–478. This is the native Jet batch history reader. Reproduce both records using the pinned REA CLI's `inspect-managed-members` on the exact-hash Monitor with `--type ForService.frmModificaBatch` and, separately, `--type ForService.frmHistory --type ForService.frmMainMonitor`.
