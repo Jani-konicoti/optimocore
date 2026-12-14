@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Storici priority archive
+
+Exact-build Monitor record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` covers SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. `DBCaricaComboApplicazioni` (`0x06000419`) includes custom archive sources. `DBCaricaComboCampiStoriciEsterni` (`0x06000415`) resolves the selected source. `ButtonRicercaStorico_Click` (`0x06000479`) loads the historical rows. The earlier native check exercised **REA Batch Priority Audit** and exported its two rows. [Native acceptance](HANDOFF.md#25-november-checkpoint--storici-priority-audit-job)
+
+Standalone Monitor's **Storici** searches the existing `dbo.ReaBatchPriorityHistory` view inherited by the marked SQL/Jet fixture. The fixed query is scoped to `REA-BATCH-001` and `CAMBIA PRIORITA`. Both dates and the exact actor filter are optional. Dates are inclusive and apply to the recorded SQL time. The table and CSV show batch ID, activity, user, recorded time, and status. This source records status alongside the priority operation. It has no old or new priority columns. The CSV uses the standalone comma-delimited format with ISO timestamps, supports all displayed rows or a selection, and reuses the Sessions file protections. The two original fixture rows match the retained native CSV at its one-second timestamp precision.
+
 ## Sessions search and CSV
 
 Existing REA record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` covers Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. Its `btnCercaSessioni_Click` (`0x060004b8`) reads process, user, start/end, line and duration from Operations. The earlier native checkpoint verifies finding sessions and exporting a selection in the isolated candidate. [Original Sessions checks](HANDOFF.md#25-november-checkpoint--sessions-csv-diagnosis-and-candidate)

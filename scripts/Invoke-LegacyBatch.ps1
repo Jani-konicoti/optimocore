@@ -620,6 +620,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-status-history') { return Read-MonitorStatusHistory ([string]$Request.id) }
     if ($Request.action -eq 'monitor-batch-history') { return Read-MonitorBatchHistory ([string]$Request.id) }
     if ($Request.action -eq 'monitor-sessions') { return Read-MonitorSessions $Request }
+    if ($Request.action -eq 'monitor-storici') { return Read-MonitorStorici $Request }
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
     if ($Request.action -eq 'monitor-set-status') { return Set-MonitorStatus $Request }
     if ($Request.action -eq 'monitor-status-options') { return Read-MonitorStatusOptions $Request }
@@ -1409,9 +1410,9 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-zip-intake','record-zip-intake'
+    $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

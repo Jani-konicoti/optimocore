@@ -69,6 +69,39 @@ ORDER BY StartTime, IDOperation
     return @{entries=$entries}
 }
 
+function Read-MonitorStorici($Request) {
+    $from = [datetime]::new(1753,1,1)
+    $through = [datetime]::new(9999,12,31)
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $style = [Globalization.DateTimeStyles]::None
+    if (($Request.date_from -ne '' -and -not [datetime]::TryParseExact(
+            [string]$Request.date_from,'yyyy-MM-dd',$culture,$style,[ref]$from)) -or
+        ($Request.date_to -ne '' -and -not [datetime]::TryParseExact(
+            [string]$Request.date_to,'yyyy-MM-dd',$culture,$style,[ref]$through)) -or
+        $from.Year -lt 1753 -or $through -lt $from) {
+        throw [ArgumentException]::new('Enter valid From and Through dates in YYYY-MM-DD order, or leave them blank.')
+    }
+    if ($Request.username -isnot [string] -or $Request.username.Length -gt 128 -or
+        $Request.username -match '[\x00-\x1F\x7F]') {
+        throw [ArgumentException]::new('Enter a user of up to 128 characters, or leave it blank.')
+    }
+    $view = New-Command "SELECT OBJECT_ID(N'dbo.ReaBatchPriorityHistory',N'V')"
+    try {
+        if ($view.ExecuteScalar() -is [DBNull]) {
+            throw [ArgumentException]::new('The REA Batch Priority Audit archive is unavailable in this fixture.')
+        }
+    } finally { $view.Dispose() }
+    $entries = @(Read-Rows (New-Command @'
+SELECT IDBatch AS batch_id, Activity AS activity, COALESCE(UserName,N'') AS actor,
+       CONVERT(varchar(33),TimeStampOp,126) AS timestamp, COALESCE(Status,N'') AS status
+FROM dbo.ReaBatchPriorityHistory
+WHERE IDBatch=N'REA-BATCH-001' AND Activity=N'CAMBIA PRIORITA' AND TimeStampOp>=@from
+  AND CONVERT(date,TimeStampOp)<=@through AND (@username=N'' OR UserName=@username)
+ORDER BY TimeStampOp, UserName, Status
+'@ @{from=$from; through=$through; username=$Request.username}))
+    return @{entries=$entries}
+}
+
 function Read-MonitorStatusHistory([string]$BatchId) {
     $selection = Read-MonitorBatchHeader $BatchId
     $rows = @(Read-Rows (New-Command @'

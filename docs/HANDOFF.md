@@ -1,5 +1,14 @@
 # Team handoff - 14 December 2026
 
+## Current handoff to Ilir — Storici priority archive
+
+- Started from `f568e9f` and committed the previously verified Jet **Batch history** separately as `d30f62f`.
+- Monitor **Storici** searches one known source, **REA Batch Priority Audit**, through the existing `dbo.ReaBatchPriorityHistory` view in the marked document fixture. It uses optional inclusive date bounds and an exact user filter. It shows batch ID, activity, user, recorded SQL time and status. Both CSV modes use the same export protections as Sessions.
+- `python -m datavalidation_app.test_monitor_storici_legacy` passed with marked fixture rows. It checked both date endpoints and open-ended ranges, user filtering, exclusion of other batches and activities, full and selected CSV, and empty/invalid searches. It preserved all **29** SQL fingerprint entries and **3** source files while browsing/exporting. The test removed its synthetic audit rows and the original fingerprints matched.
+- Compared the two existing archive rows for 25 November with the retained native Storici CSV. All five fields matched at one-second timestamp precision. Standalone CSV uses comma delimiters and ISO timestamps. The original source, REA anchors and export behavior are recorded in [Monitor findings](MONITOR.md#storici-priority-archive).
+- Sessions search and CSV, Jet Batch history (**97974099**, empty/missing table **39860243**), and SQL Status history (**24657146**, empty **69974359**) passed. All **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed. Source batch **1001** matched.
+- **Next for Ilir.** Reproduce `test_monitor_storici_legacy` and `test_monitor_batch_history_legacy`. The fixture archive has one fixed source. Additional archive sources need their own evidence and explicit queries.
+
 ## Monitor published Jet batch history
 
 - Started from `f568e9f`. **Batch history** now reads the selected fixture batch's published Jet `History` table in read mode and shows operation, recorded time, station and user. It shares the batch explorer's published-file and SQL row-version checks. **Status history** remains the separate SQL audit view. The exact-build vendor reader and the confirmed fixture columns are documented in [Monitor findings](MONITOR.md#batch-status-history).

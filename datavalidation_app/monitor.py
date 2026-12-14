@@ -49,6 +49,10 @@ class LegacyMonitor:
         return self.bridge.request('monitor-sessions', date_from=date_from, date_to=date_to,
                                    username=username, line=line)['entries']
 
+    def storici(self, date_from='', date_to='', *, username=''):
+        return self.bridge.request('monitor-storici', date_from=date_from, date_to=date_to,
+                                   username=username)['entries']
+
     def zip_intake(self):
         return self.bridge.request('monitor-zip-intake')['archives']
 
@@ -324,6 +328,7 @@ class MonitorPanel(ttk.Frame):
         self.status_history_window = None
         self.batch_history_window = None
         self.sessions_window = None
+        self.storici_window = None
         self.zip_intake_window = None
         self.page = 1
         self.descending = False
@@ -399,6 +404,8 @@ class MonitorPanel(ttk.Frame):
         self.zip_intake_button.pack(side='left', padx=8)
         self.sessions_button = ttk.Button(actions, text='Sessions', command=self.open_sessions)
         self.sessions_button.pack(side='left')
+        self.storici_button = ttk.Button(actions, text='Storici', command=self.open_storici)
+        self.storici_button.pack(side='left', padx=(8, 0))
         mutations = ttk.Frame(self)
         mutations.pack(fill='x', pady=(0, 8))
         self.priority_button = ttk.Button(mutations, text='Change priority', command=self.change_priority, state='disabled')
@@ -687,6 +694,19 @@ class MonitorPanel(ttk.Frame):
         self.sessions_window.minsize(700, 350)
         self.sessions_view = SessionsPanel(self.sessions_window, self.monitor)
         self.sessions_view.pack(fill='both', expand=True)
+
+    def open_storici(self):
+        from datavalidation_app.monitor_sessions import StoriciPanel
+
+        if self.storici_window is not None and self.storici_window.winfo_exists():
+            self.storici_window.lift()
+            return
+        self.storici_window = tk.Toplevel(self)
+        self.storici_window.title('Monitor Storici')
+        self.storici_window.geometry('850x460')
+        self.storici_window.minsize(700, 350)
+        self.storici_view = StoriciPanel(self.storici_window, self.monitor)
+        self.storici_view.pack(fill='both', expand=True)
 
     def open_zip_intake(self):
         from datavalidation_app.monitor_zip_intake import ZipIntakePanel

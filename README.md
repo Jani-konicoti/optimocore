@@ -144,6 +144,8 @@ Select a row in Monitor and choose **Batch history** to see operation, recorded 
 
 Choose **Sessions** in Monitor, enter inclusive **From** and **Through** dates in `YYYY-MM-DD`, and optionally enter an exact user or site/line. **Search** shows the process, user, SQL start/end times, site/line and duration in seconds. Select rows to export that selection, or leave the table unselected to export all displayed results. Test with `python -m datavalidation_app.test_monitor_sessions_legacy`.
 
+Choose **Storici** to search the fixture's **REA Batch Priority Audit** archive. Leave dates blank for all dates, or enter inclusive bounds and an optional exact user. Export all displayed results or select specific rows for CSV. Test with `python -m datavalidation_app.test_monitor_storici_legacy`.
+
 ### Watched ZIP intake
 
 With the isolated SQL/Jet fixture running, start `python -m datavalidation_app --watch-zip-folder "C:\path\to\drop"`. Drop a ZIP containing TIFFs into the existing folder. For large copies, use a temporary extension and rename to `.zip` when the copy finishes. Each ZIP produces a `READY` batch, with one document per TIFF and references pending review. Use the printed batch ID with `--legacy-fixture` or find it in Monitor. Press **Ctrl+C** to stop watching.

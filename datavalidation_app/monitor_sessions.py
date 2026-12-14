@@ -1,4 +1,4 @@
-"""Search the local fixture's session audit and export the displayed rows."""
+"""Read-only Monitor searches with CSV export."""
 
 import csv
 from datetime import date
@@ -8,11 +8,16 @@ from tkinter import filedialog, ttk
 from datavalidation_app.store import WorkflowError
 
 
-COLUMNS = (
+SESSION_COLUMNS = (
     ('process', 'Process', 160), ('actor', 'User', 125),
     ('started', 'Start (SQL time)', 165), ('ended', 'End (SQL time)', 165),
     ('line', 'Site / line', 115), ('seconds', 'Seconds', 70),
 )
+STORICI_COLUMNS = (
+    ('batch_id', 'Batch ID', 140), ('activity', 'Activity', 160), ('actor', 'User', 145),
+    ('timestamp', 'Recorded at (SQL time)', 180), ('status', 'Status', 115),
+)
+DATE_FIELDS = (('date_from', 'From (YYYY-MM-DD)'), ('date_to', 'Through (YYYY-MM-DD)'))
 
 
 def csv_cell(value):
@@ -21,17 +26,19 @@ def csv_cell(value):
         ('=', '+', '-', '@')) else value
 
 
-class SessionsPanel(ttk.Frame):
-    def __init__(self, parent, monitor):
+class AuditSearchPanel(ttk.Frame):
+    def __init__(self, parent, search_rows, columns, fields, name, *, initial_date='', source=None):
         super().__init__(parent, padding=16)
-        self.monitor = monitor
+        self.search_rows = search_rows
+        self.columns = columns
+        self.name = name
         self.rows = []
+        if source:
+            ttk.Label(self, text=source).pack(anchor='w', pady=(0, 8))
         filters = ttk.Frame(self)
         filters.pack(fill='x', pady=(0, 12))
         self.filters = {}
-        for index, (key, label) in enumerate((
-                ('date_from', 'From (YYYY-MM-DD)'), ('date_to', 'Through (YYYY-MM-DD)'),
-                ('username', 'User (optional)'), ('line', 'Site / line (optional)'))):
+        for index, (key, label) in enumerate(fields):
             row, column = divmod(index, 2)
             column *= 2
             ttk.Label(filters, text=label).grid(row=row, column=column, sticky='w', padx=(0, 8), pady=3)
@@ -40,9 +47,8 @@ class SessionsPanel(ttk.Frame):
             filters.columnconfigure(column + 1, weight=1)
             entry.bind('<Return>', lambda _: self.search())
             self.filters[key] = entry
-        today = date.today().isoformat()
-        self.filters['date_from'].insert(0, today)
-        self.filters['date_to'].insert(0, today)
+        self.filters['date_from'].insert(0, initial_date)
+        self.filters['date_to'].insert(0, initial_date)
         self.search_button = ttk.Button(filters, text='Search', command=self.search)
         self.search_button.grid(row=0, column=4, sticky='ew')
         self.export_button = ttk.Button(filters, text='Export results as CSV', command=self.export_csv, state='disabled')
@@ -50,8 +56,8 @@ class SessionsPanel(ttk.Frame):
 
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=[key for key, _, _ in COLUMNS], show='headings', selectmode='extended')
-        for key, label, width in COLUMNS:
+        self.table = ttk.Treeview(grid, columns=[key for key, _, _ in columns], show='headings', selectmode='extended')
+        for key, label, width in columns:
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=width)
         horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
@@ -61,7 +67,8 @@ class SessionsPanel(ttk.Frame):
         vertical.pack(side='right', fill='y')
         self.table.pack(fill='both', expand=True)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_export())
-        self.note = ttk.Label(self, text='Choose a date range and search the session log.')
+        self.note = ttk.Label(self, text=('Search all dates or enter a date range.' if source else
+                                         'Choose a date range and search the session log.'))
         self.note.pack(anchor='w', pady=(8, 0))
         self.filters['date_from'].focus_set()
 
@@ -74,14 +81,15 @@ class SessionsPanel(ttk.Frame):
         self.rows = []
         self.update_export()
         try:
-            self.rows = self.monitor.sessions(**{key: field.get().strip() for key, field in self.filters.items()})
+            self.rows = self.search_rows(**{key: field.get().strip() for key, field in self.filters.items()})
         except WorkflowError as error:
             self.note.configure(text=str(error))
             return
         for index, row in enumerate(self.rows):
-            self.table.insert('', 'end', iid=str(index), values=[row[key] for key, _, _ in COLUMNS])
+            self.table.insert('', 'end', iid=str(index), values=[row[key] for key, _, _ in self.columns])
         count = len(self.rows)
-        self.note.configure(text=f'Sessions found: {count}' if count else 'No sessions match these filters.')
+        self.note.configure(text=f'{self.name.capitalize()} found: {count}' if count else
+                            f'No {self.name} match these filters.')
         self.update_export()
 
     def export_csv(self):
@@ -89,8 +97,9 @@ class SessionsPanel(ttk.Frame):
             return
         selected = self.table.selection()
         rows = [self.rows[int(item)] for item in selected] if selected else self.rows
-        filename = filedialog.asksaveasfilename(parent=self, title='Save session CSV',
-                                                defaultextension='.csv', initialfile='monitor-sessions.csv',
+        filename = filedialog.asksaveasfilename(parent=self, title='Save CSV',
+                                                defaultextension='.csv',
+                                                initialfile=f'monitor-{self.name.replace(" ", "-")}.csv',
                                                 filetypes=[('CSV files', '*.csv')])
         if not filename:
             return
@@ -106,12 +115,25 @@ class SessionsPanel(ttk.Frame):
                 return
             with destination.open('x', encoding='utf-8-sig', newline='') as stream:
                 writer = csv.writer(stream)
-                writer.writerow([label for _, label, _ in COLUMNS])
-                writer.writerows([csv_cell(row[key]) for key, _, _ in COLUMNS] for row in rows)
+                writer.writerow([label for _, label, _ in self.columns])
+                writer.writerows([csv_cell(row[key]) for key, _, _ in self.columns] for row in rows)
         except FileExistsError:
             self.note.configure(text='That CSV already exists. Choose a new filename.')
             return
         except OSError:
-            self.note.configure(text='Could not write the session CSV. Choose a writable folder and retry.')
+            self.note.configure(text='Could not write the CSV. Choose a writable folder and retry.')
             return
-        self.note.configure(text=f'Sessions exported: {len(rows)}')
+        self.note.configure(text=f'{self.name.capitalize()} exported: {len(rows)}')
+
+
+class SessionsPanel(AuditSearchPanel):
+    def __init__(self, parent, monitor):
+        super().__init__(parent, monitor.sessions, SESSION_COLUMNS,
+                         (*DATE_FIELDS, ('username', 'User (optional)'), ('line', 'Site / line (optional)')),
+                         'sessions', initial_date=date.today().isoformat())
+
+
+class StoriciPanel(AuditSearchPanel):
+    def __init__(self, parent, monitor):
+        super().__init__(parent, monitor.storici, STORICI_COLUMNS, (*DATE_FIELDS, ('username', 'User (optional)')),
+                         'archive entries', source='Source: REA Batch Priority Audit')
