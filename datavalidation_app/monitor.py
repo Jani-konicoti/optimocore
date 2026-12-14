@@ -56,6 +56,13 @@ class LegacyMonitor:
         return LegacyWorkspace(int(key)).request('monitor-set-status', status=status,
                                                  row_version=row_version, username=username, password=password)
 
+    def status_options(self, batch_id, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to change status.')
+        return LegacyWorkspace(int(key)).request('monitor-status-options', row_version=row_version,
+                                                 username=username, password=password)['statuses']
+
     def unlock_batch(self, batch_id, row_version, username, password):
         key = str(batch_id)
         if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
@@ -157,8 +164,7 @@ class MonitorActionDialog(simpledialog.Dialog):
             self.priority.set(str(self.batch['priority']))
             fields.append(('Priority', self.priority))
         elif self.action == 'Change status':
-            self.status = ttk.Combobox(master, values=self.batch['statuses'], state='readonly', width=24)
-            self.status.set(self.batch['sql_status'])
+            self.status = ttk.Combobox(master, state='disabled', width=24)
             fields.append(('Status', self.status))
         elif self.action == 'Assign reviewer':
             self.assignee = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['reviewers']),
@@ -192,7 +198,8 @@ class MonitorActionDialog(simpledialog.Dialog):
 
     def buttonbox(self):
         box = ttk.Frame(self, padding=(10, 0, 10, 10))
-        ttk.Button(box, text=self.action, command=self.ok).pack(side='left', padx=(0, 8))
+        self.submit_button = ttk.Button(box, text=self.action, command=self.ok)
+        self.submit_button.pack(side='left', padx=(0, 8))
         ttk.Button(box, text='Cancel', command=self.cancel).pack(side='left')
         self.bind('<Return>', self.ok)
         self.bind('<Escape>', self.cancel)
@@ -201,9 +208,6 @@ class MonitorActionDialog(simpledialog.Dialog):
     def validate(self):
         if self.action == 'Change priority' and self.priority.get() not in map(str, range(10)):
             self.feedback.configure(text='Choose a priority from 0 through 9.')
-            return False
-        if self.action == 'Change status' and self.status.get() not in self.batch['statuses']:
-            self.feedback.configure(text='Choose an available status.')
             return False
         if not self.username.get() or not self.password.get():
             self.feedback.configure(text='Enter your fixture username and password.')
@@ -231,6 +235,50 @@ class PriorityDialog(MonitorActionDialog):
 
 class StatusDialog(MonitorActionDialog):
     action = 'Change status'
+
+    def __init__(self, parent, batch, load_statuses):
+        self.load_statuses = load_statuses
+        self.destinations = ()
+        super().__init__(parent, batch)
+
+    def body(self, master):
+        super().body(master)
+        return self.username
+
+    def buttonbox(self):
+        super().buttonbox()
+        self.submit_button.configure(text='Load allowed statuses')
+
+    def validate(self):
+        if not super().validate():
+            return False
+        if self.destinations:
+            if self.status.get() in self.destinations:
+                return True
+            self.feedback.configure(text='Choose an available status.')
+            return False
+
+        try:
+            self.destinations = tuple(self.load_statuses(self.username.get(), self.password.get()))
+        except WorkflowError as error:
+            self.feedback.configure(text=str(error))
+            return False
+        if not self.destinations:
+            self.feedback.configure(text='No statuses are available to this fixture account.')
+            return False
+        self.username.configure(state='readonly')
+        self.password.configure(state='readonly')
+        self.status.configure(values=self.destinations, state='readonly')
+        if self.batch['sql_status'] in self.destinations:
+            self.status.set(self.batch['sql_status'])
+        self.status.focus_set()
+        self.submit_button.configure(text=self.action)
+        self.feedback.configure(text='')
+        return False
+
+    def apply(self):
+        self.password.configure(state='normal')
+        super().apply()
 
 
 class UnlockDialog(MonitorActionDialog):
@@ -420,8 +468,8 @@ class MonitorPanel(ttk.Frame):
         if not batch.get('priority_available'):
             return
         try:
-            statuses = [item['name'] for item in self.monitor.job_definition(batch['id'])['statuses']]
-            dialog = StatusDialog(self, {**batch, 'statuses': statuses})
+            dialog = StatusDialog(self, batch, lambda username, password: self.monitor.status_options(
+                batch['id'], batch['row_version'], username, password))
             if dialog.result is None:
                 return
             status, username, password = dialog.result

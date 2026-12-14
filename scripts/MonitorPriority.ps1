@@ -30,11 +30,9 @@ ORDER BY p.IDUserProfile
     return $auth[0]
 }
 
-function Set-MonitorStatus($Request) {
-    if ($Request.status -isnot [string] -or [string]::IsNullOrWhiteSpace($Request.status) -or
-        $Request.status.Length -gt 128 -or $Request.row_version -isnot [string] -or
-        $Request.row_version -notmatch '\A0x[0-9a-f]{16}\z') {
-        throw [ArgumentException]::new('Choose an available status and refresh the selected batch.')
+function Read-MonitorStatusSelection($Request) {
+    if ($Request.row_version -isnot [string] -or $Request.row_version -notmatch '\A0x[0-9a-f]{16}\z') {
+        throw [ArgumentException]::new('Refresh the selected batch before changing status.')
     }
     $id = [string]$Request.id
     $selection = Read-MonitorBatchHeader $id
@@ -54,12 +52,37 @@ function Set-MonitorStatus($Request) {
             throw [ArgumentException]::new('Resume and publish the unpublished working copy before changing status.')
         }
     }
+    return $batch
+}
 
-    $actor = Get-MonitorOperator $Request $batch 'status'
-    $allowed = @(Read-Rows (New-Command @'
+function Find-MonitorStatusDestinations($Batch, $Actor, $Status) {
+    $name = if ($null -eq $Status) { [DBNull]::Value } else { $Status }
+    Read-Rows (New-Command @'
 SELECT Name FROM dbo.Status WITH (HOLDLOCK)
-WHERE IDApplication=@app AND Name=@status AND MinPower<=@power
-'@ @{app=[int]$batch.IDApplication; status=$Request.status; power=[int]$actor.Abilitazione}))
+WHERE IDApplication=@app AND MinPower<=@power AND (@status IS NULL OR Name=@status)
+GROUP BY Name HAVING COUNT(*)=1
+ORDER BY Name
+'@ @{app=[int]$Batch.IDApplication; status=$name; power=[int]$Actor.Abilitazione})
+}
+
+function Read-MonitorStatusOptions($Request) {
+    $batch = Read-MonitorStatusSelection $Request
+    $actor = Get-MonitorOperator $Request $batch 'status'
+    $destinations = @(Find-MonitorStatusDestinations $batch $actor | ForEach-Object Name | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_) -and $_.Length -le 128
+    })
+    return @{statuses=$destinations}
+}
+
+function Set-MonitorStatus($Request) {
+    if ($Request.status -isnot [string] -or [string]::IsNullOrWhiteSpace($Request.status) -or
+        $Request.status.Length -gt 128) {
+        throw [ArgumentException]::new('Choose an available status.')
+    }
+    $id = [string]$Request.id
+    $batch = Read-MonitorStatusSelection $Request
+    $actor = Get-MonitorOperator $Request $batch 'status'
+    $allowed = @(Find-MonitorStatusDestinations $batch $actor $Request.status)
     if ($allowed.Count -ne 1) {
         throw [ArgumentException]::new('Choose a configured status available to this fixture account.')
     }

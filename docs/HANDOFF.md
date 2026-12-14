@@ -1,4 +1,13 @@
-# Team handoff - 11 December 2026
+# Team handoff - 14 December 2026
+
+## Current Rai to Henri handoff — authorized status destinations
+
+- Started at `b1c4b6d` and read [the dispatch evidence](EXPORT-DISPATCH.md). Baseline `test_monitor_status_legacy` passed on **19224294**, and `test_monitor_status_site_legacy` passed on **98719455** before edits.
+- **Change status** opens with the destination list disabled. **Load allowed statuses** authenticates using the existing fixture profile rules and loads the selected job's destinations up to the effective profile power. The write repeats authentication, job-area and power checks, row-version and lock checks, and the unpublished Jet guard. It retains the existing no-op and audit behavior. The options request is read-only, and source **1001** remains protected.
+- [Monitor findings](MONITOR.md#profile-filtered-status-destinations) record exact-build REA evidence `ev_c94fdc7e713acd506ab41a1155241d2344b7faf7b7649898029488c8215296cf`, with the Monitor SHA-256, MVID, method tokens and offsets for profile permission, power comparison and population before the original dialog opens. Raw evidence remains ignored locally. The native executable was inspected statically.
+- `python -m datavalidation_app.test_monitor_status_power_legacy` passed on **55453283**. The initial list was empty. A denied sign-in loaded nothing. Low power showed only PAUSED, and high power showed DONE, PAUSED and READY. Lowered power or revoked permission after listing rejected writes at the same batch row version. Options and cancel preserved SQL/file fingerprints. Stale selection and source 1001 were rejected. The successful update wrote one audit event, and the subsequent no-op wrote none.
+- `test_monitor_status_legacy` passed on **27742626** with lock and unpublished-work rejection at both list and submit, followed by reviewer recovery and completion. `test_monitor_status_site_legacy` passed on **40622125** with site/status filters, reviewer access, pause/reopen and the existing standalone export failure/retry checks. All **28** existing unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed. Original dispatch registration and paired vendor outcomes remain the evidence boundary in [EXPORT-DISPATCH.md](EXPORT-DISPATCH.md).
+- **Next for Henri.** Reproduce the three Monitor status tests on the local fixture. Trace the original Monitor's history read path, then add one read-only per-batch view of status-change audit entries if the evidence supports it. Verify the actor, old and new status, and timestamp on disposable data and compare SQL/file fingerprints while opening it. Keep source 1001 and current recovery protections, then hand off to Ilir.
 
 ## Current Ilir to Rai handoff: combined status/site acceptance and dispatch evidence
 

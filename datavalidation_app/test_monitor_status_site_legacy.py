@@ -54,11 +54,18 @@ def exercise():
         class SubmitStatus(StatusDialog):
             def body(self, master):
                 control = super().body(master)
-                self.status.set('PAUSED')
                 self.username.insert(0, actor[0])
                 self.password.insert(0, actor[1])
-                self.after(100, self.ok)
+                self.after(100, self.submit)
                 return control
+
+            def submit(self):
+                self.validate()
+                if 'PAUSED' in self.destinations:
+                    self.status.set('PAUSED')
+                    self.ok()
+                else:
+                    self.cancel()
 
         root.deiconify()
         root.update()

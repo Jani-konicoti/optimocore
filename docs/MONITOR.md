@@ -1,5 +1,13 @@
 # Monitor.exe findings
 
+## Profile-filtered status destinations
+
+Complete static REA record `ev_c94fdc7e713acd506ab41a1155241d2344b7faf7b7649898029488c8215296cf` covers `ForService.frmMainMonitor` and `ForService.frmCambiaStato` on Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. The original hash matched before and after inspection. `VisualizzaProfilo` (`0x0600040e`) loads `MONITORCHANGESTATUS` at IL 5761 and calls `DBCaricaComboStati` at IL 7207. `DBCaricaComboStati` (`0x06000417`) loads the application-scoped status query at IL 362. It loads the current user and profile power at IL 1757 and 1762, reads `MinPower` at IL 1774, compares power at IL 1785 and adds the allowed name to the dialog at IL 1853. The `frmCambiaStato_Shown` handler (`0x060003ff`) focuses the existing combo at IL 69 and sets its text at IL 101. The host fills the combo during profile setup.
+
+In standalone Monitor, **Load allowed statuses** authenticates against the existing fixture status permissions before the server returns the selected job's authorized destinations. Listing and submitting use the same effective-profile lookup and destination predicate. Submission performs a fresh lookup in its own transaction and rechecks the selected row version, both lock fields and the published/working Jet hashes. The list request is read-only. A canceled dialog, same-status submission, or rejected write produces no status audit.
+
+To reproduce the static record, use the pinned REA CLI with `inspect-managed-members` on the indexed `Monitor.exe`, selecting `--type ForService.frmMainMonitor --type ForService.frmCambiaStato --json`. Compare the input hash before and after inspection, confirm the selected-type MVID and coverage, and keep the raw record under `.local/evidence`.
+
 ## Manual batch status changes
 
 Complete selected-type REA record `ev_f92c22d0283c0727046f67a5ed14209bf11c2b31a3d720bd65be3a094e77fa9c` covers `ForService.frmMainMonitor` and `ForService.frmCambiaStato` in Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. The inspected input hash matched the indexed build. `VisualizzaProfilo` (`0x0600040e`) loads `MONITORCHANGESTATUS` at IL 5761. `DBCaricaComboStati` (`0x06000417`) loads the application-scoped Status query at IL 362, reads `Name` at IL 1416–1833 and `MinPower` at IL 1774, and adds a destination only when the current profile power meets that minimum. `frmCambiaStato.ButtonOk_Click` (`0x060003fe`) writes the selected text to `frmMainMonitor.Nuovo_Stato` at IL 281.

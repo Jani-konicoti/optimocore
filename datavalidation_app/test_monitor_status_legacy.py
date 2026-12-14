@@ -63,11 +63,18 @@ def exercise():
         class SubmitStatus(StatusDialog):
             def body(self, master):
                 control = super().body(master)
-                self.status.set('PAUSED')
                 self.username.insert(0, actor[0])
                 self.password.insert(0, actor[1])
-                self.after(100, self.ok)
+                self.after(100, self.submit)
                 return control
+
+            def submit(self):
+                self.validate()
+                if 'PAUSED' in self.destinations:
+                    self.status.set('PAUSED')
+                    self.ok()
+                else:
+                    self.cancel()
 
         panel.refresh()
         panel.table.selection_set(str(batch_id))
@@ -86,11 +93,13 @@ def exercise():
         assert unpublished != original_published
         held = monitor.batches(batch_search=str(batch_id))['batches'][0]
         expect_rejected(lambda: monitor.set_status(batch_id, 'DONE', held['row_version'], *actor), 'locked')
+        expect_rejected(lambda: monitor.status_options(batch_id, held['row_version'], *actor), 'locked')
         monitor.unlock_batch(batch_id, held['row_version'], *actor)
         assert sha256(published.read_bytes()).digest() == original_published
         assert sha256(working.read_bytes()).digest() == unpublished
         unlocked = monitor.batches(batch_search=str(batch_id))['batches'][0]
         expect_rejected(lambda: monitor.set_status(batch_id, 'DONE', unlocked['row_version'], *actor), 'unpublished')
+        expect_rejected(lambda: monitor.status_options(batch_id, unlocked['row_version'], *actor), 'unpublished')
 
         resumed = LegacyWorkspace(batch_id)
         resumed.open_batch(batch_id, review_login=review_login)
