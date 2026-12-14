@@ -189,11 +189,13 @@ class MonitorActionDialog(simpledialog.Dialog):
             self.status = ttk.Combobox(master, state='disabled', width=24)
             fields.append(('Status', self.status))
         elif self.action == 'Publish note':
-            ttk.Label(master, text=f'Document {self.batch["document"]} · The note will be pending review.',
+            shared = self.batch['document'] == 0
+            scope = 'Shared batch note' if shared else f'Document {self.batch["document"]}'
+            ttk.Label(master, text=f'{scope}: The note will be pending review.',
                       wraplength=320).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
             self.value = ttk.Entry(master, width=32)
             self.value.insert(0, self.batch['value'] or '')
-            fields.append(('Document note', self.value))
+            fields.append(('Shared batch note' if shared else 'Document note', self.value))
         elif self.action == 'Assign reviewer':
             self.assignee = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['reviewers']),
                                         state='readonly', width=24)

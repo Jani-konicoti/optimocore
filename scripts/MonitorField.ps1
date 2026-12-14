@@ -1,23 +1,24 @@
-function Get-MonitorNoteField($Batch) {
+function Get-MonitorNoteField($Batch, [bool]$Shared = $false) {
     if ($Batch.Note -cne $marker -or $Batch.IDApplication -eq 2 -or
         $Batch.LockUser -or $Batch.LockStation -or $Batch.Status -cnotin 'READY','PAUSED') { return }
     $fields = @(Read-Rows (New-Command @'
-SELECT IDField,MaxLength FROM dbo.Fields
-WHERE IDApplication=@app AND Name=N'DOCUMENT_NOTE' AND CharType=N'S'
-  AND DocField=1 AND BatchField=0 AND FEnabled=1 AND FVisible=1 AND FRequired=1
+SELECT IDField,MaxLength,Name,BatchField FROM dbo.Fields
+WHERE IDApplication=@app AND Name=@name AND CharType=N'S'
+  AND DocField=@documentScope AND BatchField=@batchScope AND FEnabled=1 AND FVisible=1 AND FRequired=1
   AND MaxLength BETWEEN 1 AND 255 AND COALESCE(FixedLength,0)=0 AND COALESCE(Uppercase,0)=0
   AND COALESCE(Picture,N'')=N'' AND COALESCE([List],N'')=N'' AND COALESCE(Source,N'')=N''
   AND COALESCE(OnCheck,N'')=N'' AND COALESCE(PreProc,N'')=N'' AND COALESCE(PostProc,N'')=N''
   AND COALESCE(DATALENGTH(CompiledScript),0)=0
-'@ @{app=[int]$Batch.IDApplication}))
+'@ @{app=[int]$Batch.IDApplication; name=$(if ($Shared) { 'BATCH_NOTE' } else { 'DOCUMENT_NOTE' });
+     documentScope=(-not $Shared); batchScope=$Shared}))
     if ($fields.Count -eq 1) { return $fields[0] }
 }
 
 function Set-MonitorField($Request, $Publication) {
-    if ($Request.document -isnot [int] -or $Request.document -lt 1 -or
+    if ($Request.document -isnot [int] -or $Request.document -lt 0 -or
         $Request.field_id -isnot [int] -or $Request.row_version -isnot [string] -or
         $Request.row_version -notmatch '\A0x[0-9a-f]{16}\z') {
-        throw [ArgumentException]::new('Refresh Monitor and select one document note.')
+        throw [ArgumentException]::new('Refresh Monitor and select one supported note.')
     }
     $id = [string]$Request.id
     # Serialize with review acquisition and other writers until the publication commits.
@@ -47,19 +48,20 @@ function Set-MonitorField($Request, $Publication) {
             throw [ArgumentException]::new('Resume and publish the unpublished working copy before editing a field.')
         }
     }
-    $field = Get-MonitorNoteField $batch
+    $shared = $Request.document -eq 0
+    $field = Get-MonitorNoteField $batch $shared
     if (-not $field -or $field.IDField -ne $Request.field_id) {
-        throw [ArgumentException]::new('Select an editable document note on a READY or PAUSED fixture batch.')
+        throw [ArgumentException]::new('Select an editable document note or shared batch note on a READY or PAUSED fixture batch.')
     }
     $value = $Request.value
     if (-not (Test-PlainFixtureText $value $field.MaxLength)) {
         throw [ArgumentException]::new(('Enter required text on one line (maximum {0} characters).' -f $field.MaxLength))
     }
     $rows = @(Read-Documents $published | Where-Object {
-        $_.IDDoc -eq $Request.document -and $_.IDField -eq $field.IDField -and $_.FieldName -ceq 'DOCUMENT_NOTE'
+        $_.IDDoc -eq $Request.document -and $_.IDField -eq $field.IDField -and $_.FieldName -ceq $field.Name
     })
-    if ($rows.Count -ne 1 -or $rows[0].RecNum -lt 1 -or $rows[0].Status -notin 0,1) {
-        throw [ArgumentException]::new('The published document note could not be identified.')
+    if ($rows.Count -ne 1 -or (($shared -and $rows[0].RecNum -ne 0) -or (-not $shared -and $rows[0].RecNum -lt 1)) -or $rows[0].Status -notin 0,1) {
+        throw [ArgumentException]::new('The published note could not be identified.')
     }
     if ([string]$rows[0].FieldValue -ceq $value) { return @{changed=$false} }
 
@@ -94,7 +96,7 @@ VALUES (@id,@app,@user,@profile,@application,@name,N'MONITOR',@station,N'MODIFIC
         id=$id; version=$Request.row_version; app=$actor.IDApplication; user=$actor.IDUser
         profile=$actor.IDUserProfile; application=$actor.ApplicationName; name=$batch.Name
         station=[Environment]::MachineName; status=$batch.Status; username=$actor.UserName
-        notes="Document $($Request.document) / DOCUMENT_NOTE"
+        notes=$(if ($shared) { "Batch / BATCH_NOTE" } else { "Document $($Request.document) / DOCUMENT_NOTE" })
     }
     try { $null = $cmd.ExecuteNonQuery() } finally { $cmd.Dispose() }
     if ($hasWorking) { [IO.File]::Move($working, $Publication.workBackup) }

@@ -112,6 +112,9 @@ Select a row and choose **Explore batch**, press **Enter**, or double-click it t
 
 On an unlocked disposable **READY** or **PAUSED** batch with a supported plain document note, select a document in **Explore batch** and choose **Edit document note**. Sign in with fixture batch-data and field-edit permissions. Publishing changes only the selected note and marks it pending review. Locked batches, stale snapshots, and unpublished working edits block publication. Test with `python -m datavalidation_app.test_monitor_edit_field_legacy`.
 
+The same explorer offers **Edit shared note** for the supported required `BATCH_NOTE`. It edits the single batch-level row, leaves document fields unchanged, and marks that shared note pending for re-review. The current document stays selected and the Shared batch fields tab shows the result. READY/PAUSED, permission, assignment, lock, row-version and unpublished-copy checks are identical to document-note editing. Start a fresh case with `python -m datavalidation_app --legacy-fixture new-text-fields`; test with `python -m datavalidation_app.test_monitor_shared_note_legacy`. Confirmation in DataValidation is required before the edited batch can finish and export.
+
+
 Choose **Inspect job** on a selected fixture batch to see its SQL field definitions, processes, configured transitions and status definitions in a separate read-only window. Select a field or process to see its settings. The status tab shows the selected job's actual status rows, including an empty state for cloned jobs without their own status catalog. The inspector is available while the batch is locked or its published Jet file is unavailable. Run `python -m datavalidation_app.test_monitor_job_legacy` to check both synthetic profiles and verify browsing invariance.
 
 Selecting a numeric field in **Inspect job** also shows its configured decimal places and separator. Use **Explore batch** to review the confirmed values for each document.
