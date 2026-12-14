@@ -1,5 +1,13 @@
 # Team handoff - 14 December 2026
 
+## Current handoff to Ilir — job-configured dependent dropdown
+
+- Started at `1ca2dab`. Run `python -m datavalidation_app --legacy-fixture new-dependent-list` to open a disposable two-document job with **Document type** and **Document subtype**. A job definition supplies one mapping in `Fields.List`. The UI updates the child choices on parent selection, while the server accepts a subtype only for its confirmed parent.
+- Confirming a parent that is incompatible with the saved subtype clears that subtype and marks it pending in the same Jet transaction. Reconfirming the same parent preserves a valid subtype. Review drafts remain per document. Pause and completion publish the pair through the existing working/published lifecycle.
+- `python -m datavalidation_app.test_dependent_list_legacy` passed on **79072365**. It rejected stale and unconfirmed-parent choices, refreshed both parent branches, checked navigation and per-document isolation, blocked completion while the child was pending, and verified reopen, DONE publication, and Monitor's read-back. Source batch **1001** matched.
+- Field scopes (**39429030**), optional fields (**16335398**) and SETRIGHT (**90430248**) passed, along with all **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks.
+- **Next for Ilir.** Reproduce the dependent-list test. The supported mapping is one required document-level child of an earlier required literal document list. The fixture uses declarative choices in place of executing arbitrary job SQL. The exact-build field-loader trace and configuration format are in [DataValidation findings](DATAVALIDATION.md#job-configured-dependent-dropdown).
+
 ## Current handoff to Ilir — Storici priority archive
 
 - Started from `f568e9f` and committed the previously verified Jet **Batch history** separately as `d30f62f`.

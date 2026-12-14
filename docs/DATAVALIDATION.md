@@ -1,5 +1,13 @@
 # DataValidation.exe findings
 
+## Job-configured dependent dropdown
+
+Exact-build REA record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046` is documented with its executable identity under [Configured dropdown and batch date](#configured-dropdown-and-batch-date).
+
+Standalone `new-dependent-list` configures **Document subtype** in the job's `Fields.List` as `DEPENDENT~PARENT_FIELD~Parent value|Choice 1|Choice 2~Other parent|Choice 3`. The fixture supports one required document-level child and an earlier required literal document list as its parent. Each parent value must have a group of literal child choices. The original loader calls `SostituisciValoriCampiInSQL` at IL 4 and 71 in `CaricaItemsCampoCombo` (`0x0600032c`). The standalone list uses the explicit groups in job metadata. It does not execute job SQL.
+
+Selecting a parent choice refreshes the current document's child dropdown while keeping the change as a draft. The Jet bridge validates the child against the confirmed parent. If a confirmed parent change makes the stored child invalid, both the parent save and child reset commit in one Jet transaction. Pause or complete publishes the pair. Reopening reconstructs the choices from job definitions and the saved parent.
+
 ## Optional configured fields
 
 Standalone DataValidation respects `FRequired` on supported list, date, text and number definitions. An optional blank can remain unconfirmed at completion. Entered values use the same field validation as required values. Confirming a blank clears a saved optional value in the working Jet copy. The primary reference and explicit missing-reference approval retain their existing rules. The fixture requires confirmation for any stored nonblank pending field. This behavior is verified by `test_optional_fields_legacy` on the standalone SQL/Jet path.

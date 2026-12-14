@@ -133,6 +133,7 @@ class ValidationApp:
         self.thumbnail_selection = tk.StringVar(master=root)
         self.field_inputs = {}
         self.field_buttons = {}
+        self.refresh_dependent_choices = None
         self.value = tk.StringVar(master=root)
         root.title("Optimo Data Validation")
         root.geometry("1120x720")
@@ -1296,6 +1297,8 @@ class ValidationApp:
         for key, value in draft.items():
             if key in inputs:
                 inputs[key].set(value)
+        if self.refresh_dependent_choices:
+            self.refresh_dependent_choices()
 
     def document_field_draft(self, record, draft):
         if not self.field_inputs:
@@ -1341,6 +1344,7 @@ class ValidationApp:
             widget.destroy()
         self.field_inputs.clear()
         self.field_buttons.clear()
+        self.refresh_dependent_choices = None
         self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
         self.lookup_field_id = (
             next((f["id"] for f in fields if f["name"] == "REFERENCE"), None)
@@ -1358,6 +1362,8 @@ class ValidationApp:
         ttk.Label(
             self.multi_editor, text=heading, style="Section.TLabel"
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        list_entries = {}
+        dependent = None
         for row, field in enumerate(fields, start=1):
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
@@ -1381,12 +1387,14 @@ class ValidationApp:
             ttk.Label(self.multi_editor, text=label).grid(
                 row=row, column=0, sticky="w", padx=(0, 8), pady=3
             )
-            if field.get("options"):
-                choices = ("", *field["options"]) if optional else field["options"]
+            if field.get("options") or field.get("dependent_list"):
+                options = field.get("options") or ()
+                choices = ("", *options) if optional else options
                 entry = ttk.Combobox(
                     self.multi_editor, textvariable=value, values=choices,
                     width=12, state="readonly" if editable else "disabled",
                 )
+                list_entries[field_id] = entry
             else:
                 entry = ttk.Entry(
                     self.multi_editor, textvariable=value, width=12,
@@ -1400,9 +1408,8 @@ class ValidationApp:
             status = "Blank" if optional and field["value"] == "" else (
                 "Confirmed" if field["status"] == 0 else "Pending"
             )
-            ttk.Label(self.multi_editor, text=status).grid(
-                row=row, column=2, sticky="w", padx=8
-            )
+            status_label = ttk.Label(self.multi_editor, text=status)
+            status_label.grid(row=row, column=2, sticky="w", padx=8)
             action = "Find and fill" if field_id == self.lookup_field_id else "Confirm"
             button = ttk.Button(
                 self.multi_editor,
@@ -1413,6 +1420,36 @@ class ValidationApp:
             button.grid(row=row, column=3, pady=3)
             self.field_inputs[field_id] = value
             self.field_buttons[field_id] = button
+            if field.get("dependent_list"):
+                dependent = field, status_label
+        if dependent:
+            child, status_label = dependent
+            rule = child["dependent_list"]
+            parent_id = rule["parent_id"]
+            parent = next(field for field in fields if field["id"] == parent_id)
+            child_id = child["id"]
+            child_entry = list_entries[child_id]
+            child_button = self.field_buttons[child_id]
+            parent_input, child_input = self.field_inputs[parent_id], self.field_inputs[child_id]
+
+            def refresh_choices(_=None):
+                parent_value = parent_input.get()
+                choices = rule["choices"].get(parent_value, ())
+                confirmed_parent = parent["status"] == 0 and parent["value"] == parent_value
+                if editable and child_input.get() not in choices:
+                    child_input.set("")
+                child_entry.configure(values=choices, state="readonly" if editable and choices else "disabled")
+                child_button.configure(state="normal" if editable and choices and confirmed_parent else "disabled")
+                if editable and not confirmed_parent:
+                    status = "Confirm parent first" if choices else "Choose a parent value"
+                else:
+                    status = "Confirmed" if child["status"] == 0 and child_input.get() == child["value"] else "Pending"
+                status_label.configure(text=status)
+
+            self.refresh_dependent_choices = refresh_choices
+            list_entries[parent_id].bind("<<ComboboxSelected>>", refresh_choices)
+            child_entry.bind("<<ComboboxSelected>>", refresh_choices)
+            refresh_choices()
 
     def confirm_field(self, field_id):
         if self.field_buttons[field_id].instate(("disabled",)):
@@ -1442,9 +1479,7 @@ class ValidationApp:
             else "Field saved to the working copy. Pause or complete to publish."
         )
         self.show_field_message(field_message or "")
-        for key, value in drafts.items():
-            if key not in targets:
-                self.field_inputs[key].set(value)
+        self.apply_field_draft({key: value for key, value in drafts.items() if key not in targets})
         self.field_buttons[field_id].focus_set()
 
     def show_field_message(self, message):

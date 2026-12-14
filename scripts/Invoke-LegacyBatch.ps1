@@ -185,7 +185,7 @@ function Assert-WorkflowStatuses($Statuses) {
     }
 }
 
-function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates, [bool]$WithSetRight, [bool]$WithOptionalFields) {
+function New-ClonedDefinition([int]$Application, [string]$DataPath, $Workflow, [bool]$WithScript, [bool]$WithHooks, [bool]$WithPicker, [bool]$WithMultipleFields, [bool]$WithJobFields, [bool]$WithFieldScopes, [bool]$WithTextFields, [bool]$WithNumericFields, [bool]$WithNumericCodes, [bool]$WithCompactDates, [bool]$WithSetRight, [bool]$WithOptionalFields, [bool]$WithDependentList) {
     $pre = ''
     $post = ''
     $withFill = $WithPicker -and $WithMultipleFields
@@ -235,7 +235,11 @@ SELECT @app,IDDocument,Serial+1,N'BOX_CODE',N'Box code',N'Three-digit synthetic 
 FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+1,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,@required,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
-FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
+FROM dbo.Fields WHERE (@withJobFields=1 OR @withDependentList=1) AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+2,N'DOCUMENT_SUBTYPE',N'Document subtype',N'Synthetic dependent document list',N'L',N'',1,1,1,24,N'',N'',N'',N'',1,0,
+       N'DEPENDENT~DOCUMENT_TYPE~Invoice|Standard invoice|Credit note~Delivery note|Signed|Unsigned~Other|Other document'
+FROM dbo.Fields WHERE @withDependentList=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+2,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,@required,10,N'',N'',N'',N'',0,1,N''
 FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
@@ -270,12 +274,12 @@ FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFEREN
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
         withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields; withFieldScopes=$WithFieldScopes;
         withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
-        withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields);
+        withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields); withDependentList=$WithDependentList;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done
     }
     $fieldIds = @(Read-Rows $cmd)
-    $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates
+    $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates + [int]$WithDependentList
     if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields)) { throw 'Unexpected cloned field definitions.' }
     if ($WithNumericFields) {
         $numberField = $fieldIds | Where-Object Name -CEQ 'DOCUMENT_AMOUNT'
@@ -312,7 +316,7 @@ WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
                 $null = $cmd.Parameters.AddWithValue('field',[int]$box.IDField)
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
             }
-            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates) {
+            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList) {
                 foreach ($field in $fieldIds | Where-Object Name -CNE 'REFERENCE') {
                     $cmd.Parameters.Clear()
                     $cmd.CommandText = if ($field.BatchField) {
@@ -708,7 +712,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
         $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
         $grouped = $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -761,7 +765,7 @@ OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
                 ($Request.action -eq 'create-field-scopes') ($Request.action -in 'create-text-fields','create-optional-fields') `
                 ($Request.action -in 'create-numeric-fields','create-optional-fields') ($Request.action -in 'create-numeric-codes','create-setright') `
                 ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright') `
-                ($Request.action -eq 'create-optional-fields')
+                ($Request.action -eq 'create-optional-fields') ($Request.action -eq 'create-dependent-list')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
@@ -824,6 +828,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     }
     $multi = $fields.Count -gt 1
     $options = @{}
+    $dependentList = $null
     $dateFormats = @{}
     $numberFormats = @{}
     $setRightTargets = @{}
@@ -846,6 +851,34 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         }
         if ($field.CharType -ceq 'L' -and ([bool]$field.DocField -xor [bool]$field.BatchField)) {
             $choices = ([string]$field.List).Split('~')
+            if ($choices[0] -ceq 'DEPENDENT' -and $choices.Count -gt 1) {
+                # One required document child may depend on an earlier required literal document list.
+                $parent = $fields | Where-Object Name -CEQ $choices[1]
+                if ($dependentList -or -not $field.DocField -or -not $field.FRequired -or
+                    $field.MaxLength -notin (1..255) -or @($parent).Count -ne 1 -or
+                    -not $parent.DocField -or -not $parent.FRequired -or
+                    -not $options.ContainsKey($parent.IDField) -or
+                    $choices.Count -ne ($options[$parent.IDField].Count + 2)) {
+                    throw [ArgumentException]::new('The dependent list needs one earlier required document list as its parent.')
+                }
+                $mapping = @{}
+                foreach ($branch in ($choices | Select-Object -Skip 2)) {
+                    $parts = $branch.Split('|')
+                    if ($parts.Count -lt 2 -or $parts[0] -cnotin $options[$parent.IDField] -or
+                        $mapping.ContainsKey($parts[0])) {
+                        throw [ArgumentException]::new('Configure one choice group per parent value.')
+                    }
+                    $branchChoices = @($parts | Select-Object -Skip 1)
+                    if (@($branchChoices | Where-Object {
+                        -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
+                    }).Count) {
+                        throw [ArgumentException]::new('The dependent list must contain literal choices within the field length.')
+                    }
+                    $mapping[$parts[0]] = $branchChoices
+                }
+                $dependentList = @{child_id=[int]$field.IDField; parent_id=[int]$parent.IDField; choices=$mapping}
+                continue
+            }
             if ($field.MaxLength -notin (1..255) -or @($choices | Where-Object {
                 -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
             }).Count) {
@@ -1004,6 +1037,15 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 ocr_value=[string]$entries[0].OCRValue
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
         })
+        if ($dependentList) {
+            $parentItem = $items | Where-Object id -eq $dependentList.parent_id
+            $childItem = $items | Where-Object id -eq $dependentList.child_id
+            $childItem.dependent_list = $dependentList
+            $childItem.options = @(if ($parentItem.status -eq 0 -and $parentItem.value -cin $parentItem.options) {
+                $dependentList.choices[$parentItem.value]
+            })
+            if ($childItem.value -cnotin $childItem.options) { $childItem.status = 1 }
+        }
         $status = if ($items | Where-Object { $_.status -ne 0 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
         $ocrOutcome = if ($imported -and $documentId -le $initialDocuments) {
             $recognized = $items[0].ocr_value
@@ -1254,6 +1296,10 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             $blankOptional = -not $target.required -and $value -ceq ''
             if ($blankOptional) {
                 # Keep the same Jet write path when clearing a saved optional value.
+            } elseif ($target.dependent_list) {
+                if ($value -cnotin $target.options) {
+                    return @{error='Confirm the parent field and choose an available subtype.'; field_message=$message}
+                }
             } elseif ($target.options) {
                 if ($value -cnotin $target.options) {
                     return @{error='Choose a value from the configured list.'; field_message=$message}
@@ -1321,6 +1367,12 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 }
             }
             $updates = @(@{field=$target; value=$value; status=0})
+            if ($dependentList -and $target.id -eq $dependentList.parent_id) {
+                $child = $row.fields | Where-Object id -eq $dependentList.child_id
+                if ($child.value -cnotin $dependentList.choices[$value] -and $child.value -cne '') {
+                    $updates += @{field=$child; value=''; status=1}
+                }
+            }
             if ($fillsRow) {
                 $boxField = $row.fields | Where-Object name -CEQ 'BOX_CODE'
                 $boxValue = [string]$selected.box_code
@@ -1412,7 +1464,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1450,7 +1502,7 @@ try {
         if ($cmd.ExecuteScalar() -ne 'optimocore synthetic document test') { throw 'Wrong fixture marker.' }
         $result = Invoke-Batch $request
         $transaction.Commit()
-        @{result=$result} | ConvertTo-Json -Compress -Depth 6
+        @{result=$result} | ConvertTo-Json -Compress -Depth 9
     } finally { $transaction.Dispose(); $connection.Dispose() }
 } catch [ArgumentException] {
     $message = if ($_.InvocationInfo.Line.TrimStart().StartsWith('throw [ArgumentException]::new(')) {

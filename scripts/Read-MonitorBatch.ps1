@@ -14,7 +14,9 @@ function Convert-MonitorFields($Rows, $Definitions) {
             status=$(if ($row.Status -is [DBNull]) { $null } else { [int]$row.Status })
             batch_field=[bool]($row.IDDoc -eq 0 -and $row.RecNum -eq 0)
             field_type=[string]$definition.CharType; picture=[string]$definition.Picture
-            options=$(if ($definition.CharType -ceq 'L') { @(([string]$definition.List).Split('~')) } else { @() })
+            options=$(if ($definition.CharType -ceq 'L' -and $definition.List -cnotlike 'DEPENDENT~*') {
+                @(([string]$definition.List).Split('~'))
+            } else { @() })
             ocr_value=$(if ($row.OCRValue -is [DBNull]) { $null } else { [string]$row.OCRValue })
             ocr_status=$(if ($row.OCRStatus -is [DBNull]) { $null } else { [int]$row.OCRStatus })
         }
