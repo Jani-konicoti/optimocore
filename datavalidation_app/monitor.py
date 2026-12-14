@@ -39,6 +39,9 @@ class LegacyMonitor:
     def job_definition(self, batch_id):
         return self._inspect(batch_id, 'monitor-job')
 
+    def status_history(self, batch_id):
+        return self._inspect(batch_id, 'monitor-status-history')['entries']
+
     def zip_intake(self):
         return self.bridge.request('monitor-zip-intake')['archives']
 
@@ -311,6 +314,7 @@ class MonitorPanel(ttk.Frame):
         self.log_window = None
         self.explorer_window = None
         self.job_window = None
+        self.status_history_window = None
         self.zip_intake_window = None
         self.page = 1
         self.descending = False
@@ -374,6 +378,9 @@ class MonitorPanel(ttk.Frame):
         self.explore_button.pack(side='left')
         self.job_button = ttk.Button(actions, text='Inspect job', command=self.inspect_job, state='disabled')
         self.job_button.pack(side='left', padx=8)
+        self.status_history_button = ttk.Button(actions, text='Status history', command=self.show_status_history,
+                                                state='disabled')
+        self.status_history_button.pack(side='left', padx=(0, 8))
         self.log_button = ttk.Button(actions, text='Open export log', command=self.open_export_log, state='disabled')
         self.log_button.pack(side='left')
         self.zip_intake_button = ttk.Button(actions, text='ZIP intake', command=self.open_zip_intake)
@@ -433,6 +440,7 @@ class MonitorPanel(ttk.Frame):
         self.log_button.configure(state='normal' if selection else 'disabled')
         self.explore_button.configure(state='normal' if selection else 'disabled')
         self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
+        self.status_history_button.configure(state=self.job_button.cget('state'))
         batch = self.visible_batches.get(selection[0], {}) if selection else {}
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.status_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
@@ -585,6 +593,41 @@ class MonitorPanel(ttk.Frame):
         self.job_window.geometry('860x640')
         self.job_window.minsize(680, 510)
         JobInspector(self.job_window, definition).pack(fill='both', expand=True)
+
+    def show_status_history(self):
+        selection = self.table.selection()
+        if not selection:
+            return
+        batch_id = selection[0]
+        try:
+            entries = self.monitor.status_history(batch_id)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        if self.status_history_window is not None and self.status_history_window.winfo_exists():
+            self.status_history_window.destroy()
+        window = self.status_history_window = tk.Toplevel(self)
+        window.title(f'Status history · Batch {batch_id}')
+        window.geometry('720x340')
+        window.minsize(580, 240)
+        frame = ttk.Frame(window, padding=16)
+        frame.pack(fill='both', expand=True)
+        if not entries:
+            ttk.Label(frame, text='No manual status changes recorded for this batch.').pack(anchor='w')
+            return
+        columns = ('timestamp', 'actor', 'old_status', 'new_status')
+        table = ttk.Treeview(frame, columns=columns, show='headings', selectmode='browse')
+        for key, label, width in zip(columns, ('Recorded at (SQL time)', 'Actor', 'Old status', 'New status'),
+                                     (210, 150, 145, 145)):
+            table.heading(key, text=label)
+            table.column(key, width=width, minwidth=110)
+        scroll = ttk.Scrollbar(frame, orient='vertical', command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+        table.pack(side='left', fill='both', expand=True)
+        for entry in entries:
+            table.insert('', 'end', values=tuple(entry[key] for key in columns))
+        table.focus_set()
 
     def open_zip_intake(self):
         from datavalidation_app.monitor_zip_intake import ZipIntakePanel

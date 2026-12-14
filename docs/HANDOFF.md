@@ -1,5 +1,13 @@
 # Team handoff - 14 December 2026
 
+## Current Henri to Ilir handoff — per-batch status history
+
+- Pulled `main` at `29e8960a2744d91eb1ed27442e34feb512285911`. On the local SQL/Jet fixture, `test_monitor_status_power_legacy` passed on **28986811**, `test_monitor_status_legacy` on **41914467**, and `test_monitor_status_site_legacy` on **64431470**.
+- [Monitor findings](MONITOR.md#batch-status-history) record the exact-build REA IDs, SHA-256, MVID and IL anchors. The vendor batch editor opens a Jet-backed History dialog. The separate manual status path writes `CAMBIA STATO` to SQL Operations. The vendor executable was inspected statically.
+- Standalone Monitor now offers **Status history** on a selected fixture batch. The read-only SQL query shows the audit actor, previous and new statuses, and recorded SQL time. It uses the standalone transition-note format, leaves other activities out, and works while a reviewer holds the batch.
+- `python -m datavalidation_app.test_monitor_status_history_legacy` verified two transitions on locked batch **21748298**, the empty history on **63353942**, and the exact actor, statuses and timestamps against persisted Operations rows. Opening both views preserved all **29** SQL fingerprint entries and **10** batch files. Source **1001** matched, and all **28** unit tests passed.
+- **Next for Ilir.** Reproduce the status-history test on a fresh disposable batch. Keep Jet batch history and the SQL manual-status audit distinct. Scheduler/export dispatch remains open until the matching registration and paired original outcomes described in [EXPORT-DISPATCH.md](EXPORT-DISPATCH.md) are available.
+
 ## Current Rai to Henri handoff — authorized status destinations
 
 - Started at `b1c4b6d` and read [the dispatch evidence](EXPORT-DISPATCH.md). Baseline `test_monitor_status_legacy` passed on **19224294**, and `test_monitor_status_site_legacy` passed on **98719455** before edits.

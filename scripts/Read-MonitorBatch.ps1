@@ -42,6 +42,27 @@ FROM dbo.Batches WHERE IDBatch=@id
     return @{batch=$batch; directory=$directory}
 }
 
+function Read-MonitorStatusHistory([string]$BatchId) {
+    $selection = Read-MonitorBatchHeader $BatchId
+    $rows = @(Read-Rows (New-Command @'
+SELECT UserName, Status, Notes, CONVERT(varchar(33),TimeStampOp,126) AS RecordedAt
+FROM dbo.Operations
+WHERE IDBatch=@id AND IDApplication=@app AND ProcessName=N'MONITOR' AND Activity=N'CAMBIA STATO'
+ORDER BY TimeStampOp DESC, IDOperation DESC
+'@ @{id=$BatchId; app=[int]$selection.batch.IDApplication}))
+    $entries = @(foreach ($row in $rows) {
+        $old = [string]$row.Status
+        $prefix = "$old -> "
+        $notes = [string]$row.Notes
+        # The standalone writer prefixes successful transitions with their exact old status.
+        if ($notes.StartsWith($prefix, [StringComparison]::Ordinal) -and $notes.Length -gt $prefix.Length) {
+            @{actor=[string]$row.UserName; old_status=$old; new_status=$notes.Substring($prefix.Length)
+              timestamp=[string]$row.RecordedAt}
+        }
+    })
+    return @{entries=$entries}
+}
+
 function Read-MonitorJob([string]$BatchId) {
     $selection = Read-MonitorBatchHeader $BatchId
     $app = @{app=[int]$selection.batch.IDApplication}
