@@ -127,10 +127,7 @@ FROM dbo.Status WHERE IDApplication=@app ORDER BY Name,MinPower,Color
     return @{batch_id=$BatchId; job=$jobs[0]; fields=$fields; processes=$processes; statuses=$statuses}
 }
 
-function Read-MonitorBatch([string]$BatchId) {
-    $selection = Read-MonitorBatchHeader $BatchId
-    $batch = $selection.batch
-    $directory = $selection.directory
+function Get-MonitorPublishedPath([string]$Directory) {
     if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
         throw [ArgumentException]::new('The published batch folder is missing on this machine.')
     }
@@ -140,6 +137,47 @@ function Read-MonitorBatch([string]$BatchId) {
         throw [ArgumentException]::new('The published Data.mdb is missing on this machine.')
     }
     Assert-LocalItem $published
+    return $published
+}
+
+function Assert-MonitorSnapshotVersion([string]$BatchId, [string]$ExpectedVersion) {
+    $version = New-Command 'SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batches WHERE IDBatch=@id' @{id=$BatchId}
+    try {
+        if ([string]$version.ExecuteScalar() -cne $ExpectedVersion) {
+            throw [ArgumentException]::new('The published batch changed while loading. Refresh its snapshot.')
+        }
+    } finally { $version.Dispose() }
+}
+
+function Read-MonitorBatchHistory([string]$BatchId) {
+    $selection = Read-MonitorBatchHeader $BatchId
+    $published = Get-MonitorPublishedPath $selection.directory
+    $jet = Open-Jet $published $false
+    try {
+        # A linked table can read from a different database; only allow the local Jet table.
+        $available = [bool]@($jet.GetSchema('Tables').Rows | Where-Object {
+            $_.TABLE_NAME -eq 'History' -and $_.TABLE_TYPE -eq 'TABLE'
+        }).Count
+        $entries = @(if ($available) {
+            $command = $jet.CreateCommand()
+            $command.CommandText = 'SELECT [Operation], [TimeStamp], [Station], [User] FROM [History] ORDER BY [TimeStamp] DESC'
+            foreach ($row in (Read-Rows $command)) {
+                $stamp = if ($row.TimeStamp -is [datetime]) {
+                    $row.TimeStamp.ToString('yyyy-MM-dd HH:mm:ss.FFFFFFF', [Globalization.CultureInfo]::InvariantCulture)
+                } else { '' }
+                @{operation=[string]$row.Operation; timestamp=$stamp; station=[string]$row.Station; actor=[string]$row.User}
+            }
+        })
+    } finally { $jet.Dispose() }
+    Assert-MonitorSnapshotVersion $BatchId $selection.batch.snapshot_version
+    return @{available=$available; entries=$entries}
+}
+
+function Read-MonitorBatch([string]$BatchId) {
+    $selection = Read-MonitorBatchHeader $BatchId
+    $batch = $selection.batch
+    $directory = $selection.directory
+    $published = Get-MonitorPublishedPath $directory
     $definitions = @(Read-Rows (New-Command @'
 SELECT IDField,Name,Label,CharType,Picture,[List],BatchField,DocField,Serial
 FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
@@ -205,12 +243,7 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
             [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
         } else { '' }
     }
-    $version = (New-Command 'SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batches WHERE IDBatch=@id' @{id=$BatchId})
-    try {
-        if ([string]$version.ExecuteScalar() -cne [string]$batch.snapshot_version) {
-            throw [ArgumentException]::new('The published batch changed while loading. Refresh its snapshot.')
-        }
-    } finally { $version.Dispose() }
+    Assert-MonitorSnapshotVersion $BatchId $batch.snapshot_version
     return @{batch=@{id=$BatchId; name=[string]$batch.Name; sql_state=[string]$batch.Status
                      locked=[bool]($batch.LockUser -or $batch.LockStation); published=$true
                      declared_documents=[int]$batch.NDoc; row_version=[string]$batch.snapshot_version}

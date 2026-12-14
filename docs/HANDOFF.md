@@ -1,5 +1,11 @@
 # Team handoff - 14 December 2026
 
+## Monitor published Jet batch history
+
+- Started from `f568e9f`. **Batch history** now reads the selected fixture batch's published Jet `History` table in read mode and shows operation, recorded time, station and user. It shares the batch explorer's published-file and SQL row-version checks. **Status history** remains the separate SQL audit view. The exact-build vendor reader and the confirmed fixture columns are documented in [Monitor findings](MONITOR.md#batch-status-history).
+- `python -m datavalidation_app.test_monitor_batch_history_legacy` passed on **68712605** and **57190677**. The locked batch displayed the previous published rows, then showed the newly published working history after pause. The second batch showed distinct empty-table and missing-table states. Viewing preserved **29** SQL fingerprint entries and **11** files, and source **1001** matched. The test seeds only disposable Jet copies.
+- SQL status history (**86108939**, empty **78784311**), all ten Explorer cases (**15790254**, **71176282**, **42721849**), and Sessions search and CSV also passed. All **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed.
+
 ## Current handoff to Ilir — optional fields and Sessions CSV
 
 - Started from `38dd29d`. DataValidation now honors `FRequired` for supported text, list, date and numeric fields. A blank optional field can stay blank through completion. A saved value uses existing format validation and can be cleared by confirming a blank. A stored nonblank pending value still requires confirmation. The primary reference retains its required and explicit missing-reference rules.

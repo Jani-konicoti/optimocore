@@ -42,6 +42,9 @@ class LegacyMonitor:
     def status_history(self, batch_id):
         return self._inspect(batch_id, 'monitor-status-history')['entries']
 
+    def batch_history(self, batch_id):
+        return self._inspect(batch_id, 'monitor-batch-history')
+
     def sessions(self, date_from, date_to, *, username='', line=''):
         return self.bridge.request('monitor-sessions', date_from=date_from, date_to=date_to,
                                    username=username, line=line)['entries']
@@ -319,6 +322,7 @@ class MonitorPanel(ttk.Frame):
         self.explorer_window = None
         self.job_window = None
         self.status_history_window = None
+        self.batch_history_window = None
         self.sessions_window = None
         self.zip_intake_window = None
         self.page = 1
@@ -386,6 +390,9 @@ class MonitorPanel(ttk.Frame):
         self.status_history_button = ttk.Button(actions, text='Status history', command=self.show_status_history,
                                                 state='disabled')
         self.status_history_button.pack(side='left', padx=(0, 8))
+        self.batch_history_button = ttk.Button(actions, text='Batch history', command=self.show_batch_history,
+                                               state='disabled')
+        self.batch_history_button.pack(side='left', padx=(0, 8))
         self.log_button = ttk.Button(actions, text='Open export log', command=self.open_export_log, state='disabled')
         self.log_button.pack(side='left')
         self.zip_intake_button = ttk.Button(actions, text='ZIP intake', command=self.open_zip_intake)
@@ -448,6 +455,7 @@ class MonitorPanel(ttk.Frame):
         self.explore_button.configure(state='normal' if selection else 'disabled')
         self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
         self.status_history_button.configure(state=self.job_button.cget('state'))
+        self.batch_history_button.configure(state=self.job_button.cget('state'))
         batch = self.visible_batches.get(selection[0], {}) if selection else {}
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.status_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
@@ -611,30 +619,61 @@ class MonitorPanel(ttk.Frame):
         except WorkflowError as error:
             self.note.configure(text=str(error), foreground='#94252f')
             return
-        if self.status_history_window is not None and self.status_history_window.winfo_exists():
-            self.status_history_window.destroy()
-        window = self.status_history_window = tk.Toplevel(self)
-        window.title(f'Status history · Batch {batch_id}')
-        window.geometry('720x340')
+        self.status_history_window = self._history_window(
+            self.status_history_window, f'Status history · Batch {batch_id}', entries,
+            (('timestamp', 'Recorded at (SQL time)', 210), ('actor', 'Actor', 150),
+             ('old_status', 'Old status', 145), ('new_status', 'New status', 145)),
+            'No manual status changes recorded for this batch.',
+        )
+
+    def show_batch_history(self):
+        selection = self.table.selection()
+        if not selection:
+            return
+        batch_id = selection[0]
+        try:
+            history = self.monitor.batch_history(batch_id)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        empty = ('No history entries have been published for this batch.' if history['available']
+                 else 'The published database has no local History table.')
+        self.batch_history_window = self._history_window(
+            self.batch_history_window, f'Batch history · Batch {batch_id}', history['entries'],
+            (('operation', 'Operation', 315), ('timestamp', 'Recorded at (Jet time)', 175),
+             ('station', 'Station', 125), ('actor', 'User', 125)),
+            empty, caption='Published Jet history from Data.mdb',
+        )
+
+    def _history_window(self, previous, title, entries, columns, empty, *, caption=None):
+        if previous is not None and previous.winfo_exists():
+            previous.destroy()
+        window = tk.Toplevel(self)
+        window.title(title)
+        window.geometry('800x340')
         window.minsize(580, 240)
         frame = ttk.Frame(window, padding=16)
         frame.pack(fill='both', expand=True)
+        if caption:
+            ttk.Label(frame, text=caption).pack(anchor='w', pady=(0, 8))
         if not entries:
-            ttk.Label(frame, text='No manual status changes recorded for this batch.').pack(anchor='w')
-            return
-        columns = ('timestamp', 'actor', 'old_status', 'new_status')
-        table = ttk.Treeview(frame, columns=columns, show='headings', selectmode='browse')
-        for key, label, width in zip(columns, ('Recorded at (SQL time)', 'Actor', 'Old status', 'New status'),
-                                     (210, 150, 145, 145)):
+            ttk.Label(frame, text=empty).pack(anchor='w')
+            return window
+        keys = [key for key, _, _ in columns]
+        table = ttk.Treeview(frame, columns=keys, show='headings', selectmode='browse')
+        for key, label, width in columns:
             table.heading(key, text=label)
             table.column(key, width=width, minwidth=110)
+        horizontal = ttk.Scrollbar(frame, orient='horizontal', command=table.xview)
         scroll = ttk.Scrollbar(frame, orient='vertical', command=table.yview)
-        table.configure(yscrollcommand=scroll.set)
+        table.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        horizontal.pack(side='bottom', fill='x')
         scroll.pack(side='right', fill='y')
         table.pack(side='left', fill='both', expand=True)
         for entry in entries:
-            table.insert('', 'end', values=tuple(entry[key] for key in columns))
+            table.insert('', 'end', values=[entry[key] for key in keys])
         table.focus_set()
+        return window
 
     def open_sessions(self):
         from datavalidation_app.monitor_sessions import SessionsPanel

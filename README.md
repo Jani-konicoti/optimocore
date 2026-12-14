@@ -140,6 +140,8 @@ Monitor is scoped to the synthetic fixture. `python -m datavalidation_app.test_m
 
 For the already-prepared local setup, `powershell -NoProfile -File scripts/Start-Local.ps1` checks the local fixture and opens both test programs.
 
+Select a row in Monitor and choose **Batch history** to see operation, recorded time, station and user from the published Jet `Data.mdb`. The view is read-only and stays on the last published copy while a reviewer holds the batch. **Status history** shows the separate SQL log of manual status changes. Test Jet history with `python -m datavalidation_app.test_monitor_batch_history_legacy`.
+
 Choose **Sessions** in Monitor, enter inclusive **From** and **Through** dates in `YYYY-MM-DD`, and optionally enter an exact user or site/line. **Search** shows the process, user, SQL start/end times, site/line and duration in seconds. Select rows to export that selection, or leave the table unselected to export all displayed results. Test with `python -m datavalidation_app.test_monitor_sessions_legacy`.
 
 ### Watched ZIP intake
