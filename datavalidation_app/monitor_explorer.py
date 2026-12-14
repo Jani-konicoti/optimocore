@@ -36,6 +36,8 @@ class BatchExplorer(ttk.Frame):
         self.heading.pack(side='left')
         self.refresh_button = ttk.Button(toolbar, text='Refresh published snapshot', command=self.refresh)
         self.refresh_button.pack(side='right')
+        self.edit_button = ttk.Button(toolbar, text='Edit document note', command=self.edit_note, state='disabled')
+        self.edit_button.pack(side='right', padx=(8, 8))
         self.snapshot_note = ttk.Label(self, wraplength=1000)
         self.snapshot_note.pack(fill='x', pady=(0, 10))
         panes = ttk.Panedwindow(self, orient='horizontal')
@@ -113,7 +115,7 @@ class BatchExplorer(ttk.Frame):
         self.snapshot = snapshot
         batch = snapshot['batch']
         self.heading.configure(text=f"Batch {batch['id']} · {batch['name']} · {batch['sql_state']}")
-        self.snapshot_note.configure(text='Read-only · Published snapshot. ' + (
+        self.snapshot_note.configure(text='Published snapshot. ' + (
             'Batch is actively locked; unpublished working edits are not shown.' if batch['locked']
             else 'Browsing does not acquire the batch or change its saved state.'))
         self.tree.delete(*self.tree.get_children())
@@ -121,6 +123,7 @@ class BatchExplorer(ttk.Frame):
         self.pages = {}
         self.mapping_errors = {}
         self.current_document = None
+        self.edit_button.configure(state='disabled')
         self.highlight = self.scan = self.preview_image = self.current_page = None
         self.fill_fields(self.fields, [])
         self.fill_fields(self.batch_fields, snapshot.get('batch_fields', []))
@@ -163,6 +166,49 @@ class BatchExplorer(ttk.Frame):
             return
         self.load_snapshot(snapshot)
 
+    def selected_note(self):
+        batch = self.snapshot['batch']
+        rule = batch.get('editable_note')
+        if not rule or not self.current_document:
+            return None
+        return next((field for field in self.records[self.current_document]['fields']
+                     if field['id'] == rule['id']), None)
+
+    def edit_note(self):
+        from datavalidation_app.monitor import EditFieldDialog
+
+        field = self.selected_note()
+        if field is None:
+            return
+        batch = self.snapshot['batch']
+        document = self.current_document
+        dialog = EditFieldDialog(self, {**batch, 'document': document, 'value': field['value'],
+                                        'max_length': batch['editable_note']['max_length']})
+        if dialog.result is None:
+            return
+        value, username, password = dialog.result
+        dialog.result = None
+        try:
+            result = self.monitor.edit_field(self.batch_id, document, field['id'], value, batch['row_version'],
+                                             username, password)
+        except WorkflowError as error:
+            self.feedback.configure(text=str(error))
+            return
+        if not result['changed']:
+            self.feedback.configure(text='The published note already has that value.')
+            return
+        try:
+            snapshot = self.monitor.batch_snapshot(self.batch_id)
+        except WorkflowError as error:
+            self.edit_button.configure(state='disabled')
+            self.feedback.configure(text=f'The note was published. Refresh the snapshot. {error}')
+            return
+        self.load_snapshot(snapshot)
+        if self.tree.exists(f'd-{document}'):
+            self.tree.selection_set(f'd-{document}')
+            self.show_selection()
+        self.feedback.configure(text='Document note published and marked pending review.')
+
     def show_selection(self, _event=None):
         selection = self.tree.selection()
         if not selection or selection[0] not in self.nodes:
@@ -171,6 +217,7 @@ class BatchExplorer(ttk.Frame):
         document = self.records[identifier]
         if self.current_document != identifier:
             self.current_document = identifier
+            self.edit_button.configure(state='normal' if self.selected_note() else 'disabled')
             self.highlight = None
             self.fill_fields(self.fields, document['fields'])
             pages = self.pages[identifier]

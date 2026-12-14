@@ -1,5 +1,13 @@
 # Monitor.exe findings
 
+## Publishing one document note
+
+In Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, REA record `ev_a7bafc3a8af290caee7f2d2ee181b362b89df131782bc87885ebf5c86cae1553` shows `VisualizzaProfilo` (`0x0600040e`) loading `MONITOREDITBATCHFIELD` and `MONITOREDITBATCHDATA` at IL 4428 and 5931. `ModificaBatch` (`0x06000445`) reads `EditBatchData` at IL 7. The separate editor record `ev_8f347c99b5b013837563576e573c29c6db6023d16b1dc6c8e286227333ea5ea2` identifies `frmModificaBatch.SalvaValoreCampo` (`0x06000899`). These are static coordinates for the original feature.
+
+Standalone Monitor **Edit document note** supports one plain required `DOCUMENT_NOTE` on an unlocked disposable READY or PAUSED batch. The bridge checks the snapshot row version, Monitor data/field permissions, job area and any reviewer assignment or line restrictions. It rejects a working copy that differs from the published one. The editor uses the same one-line text validator as DataValidation. A successful edit publishes a staged Jet copy with one field pending review, advances the SQL row version, and records one `MODIFICA CAMPO` audit entry without copying the note into the audit. The batch's workflow status is preserved.
+
+Publication uses the fixture's staged file replacement pattern and keeps the prior published MDB as a backup. An existing redundant working copy is retained as a separate backup so the next review starts from the new published copy. If publishing fails before the SQL transaction commits, the bridge restores the previous files. A process interruption across the file replacement and SQL commit can require the retained backup. Run `python -m datavalidation_app.test_monitor_edit_field_legacy` for fixture acceptance.
+
 ## Storici priority archive
 
 Exact-build Monitor record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` covers SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. `DBCaricaComboApplicazioni` (`0x06000419`) includes custom archive sources. `DBCaricaComboCampiStoriciEsterni` (`0x06000415`) resolves the selected source. `ButtonRicercaStorico_Click` (`0x06000479`) loads the historical rows. The earlier native check exercised **REA Batch Priority Audit** and exported its two rows. [Native acceptance](HANDOFF.md#25-november-checkpoint--storici-priority-audit-job)

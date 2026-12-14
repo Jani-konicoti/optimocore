@@ -1,4 +1,4 @@
-function Get-MonitorOperator($Request, $Batch, [ValidateSet('priority','status','unlock','assignment','routing')][string]$Permission) {
+function Get-MonitorOperator($Request, $Batch, [ValidateSet('priority','status','unlock','assignment','routing','field edit')][string]$Permission) {
     if ($Request.username -isnot [string] -or $Request.username.Length -notin (1..128) -or
         $Request.password -isnot [string] -or $Request.password.Length -notin (1..255)) {
         throw [ArgumentException]::new('Enter your isolated fixture username and password.')
@@ -15,6 +15,9 @@ WHERE u.UserName=@username
   AND ((@permission=N'priority' AND u.MonitorBatchChangePriority=1 AND p.MONITORBATCHCHANGEPRIORITY=1)
        OR (@permission=N'status' AND u.MonitorChangeStatus=1 AND p.MONITORCHANGESTATUS=1)
        OR (@permission=N'unlock' AND u.MonitorBatchUnlock=1 AND p.MONITORBATCHUNLOCK=1)
+       OR (@permission=N'field edit' AND u.Monitor=1 AND p.MONITOR=1
+           AND u.MonitorEditBatchData=1 AND p.MONITOREDITBATCHDATA=1
+           AND u.MonitorEditBatchField=1 AND p.MONITOREDITBATCHFIELD=1)
        OR (@permission=N'assignment' AND u.Monitor=1 AND p.MONITOR=1 AND
            u.MonitorAssignBatch=1 AND p.MONITORASSIGNBATCH=1)
        OR (@permission=N'routing' AND u.Monitor=1 AND p.MONITOR=1 AND

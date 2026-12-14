@@ -279,8 +279,10 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
         } else { '' }
     }
     Assert-MonitorSnapshotVersion $BatchId $batch.snapshot_version
+    $note = Get-MonitorNoteField $batch
     return @{batch=@{id=$BatchId; name=[string]$batch.Name; sql_state=[string]$batch.Status
                      locked=[bool]($batch.LockUser -or $batch.LockStation); published=$true
+                     editable_note=$(if ($note) { @{id=[int]$note.IDField; max_length=[int]$note.MaxLength} })
                      declared_documents=[int]$batch.NDoc; row_version=[string]$batch.snapshot_version}
              documents=$documents; scan_paths=$scanPaths
              batch_fields=@(Convert-MonitorFields @($rows | Where-Object { $_.IDDoc -eq 0 -and $_.IDField -ne 0 }) $definitions)

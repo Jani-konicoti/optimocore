@@ -9,6 +9,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 . (Join-Path $PSScriptRoot 'ScanRotations.ps1')
 . (Join-Path $PSScriptRoot 'MonitorPriority.ps1')
+. (Join-Path $PSScriptRoot 'MonitorField.ps1')
 . (Join-Path $PSScriptRoot 'MonitorUnlock.ps1')
 . (Join-Path $PSScriptRoot 'MonitorAssignment.ps1')
 
@@ -152,6 +153,11 @@ function Assert-LocalItem($Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw [ArgumentException]::new('The fixture cannot use linked files or directories.')
     }
+}
+
+function Test-PlainFixtureText($Value, [int]$Maximum) {
+    return ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value) -and
+            $Value.Length -le $Maximum -and $Value -notmatch '[\p{Cc}\p{Zl}\p{Zp}]')
 }
 
 function Read-MessageHook([string]$ScriptText) {
@@ -626,6 +632,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-sessions') { return Read-MonitorSessions $Request }
     if ($Request.action -eq 'monitor-storici') { return Read-MonitorStorici $Request }
     if ($Request.action -eq 'monitor-set-priority') { return Set-MonitorPriority $Request }
+    if ($Request.action -eq 'monitor-edit-field') { return Set-MonitorField $Request $monitorPublication }
     if ($Request.action -eq 'monitor-set-status') { return Set-MonitorStatus $Request }
     if ($Request.action -eq 'monitor-status-options') { return Read-MonitorStatusOptions $Request }
     if ($Request.action -eq 'monitor-unlock') { return Unlock-MonitorBatch $Request }
@@ -1314,8 +1321,7 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                     return @{error=('Enter a valid date in {0} format.' -f $target.date_format.ToUpperInvariant()); field_message=$message}
                 }
             } elseif ($target.text_max_length) {
-                if ([string]::IsNullOrWhiteSpace($value) -or $value.Length -gt $target.text_max_length -or
-                    $value -match '[\p{Cc}\p{Zl}\p{Zp}]') {
+                if (-not (Test-PlainFixtureText $value $target.text_max_length)) {
                     $textKind = if ($target.required) { 'required ' } else { '' }
                     return @{error=('Enter {0}text on one line (maximum {1} characters).' -f $textKind,$target.text_max_length); field_message=$message}
                 }
@@ -1464,7 +1470,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1497,12 +1503,17 @@ try {
     $connection = New-FixtureSqlConnection -Database CoreReaDvFixture
     $connection.Open()
     $transaction = $connection.BeginTransaction()
+    $monitorPublication = @{}
     try {
         $cmd = New-Command "SELECT Value FROM dbo.ReaDocumentFixture WHERE Name=N'Owner'"
         if ($cmd.ExecuteScalar() -ne 'optimocore synthetic document test') { throw 'Wrong fixture marker.' }
         $result = Invoke-Batch $request
         $transaction.Commit()
+        $monitorPublication.Clear()
         @{result=$result} | ConvertTo-Json -Compress -Depth 9
+    } catch {
+        Undo-MonitorFieldPublication $monitorPublication
+        throw
     } finally { $transaction.Dispose(); $connection.Dispose() }
 } catch [ArgumentException] {
     $message = if ($_.InvocationInfo.Line.TrimStart().StartsWith('throw [ArgumentException]::new(')) {

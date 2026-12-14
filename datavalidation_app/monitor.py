@@ -36,6 +36,14 @@ class LegacyMonitor:
     def batch_snapshot(self, batch_id):
         return self._inspect(batch_id, 'monitor-batch')
 
+    def edit_field(self, batch_id, document, field_id, value, row_version, username, password):
+        key = str(batch_id)
+        if key == '1001' or not FIXTURE_BATCH_ID.fullmatch(key):
+            raise WorkflowError('Choose a disposable fixture batch to edit a field.')
+        return LegacyWorkspace(int(key)).request('monitor-edit-field', document=document, field_id=field_id,
+                                                value=value, row_version=row_version,
+                                                username=username, password=password)
+
     def job_definition(self, batch_id):
         return self._inspect(batch_id, 'monitor-job')
 
@@ -180,6 +188,12 @@ class MonitorActionDialog(simpledialog.Dialog):
         elif self.action == 'Change status':
             self.status = ttk.Combobox(master, state='disabled', width=24)
             fields.append(('Status', self.status))
+        elif self.action == 'Publish note':
+            ttk.Label(master, text=f'Document {self.batch["document"]} · The note will be pending review.',
+                      wraplength=320).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
+            self.value = ttk.Entry(master, width=32)
+            self.value.insert(0, self.batch['value'] or '')
+            fields.append(('Document note', self.value))
         elif self.action == 'Assign reviewer':
             self.assignee = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['reviewers']),
                                         state='readonly', width=24)
@@ -223,6 +237,11 @@ class MonitorActionDialog(simpledialog.Dialog):
         if self.action == 'Change priority' and self.priority.get() not in map(str, range(10)):
             self.feedback.configure(text='Choose a priority from 0 through 9.')
             return False
+        if self.action == 'Publish note' and (
+            not self.value.get().strip() or len(self.value.get()) > self.batch['max_length']
+        ):
+            self.feedback.configure(text=f'Enter a note of up to {self.batch["max_length"]} characters.')
+            return False
         if not self.username.get() or not self.password.get():
             self.feedback.configure(text='Enter your fixture username and password.')
             return False
@@ -232,6 +251,8 @@ class MonitorActionDialog(simpledialog.Dialog):
         self.result = self.username.get(), self.password.get()
         if self.action == 'Change priority':
             self.result = (int(self.priority.get()), *self.result)
+        elif self.action == 'Publish note':
+            self.result = (self.value.get(), *self.result)
         elif self.action == 'Change status':
             self.result = (self.status.get(), *self.result)
         elif self.action in ('Assign reviewer', 'Assign site/line'):
@@ -245,6 +266,10 @@ class MonitorActionDialog(simpledialog.Dialog):
 
 class PriorityDialog(MonitorActionDialog):
     pass
+
+
+class EditFieldDialog(MonitorActionDialog):
+    action = 'Publish note'
 
 
 class StatusDialog(MonitorActionDialog):
@@ -591,7 +616,7 @@ class MonitorPanel(ttk.Frame):
         if self.explorer_window is not None and self.explorer_window.winfo_exists():
             self.explorer_window.destroy()
         self.explorer_window = tk.Toplevel(self)
-        self.explorer_window.title(f'Read-only batch explorer — {selection[0]}')
+        self.explorer_window.title(f'Published batch explorer · {selection[0]}')
         self.explorer_window.geometry('1180x780')
         self.explorer_window.minsize(850, 580)
         self.table_explorer = BatchExplorer(self.explorer_window, self.monitor, snapshot)
