@@ -160,6 +160,31 @@ function Test-PlainFixtureText($Value, [int]$Maximum) {
             $Value.Length -le $Maximum -and $Value -notmatch '[\p{Cc}\p{Zl}\p{Zp}]')
 }
 
+function Test-FixtureListChoices($Choices, [int]$Maximum) {
+    return ($Maximum -in (1..255) -and -not @($Choices | Where-Object {
+        -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $Maximum -or $_ -match '[\x00-\x1F\x7F]'
+    }).Count)
+}
+
+function Read-FixtureDependentChoices($Branches, $ParentChoices, [int]$Maximum) {
+    $mapping = @{}
+    foreach ($branch in $Branches) {
+        $parts = $branch.Split('|')
+        if ($parts.Count -lt 2 -or $parts[0] -cnotin $ParentChoices -or $mapping.ContainsKey($parts[0])) {
+            throw [ArgumentException]::new('Configure one choice group per parent value.')
+        }
+        $branchChoices = @($parts | Select-Object -Skip 1)
+        if (-not (Test-FixtureListChoices $branchChoices $Maximum)) {
+            throw [ArgumentException]::new('The dependent list must contain literal choices within the field length.')
+        }
+        $mapping[$parts[0]] = $branchChoices
+    }
+    if ($mapping.Count -ne $ParentChoices.Count) {
+        throw [ArgumentException]::new('Configure one choice group per parent value.')
+    }
+    return $mapping
+}
+
 function Read-MessageHook([string]$ScriptText) {
     if (-not $ScriptText.Trim()) { return }
     $message = '"([A-Za-z0-9 .:!?-]{1,100})"'
@@ -868,27 +893,11 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                     $choices.Count -ne ($options[$parent.IDField].Count + 2)) {
                     throw [ArgumentException]::new('The dependent list needs one earlier required document list as its parent.')
                 }
-                $mapping = @{}
-                foreach ($branch in ($choices | Select-Object -Skip 2)) {
-                    $parts = $branch.Split('|')
-                    if ($parts.Count -lt 2 -or $parts[0] -cnotin $options[$parent.IDField] -or
-                        $mapping.ContainsKey($parts[0])) {
-                        throw [ArgumentException]::new('Configure one choice group per parent value.')
-                    }
-                    $branchChoices = @($parts | Select-Object -Skip 1)
-                    if (@($branchChoices | Where-Object {
-                        -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
-                    }).Count) {
-                        throw [ArgumentException]::new('The dependent list must contain literal choices within the field length.')
-                    }
-                    $mapping[$parts[0]] = $branchChoices
-                }
+                $mapping = Read-FixtureDependentChoices @($choices | Select-Object -Skip 2) $options[$parent.IDField] $field.MaxLength
                 $dependentList = @{child_id=[int]$field.IDField; parent_id=[int]$parent.IDField; choices=$mapping}
                 continue
             }
-            if ($field.MaxLength -notin (1..255) -or @($choices | Where-Object {
-                -not $_ -or $_ -cne $_.Trim() -or $_.Length -gt $field.MaxLength -or $_ -match '[\x00-\x1F\x7F]'
-            }).Count) {
+            if (-not (Test-FixtureListChoices $choices $field.MaxLength)) {
                 throw [ArgumentException]::new('The configured list must contain literal choices within the field length.')
             }
             $options[$field.IDField] = $choices

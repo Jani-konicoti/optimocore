@@ -188,14 +188,24 @@ class MonitorActionDialog(simpledialog.Dialog):
         elif self.action == 'Change status':
             self.status = ttk.Combobox(master, state='disabled', width=24)
             fields.append(('Status', self.status))
-        elif self.action == 'Publish note':
+        elif self.action in ('Publish note', 'Publish document type'):
             shared = self.batch['document'] == 0
             scope = 'Shared batch note' if shared else f'Document {self.batch["document"]}'
-            ttk.Label(master, text=f'{scope}: The note will be pending review.',
+            options = self.batch.get('options')
+            message = ('An incompatible subtype will be cleared. Review the document again.'
+                       if options else 'The note will be pending review.')
+            ttk.Label(master, text=f'{scope}. {message}',
                       wraplength=320).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
-            self.value = ttk.Entry(master, width=32)
-            self.value.insert(0, self.batch['value'] or '')
-            fields.append(('Shared batch note' if shared else 'Document note', self.value))
+            if options:
+                self.value = ttk.Combobox(master, values=options, state='readonly', width=32)
+                if self.batch['value'] in options:
+                    self.value.set(self.batch['value'])
+                label = 'Document type'
+            else:
+                self.value = ttk.Entry(master, width=32)
+                self.value.insert(0, self.batch['value'] or '')
+                label = 'Shared batch note' if shared else 'Document note'
+            fields.append((label, self.value))
         elif self.action == 'Assign reviewer':
             self.assignee = ttk.Combobox(master, values=(UNASSIGNED, *self.batch['reviewers']),
                                         state='readonly', width=24)
@@ -244,6 +254,9 @@ class MonitorActionDialog(simpledialog.Dialog):
         ):
             self.feedback.configure(text=f'Enter a note of up to {self.batch["max_length"]} characters.')
             return False
+        if self.action == 'Publish document type' and self.value.get() not in self.batch['options']:
+            self.feedback.configure(text='Choose a configured Document type.')
+            return False
         if not self.username.get() or not self.password.get():
             self.feedback.configure(text='Enter your fixture username and password.')
             return False
@@ -253,7 +266,7 @@ class MonitorActionDialog(simpledialog.Dialog):
         self.result = self.username.get(), self.password.get()
         if self.action == 'Change priority':
             self.result = (int(self.priority.get()), *self.result)
-        elif self.action == 'Publish note':
+        elif self.action in ('Publish note', 'Publish document type'):
             self.result = (self.value.get(), *self.result)
         elif self.action == 'Change status':
             self.result = (self.status.get(), *self.result)
@@ -272,6 +285,11 @@ class PriorityDialog(MonitorActionDialog):
 
 class EditFieldDialog(MonitorActionDialog):
     action = 'Publish note'
+
+    def __init__(self, parent, batch):
+        if batch.get('options'):
+            self.action = 'Publish document type'
+        super().__init__(parent, batch)
 
 
 class StatusDialog(MonitorActionDialog):

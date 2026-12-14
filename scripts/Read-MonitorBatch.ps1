@@ -278,13 +278,17 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
             [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
         } else { '' }
     }
-    Assert-MonitorSnapshotVersion $BatchId $batch.snapshot_version
     $note = Get-MonitorNoteField $batch
     $batchNote = Get-MonitorNoteField $batch $true
+    $documentType = Get-MonitorDocumentTypeRule $batch
+    Assert-MonitorSnapshotVersion $BatchId $batch.snapshot_version
     return @{batch=@{id=$BatchId; name=[string]$batch.Name; sql_state=[string]$batch.Status
                      locked=[bool]($batch.LockUser -or $batch.LockStation); published=$true
                      editable_note=$(if ($note) { @{id=[int]$note.IDField; max_length=[int]$note.MaxLength} })
                      editable_batch_note=$(if ($batchNote) { @{id=[int]$batchNote.IDField; max_length=[int]$batchNote.MaxLength} })
+                     editable_document_type=$(if ($documentType) {
+                         @{id=[int]$documentType.parent.IDField; options=$documentType.options}
+                     })
                      declared_documents=[int]$batch.NDoc; row_version=[string]$batch.snapshot_version}
              documents=$documents; scan_paths=$scanPaths
              batch_fields=@(Convert-MonitorFields @($rows | Where-Object { $_.IDDoc -eq 0 -and $_.IDField -ne 0 }) $definitions)

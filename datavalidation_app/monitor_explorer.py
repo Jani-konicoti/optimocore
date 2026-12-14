@@ -36,11 +36,16 @@ class BatchExplorer(ttk.Frame):
         self.heading.pack(side='left')
         self.refresh_button = ttk.Button(toolbar, text='Refresh published snapshot', command=self.refresh)
         self.refresh_button.pack(side='right')
-        self.edit_button = ttk.Button(toolbar, text='Edit document note', command=self.edit_note, state='disabled')
-        self.edit_button.pack(side='right', padx=(8, 8))
-        self.edit_batch_button = ttk.Button(toolbar, text='Edit shared note',
+        edits = ttk.Frame(self)
+        edits.pack(fill='x', pady=(0, 8))
+        self.edit_button = ttk.Button(edits, text='Edit document note', command=self.edit_note, state='disabled')
+        self.edit_button.pack(side='left', padx=(0, 8))
+        self.edit_batch_button = ttk.Button(edits, text='Edit shared note',
                                             command=lambda: self.edit_note(shared=True), state='disabled')
-        self.edit_batch_button.pack(side='right', padx=(8, 0))
+        self.edit_batch_button.pack(side='left', padx=(0, 8))
+        self.edit_type_button = ttk.Button(edits, text='Edit Document type', command=self.edit_document_type,
+                                           state='disabled')
+        self.edit_type_button.pack(side='left')
         self.snapshot_note = ttk.Label(self, wraplength=1000)
         self.snapshot_note.pack(fill='x', pady=(0, 10))
         panes = ttk.Panedwindow(self, orient='horizontal')
@@ -127,7 +132,9 @@ class BatchExplorer(ttk.Frame):
         self.mapping_errors = {}
         self.current_document = None
         self.edit_button.configure(state='disabled')
-        self.edit_batch_button.configure(state='normal' if self.selected_note(shared=True) else 'disabled')
+        self.edit_type_button.configure(state='disabled')
+        self.edit_batch_button.configure(state='normal' if self.selected_field('editable_batch_note', shared=True)
+                                         else 'disabled')
         self.highlight = self.scan = self.preview_image = self.current_page = None
         self.fill_fields(self.fields, [])
         self.fill_fields(self.batch_fields, snapshot.get('batch_fields', []))
@@ -170,26 +177,33 @@ class BatchExplorer(ttk.Frame):
             return
         self.load_snapshot(snapshot)
 
-    def selected_note(self, *, shared=False):
-        batch = self.snapshot['batch']
-        rule = batch.get('editable_batch_note' if shared else 'editable_note')
+    def selected_field(self, rule_key, *, shared=False):
+        rule = self.snapshot['batch'].get(rule_key)
         if not rule or (not shared and not self.current_document):
             return None
         fields = self.snapshot.get('batch_fields', []) if shared else self.records[self.current_document]['fields']
         return next((field for field in fields if field['id'] == rule['id']), None)
 
     def edit_note(self, *, shared=False):
+        rule_key = 'editable_batch_note' if shared else 'editable_note'
+        label = 'Shared batch note' if shared else 'Document note'
+        self.edit_field(rule_key, label, shared=shared)
+
+    def edit_document_type(self):
+        self.edit_field('editable_document_type', 'Document type')
+
+    def edit_field(self, rule_key, label, *, shared=False):
         from datavalidation_app.monitor import EditFieldDialog
 
-        field = self.selected_note(shared=shared)
+        field = self.selected_field(rule_key, shared=shared)
         if field is None:
             return
         batch = self.snapshot['batch']
         selected_document = self.current_document
         document = 0 if shared else selected_document
-        rule = batch["editable_batch_note" if shared else "editable_note"]
+        rule = batch[rule_key]
         dialog = EditFieldDialog(self, {**batch, 'document': document, 'value': field['value'],
-                                        'max_length': rule['max_length']})
+                                        'max_length': rule.get('max_length'), 'options': rule.get('options')})
         if dialog.result is None:
             return
         value, username, password = dialog.result
@@ -201,23 +215,25 @@ class BatchExplorer(ttk.Frame):
             self.feedback.configure(text=str(error))
             return
         if not result['changed']:
-            self.feedback.configure(text='The published note already has that value.')
+            self.feedback.configure(text=f'{label} already has that value.')
             return
         try:
             snapshot = self.monitor.batch_snapshot(self.batch_id)
         except WorkflowError as error:
             self.edit_button.configure(state='disabled')
             self.edit_batch_button.configure(state='disabled')
-            self.feedback.configure(text=f'The note was published. Refresh the snapshot. {error}')
+            self.edit_type_button.configure(state='disabled')
+            self.feedback.configure(text=f'{label} was published. Refresh the snapshot. {error}')
             return
         self.load_snapshot(snapshot)
         if self.tree.exists(f'd-{selected_document}'):
             self.tree.selection_set(f'd-{selected_document}')
             self.show_selection()
-        if shared:
-            self.field_tabs.select(1)
-        self.feedback.configure(text=('Shared batch note' if shared else 'Document note')
-                                + ' published and marked pending review.')
+        self.field_tabs.select(1 if shared else 0)
+        message = f'{label} published and marked pending review.'
+        if result.get('subtype_reset'):
+            message += ' Document subtype was cleared and needs confirmation.'
+        self.feedback.configure(text=message)
 
     def show_selection(self, _event=None):
         selection = self.tree.selection()
@@ -227,7 +243,9 @@ class BatchExplorer(ttk.Frame):
         document = self.records[identifier]
         if self.current_document != identifier:
             self.current_document = identifier
-            self.edit_button.configure(state='normal' if self.selected_note() else 'disabled')
+            self.edit_button.configure(state='normal' if self.selected_field('editable_note') else 'disabled')
+            self.edit_type_button.configure(state='normal' if self.selected_field('editable_document_type')
+                                            else 'disabled')
             self.highlight = None
             self.fill_fields(self.fields, document['fields'])
             pages = self.pages[identifier]
