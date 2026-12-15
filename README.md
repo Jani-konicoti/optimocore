@@ -116,6 +116,8 @@ The same explorer offers **Edit shared note** for the supported required `BATCH_
 
 For a disposable `new-dependent-list` job, select a document in **Explore batch** and choose **Edit Document type**. The dropdown uses the job's configured choices. Publishing a changed type marks it pending review. An incompatible saved subtype is cleared and marked pending in the same publication. A compatible subtype keeps its saved value and status. Confirm the type and any pending subtype in DataValidation before completing the batch. Run `python -m datavalidation_app.test_monitor_document_type_legacy` to verify the workflow.
 
+For a document with a confirmed, published type, choose **Edit Document subtype** in **Explore batch**. The dropdown shows only that type's configured subtypes. Publish the new subtype, then confirm it in DataValidation before completing and exporting. Test with `python -m datavalidation_app.test_monitor_document_subtype_legacy`.
+
 
 Choose **Inspect job** on a selected fixture batch to see its SQL field definitions, processes, configured transitions and status definitions in a separate read-only window. Select a field or process to see its settings. The status tab shows the selected job's actual status rows, including an empty state for cloned jobs without their own status catalog. The inspector is available while the batch is locked or its published Jet file is unavailable. Run `python -m datavalidation_app.test_monitor_job_legacy` to check both synthetic profiles and verify browsing invariance.
 

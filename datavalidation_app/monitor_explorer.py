@@ -45,7 +45,12 @@ class BatchExplorer(ttk.Frame):
         self.edit_batch_button.pack(side='left', padx=(0, 8))
         self.edit_type_button = ttk.Button(edits, text='Edit Document type', command=self.edit_document_type,
                                            state='disabled')
-        self.edit_type_button.pack(side='left')
+        self.edit_type_button.pack(side='left', padx=(0, 8))
+        self.edit_subtype_button = ttk.Button(edits, text='Edit Document subtype',
+                                              command=lambda: self.edit_field('editable_document_subtype',
+                                                                              'Document subtype'),
+                                              state='disabled')
+        self.edit_subtype_button.pack(side='left')
         self.snapshot_note = ttk.Label(self, wraplength=1000)
         self.snapshot_note.pack(fill='x', pady=(0, 10))
         panes = ttk.Panedwindow(self, orient='horizontal')
@@ -133,6 +138,7 @@ class BatchExplorer(ttk.Frame):
         self.current_document = None
         self.edit_button.configure(state='disabled')
         self.edit_type_button.configure(state='disabled')
+        self.edit_subtype_button.configure(state='disabled')
         self.edit_batch_button.configure(state='normal' if self.selected_field('editable_batch_note', shared=True)
                                          else 'disabled')
         self.highlight = self.scan = self.preview_image = self.current_page = None
@@ -177,8 +183,13 @@ class BatchExplorer(ttk.Frame):
             return
         self.load_snapshot(snapshot)
 
+    def edit_rule(self, rule_key):
+        if rule_key == 'editable_document_subtype':
+            return self.records.get(self.current_document, {}).get(rule_key)
+        return self.snapshot['batch'].get(rule_key)
+
     def selected_field(self, rule_key, *, shared=False):
-        rule = self.snapshot['batch'].get(rule_key)
+        rule = self.edit_rule(rule_key)
         if not rule or (not shared and not self.current_document):
             return None
         fields = self.snapshot.get('batch_fields', []) if shared else self.records[self.current_document]['fields']
@@ -201,9 +212,10 @@ class BatchExplorer(ttk.Frame):
         batch = self.snapshot['batch']
         selected_document = self.current_document
         document = 0 if shared else selected_document
-        rule = batch[rule_key]
+        rule = self.edit_rule(rule_key)
         dialog = EditFieldDialog(self, {**batch, 'document': document, 'value': field['value'],
-                                        'max_length': rule.get('max_length'), 'options': rule.get('options')})
+                                        'max_length': rule.get('max_length'), 'options': rule.get('options'),
+                                        'field_label': label})
         if dialog.result is None:
             return
         value, username, password = dialog.result
@@ -223,6 +235,7 @@ class BatchExplorer(ttk.Frame):
             self.edit_button.configure(state='disabled')
             self.edit_batch_button.configure(state='disabled')
             self.edit_type_button.configure(state='disabled')
+            self.edit_subtype_button.configure(state='disabled')
             self.feedback.configure(text=f'{label} was published. Refresh the snapshot. {error}')
             return
         self.load_snapshot(snapshot)
@@ -246,6 +259,8 @@ class BatchExplorer(ttk.Frame):
             self.edit_button.configure(state='normal' if self.selected_field('editable_note') else 'disabled')
             self.edit_type_button.configure(state='normal' if self.selected_field('editable_document_type')
                                             else 'disabled')
+            self.edit_subtype_button.configure(state='normal' if self.selected_field('editable_document_subtype')
+                                               else 'disabled')
             self.highlight = None
             self.fill_fields(self.fields, document['fields'])
             pages = self.pages[identifier]

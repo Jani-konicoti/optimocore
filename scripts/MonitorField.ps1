@@ -45,6 +45,17 @@ FROM dbo.Fields $hold WHERE IDApplication=@app ORDER BY Serial,IDField
     return @{parent=$parent; child=$child; options=$choices; mapping=$mapping}
 }
 
+function Get-MonitorSubtypeChoices($Rule, $DocumentRows) {
+    $parents = @($DocumentRows | Where-Object IDField -eq $Rule.parent.IDField)
+    $children = @($DocumentRows | Where-Object IDField -eq $Rule.child.IDField)
+    if ($parents.Count -ne 1 -or $children.Count -ne 1 -or
+        $parents[0].FieldName -cne $Rule.parent.Name -or $children[0].FieldName -cne $Rule.child.Name -or
+        $parents[0].RecNum -lt 1 -or $parents[0].RecNum -ne $children[0].RecNum -or
+        $parents[0].Status -ne 0 -or $children[0].Status -notin 0,1) { return }
+    $type = [string]$parents[0].FieldValue
+    if ($type -cin $Rule.options) { return $Rule.mapping[$type] }
+}
+
 function Set-MonitorField($Request, $Publication) {
     if ($Request.document -isnot [int] -or $Request.document -lt 0 -or
         $Request.field_id -isnot [int] -or $Request.row_version -isnot [string] -or
@@ -82,25 +93,38 @@ function Set-MonitorField($Request, $Publication) {
     $shared = $Request.document -eq 0
     $field = Get-MonitorNoteField $batch $shared
     $documentType = $null
+    $documentSubtype = $null
     if (-not $shared -and (-not $field -or $field.IDField -ne $Request.field_id)) {
         $rule = Get-MonitorDocumentTypeRule $batch -ForUpdate
         if ($rule -and $rule.parent.IDField -eq $Request.field_id) {
             $documentType = $rule
             $field = $rule.parent
+        } elseif ($rule -and $rule.child.IDField -eq $Request.field_id) {
+            $documentSubtype = $rule
+            $field = $rule.child
         }
     }
     if (-not $field -or $field.IDField -ne $Request.field_id) {
-        throw [ArgumentException]::new('Select an editable document note, shared batch note or Document type on a READY or PAUSED fixture batch.')
+        throw [ArgumentException]::new('Select an editable document note, shared batch note, Document type or Document subtype on a READY or PAUSED fixture batch.')
     }
     $value = $Request.value
     if ($documentType) {
         if ($value -isnot [string] -or $value -cnotin $documentType.options) {
             throw [ArgumentException]::new('Choose a configured Document type.')
         }
-    } elseif (-not (Test-PlainFixtureText $value $field.MaxLength)) {
+    } elseif (-not $documentSubtype -and -not (Test-PlainFixtureText $value $field.MaxLength)) {
         throw [ArgumentException]::new(('Enter required text on one line (maximum {0} characters).' -f $field.MaxLength))
     }
     $documentRows = @(Read-Documents $published | Where-Object IDDoc -eq $Request.document)
+    if ($documentSubtype) {
+        $choices = @(Get-MonitorSubtypeChoices $documentSubtype $documentRows)
+        if (-not $choices.Count) {
+            throw [ArgumentException]::new('Confirm the published Document type in DataValidation before editing its subtype.')
+        }
+        if ($value -isnot [string] -or $value -cnotin $choices) {
+            throw [ArgumentException]::new('Choose a subtype available for the confirmed Document type.')
+        }
+    }
     $rows = @($documentRows | Where-Object IDField -eq $field.IDField)
     if ($rows.Count -ne 1 -or $rows[0].FieldName -cne $field.Name -or
         (($shared -and $rows[0].RecNum -ne 0) -or (-not $shared -and $rows[0].RecNum -lt 1)) -or $rows[0].Status -notin 0,1) {

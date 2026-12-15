@@ -1,5 +1,11 @@
 # Team handoff - 14 December 2026
 
+## Monitor Document subtype editing
+
+- Started at `6949e8b`. **Edit Document subtype** is enabled per document on an eligible disposable READY or PAUSED batch when the published type is confirmed. UI choices and server-side validation both use the confirmed type's configured mapping. It reuses field-edit authorization, reviewer/site checks, snapshot version, lock and unpublished-work guards, staged publication, and rollback.
+- `python -m datavalidation_app.test_monitor_document_subtype_legacy` passed on **60861603**. It checked pending-parent, stale-row, wrong-choice, lock, unpublished-copy and source 1001 rejection. A blocked replacement preserved SQL and both MDBs. The successful edit published only the selected subtype as pending and logged one edit. DataValidation blocked completion until re-review, then reached EXPORTED with two readable single-page PDFs. Source **1001** matched.
+- Document type editing (**30514098**), dependent dropdown review (**61278665**), all **28** unit tests, Python compilation, PowerShell parsing and Git whitespace checks also passed.
+
 ## Current Rai to Henri handoff — Monitor Document type editing
 
 - Started clean at `a42ed03`. Fresh baseline document-note (**85726640**), shared-note (**48917585**) and dependent-list (**48151018**) tests passed before edits.

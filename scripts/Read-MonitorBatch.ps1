@@ -243,11 +243,13 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
     $groups = if ($orders[0]) { @($orders[0].Split(';')) } else { @() }
     $ids = if ($groups.Count) { @($groups | ForEach-Object { [int]($_ -split '=',2)[0] }) }
            else { @($rows | Where-Object IDDoc -gt 0 | ForEach-Object { [int]$_.IDDoc } | Sort-Object -Unique) }
+    $documentType = Get-MonitorDocumentTypeRule $batch
     $documents = @(for ($index=0; $index -lt $ids.Count; $index++) {
         $documentId = $ids[$index]
         $documentRows = @($rows | Where-Object IDDoc -eq $documentId)
         $values = @($documentRows | Where-Object IDField -ne 0)
         $items = @(Convert-MonitorFields $values $definitions)
+        $subtypes = @(if ($documentType) { Get-MonitorSubtypeChoices $documentType $documentRows })
         $scanIds = @($documentRows | Where-Object { $scanPaths.ContainsKey([string]$_.RecNum) } |
                      ForEach-Object { [int]$_.RecNum } | Select-Object -Unique)
         $group = $null
@@ -265,6 +267,9 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
             $images = @($scanIds | ForEach-Object { $scanPaths[[string]$_] })
         }
         @{position=($index+1); document=$documentId; fields=$items; images=$images
+          editable_document_subtype=$(if ($subtypes.Count) {
+              @{id=[int]$documentType.child.IDField; options=$subtypes}
+          })
           image=$(if ($images.Count) { $images[0] } else { $null }); pages=$pages
           page_group=$group; page_order=$(if (-not $groups.Count) { $orders[$documentId] } else { $null })
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group)
@@ -280,7 +285,6 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
     }
     $note = Get-MonitorNoteField $batch
     $batchNote = Get-MonitorNoteField $batch $true
-    $documentType = Get-MonitorDocumentTypeRule $batch
     Assert-MonitorSnapshotVersion $BatchId $batch.snapshot_version
     return @{batch=@{id=$BatchId; name=[string]$batch.Name; sql_state=[string]$batch.Status
                      locked=[bool]($batch.LockUser -or $batch.LockStation); published=$true

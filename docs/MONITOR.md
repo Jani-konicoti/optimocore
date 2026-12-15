@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Publishing a Document subtype change
+
+**Edit Document subtype** is available in **Explore batch** on an unlocked disposable READY or PAUSED batch with the supported reference/type/subtype job. The selected document must have one confirmed, published Document type and a matching subtype row. The dropdown shows only choices declared for that type. The write reloads the job rules and the saved parent before accepting a choice, and uses the existing permissions, reviewer/site, row-version, lock, unpublished-work and staged-publication protections.
+
+A changed subtype becomes pending review. Its parent, other fields and the batch status stay as saved. Monitor records one `MODIFICA CAMPO` audit entry naming the edited field. Confirm the subtype in DataValidation before completing and exporting the batch. Run `python -m datavalidation_app.test_monitor_document_subtype_legacy` to reproduce the fixture workflow.
+
 ## Publishing a Document type change
 
 Complete selected-type REA record `ev_523f8a6b923ce01964fea79d0ffa37af689e96cf1c235006e2b2896884025eb8` covers `ForService.frmModificaBatch` in Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. `CreaCampo` (`0x06000896`) references `List` at IL 3376 and calls `CaricaTendina` at IL 7142. `CaricaTendina` (`0x06000827`) reads `List` at IL 387 and calls `Split` at IL 1702 and 2379. `CambiaTipoDocumento` (`0x06000869`) calls `SalvaValoreCampo` at IL 424. The latter reaches `ScriviTuttiICampiSuDB` at IL 660 (`0x06000899`). Reproduce on the indexed build with the pinned REA CLI using `inspect-managed-members --type ForService.frmModificaBatch --json`. These are static observations of list editing and persistence. The standalone dependency mapping and its re-review semantics are fixture rules.

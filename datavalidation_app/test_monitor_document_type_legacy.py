@@ -54,7 +54,7 @@ def exercise():
         before = stored()
         expect_rejected(lambda: edit(login=denied), 'field edit permission')
         expect_rejected(lambda: edit(value='invoice'), 'configured Document type')
-        expect_rejected(lambda: edit(field=child), 'editable document note')
+        expect_rejected(lambda: edit(field=child), 'subtype available')
         expect_rejected(lambda: edit(document=0), 'editable document note')
         expect_rejected(lambda: monitor.edit_field(1001, 1, parent, 'Invoice', version, *actor), 'disposable')
         assert edit(value='Invoice') == {'changed': False}
@@ -135,6 +135,8 @@ def exercise():
         # Review defers the valid saved subtype until its new parent is confirmed.
         original[1]['DOCUMENT_SUBTYPE'] = ('Signed', 1)
         assert values(resumed.request('published')) == original
+        assert not monitor.batch_snapshot(batch_id)['documents'][1]['editable_document_subtype']
+        expect_rejected(lambda: edit(document=2, field=child, value='Signed'), 'Confirm the published Document type')
 
         fresh = LegacyWorkspace(batch_id)
         review = ValidationApp(root, fresh, legacy=True)
