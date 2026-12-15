@@ -1,4 +1,10 @@
-# Team handoff - 14 December 2026
+# Team handoff - 15 December 2026
+
+## Monitor filtered batch CSV export for Ilir
+
+- Base `e067314` includes the previously verified Document subtype editor. In Monitor, apply the batch filters, choose the Batch ID sort direction, and click **Export CSV**. One read-only SQL query exports all matching rows in that order with the grid's nine columns. It reads current SQL values using the applied filters and uses **Export date** for EXPORTED or **Insertion date** otherwise. The CSV writer is shared with Sessions and Storici.
+- `python -m datavalidation_app.test_monitor_batch_export_legacy` passed on the local SQL/Jet fixture. It exported five matches over three pages from a selected row on page three, checked both sort directions, excluded nonmatching rows and unapplied input, and verified both date columns, comma quoting, formula escaping and the empty result state. SQL and files matched before and after export. The temporary rows were removed and source **1001** fingerprints matched. The first seed attempt was rejected by the fixture's numeric ID constraint. The test now uses disposable eight-digit IDs.
+- `test_monitor_sessions_legacy`, `test_monitor_storici_legacy` and `test_monitor_site_filter_legacy` passed, as did all 28 SQL-free unit tests, Python compilation, PowerShell parsing and Git whitespace checks. Ilir can reproduce the export with the command above on a local fixture or try it in Monitor with **Rows per page** set to 2.
 
 ## Monitor Document subtype editing
 

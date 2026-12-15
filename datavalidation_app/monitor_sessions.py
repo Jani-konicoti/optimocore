@@ -21,9 +21,34 @@ DATE_FIELDS = (('date_from', 'From (YYYY-MM-DD)'), ('date_to', 'Through (YYYY-MM
 
 
 def csv_cell(value):
+    value = '' if value is None else str(value)
     # Quoting CSV syntax alone does not stop spreadsheet formula interpretation.
     return "'" + value if value.startswith(('\t', '\r', '\n')) or value.lstrip().startswith(
         ('=', '+', '-', '@')) else value
+
+
+def save_csv(parent, initialfile, headers, rows):
+    filename = filedialog.asksaveasfilename(parent=parent, title='Save CSV', defaultextension='.csv',
+                                            initialfile=initialfile, filetypes=[('CSV files', '*.csv')])
+    if not filename:
+        return False
+    destination = Path(filename)
+    if destination.suffix.lower() != '.csv':
+        raise WorkflowError('Choose a filename ending in .csv.')
+    try:
+        local = Path(__file__).resolve().parents[1] / '.local'
+        if any(destination.resolve().is_relative_to(folder.resolve())
+               for folder in (local / 'input', local / 'documents/1001')):
+            raise WorkflowError('Choose an export folder outside the protected fixture inputs.')
+        with destination.open('x', encoding='utf-8-sig', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(headers)
+            writer.writerows([csv_cell(value) for value in row] for row in rows)
+    except FileExistsError as error:
+        raise WorkflowError('That CSV already exists. Choose a new filename.') from error
+    except OSError as error:
+        raise WorkflowError('Could not write the CSV. Choose a writable folder and retry.') from error
+    return True
 
 
 class AuditSearchPanel(ttk.Frame):
@@ -97,33 +122,13 @@ class AuditSearchPanel(ttk.Frame):
             return
         selected = self.table.selection()
         rows = [self.rows[int(item)] for item in selected] if selected else self.rows
-        filename = filedialog.asksaveasfilename(parent=self, title='Save CSV',
-                                                defaultextension='.csv',
-                                                initialfile=f'monitor-{self.name.replace(" ", "-")}.csv',
-                                                filetypes=[('CSV files', '*.csv')])
-        if not filename:
-            return
-        destination = Path(filename)
-        if destination.suffix.lower() != '.csv':
-            self.note.configure(text='Choose a filename ending in .csv.')
-            return
         try:
-            local = Path(__file__).resolve().parents[1] / '.local'
-            if any(destination.resolve().is_relative_to(folder.resolve())
-                   for folder in (local / 'input', local / 'documents/1001')):
-                self.note.configure(text='Choose an export folder outside the protected fixture inputs.')
-                return
-            with destination.open('x', encoding='utf-8-sig', newline='') as stream:
-                writer = csv.writer(stream)
-                writer.writerow([label for _, label, _ in self.columns])
-                writer.writerows([csv_cell(row[key]) for key, _, _ in self.columns] for row in rows)
-        except FileExistsError:
-            self.note.configure(text='That CSV already exists. Choose a new filename.')
-            return
-        except OSError:
-            self.note.configure(text='Could not write the CSV. Choose a writable folder and retry.')
-            return
-        self.note.configure(text=f'{self.name.capitalize()} exported: {len(rows)}')
+            headers = [label for _, label, _ in self.columns]
+            records = ([row[key] for key, _, _ in self.columns] for row in rows)
+            if save_csv(self, f'monitor-{self.name.replace(" ", "-")}.csv', headers, records):
+                self.note.configure(text=f'{self.name.capitalize()} exported: {len(rows)}')
+        except WorkflowError as error:
+            self.note.configure(text=str(error))
 
 
 class SessionsPanel(AuditSearchPanel):

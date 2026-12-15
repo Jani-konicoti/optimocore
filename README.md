@@ -135,6 +135,8 @@ Click **Clear Filters** to reset Status, Client, Job, Batch ID, Site / line and 
 
 Use **Previous** and **Next** below the list to move through the filtered results. **Rows per page** offers 2, 10, 25, 50 or 100, with 25 as the default. Changing the size returns to the first page and keeps the active filters. Refresh and filter changes also return to the first page.
 
+Use **Export CSV** to save all batches that match the applied filters, in the current **Batch ID** sort order. The file includes the grid's columns, including **Export date** when filtering for EXPORTED and **Insertion date** otherwise. Run `python -m datavalidation_app.test_monitor_batch_export_legacy` to verify the export on the local fixture.
+
 Click the **Batch ID** column header to switch between ascending and descending order. The arrow shows the current direction. Changing the order returns to page one and keeps the active filters and page size.
 
 Select an unlocked disposable batch and choose **Change priority** to set a priority from 0 through 9. Use the isolated fixture account with an active profile that permits priority changes for the job's area. Monitor refreshes the grid after saving and records the change in the fixture audit. Source batch `1001` remains available for inspection.

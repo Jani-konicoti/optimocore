@@ -668,7 +668,8 @@ function Invoke-Batch($Request) {
         $header = (Read-MonitorBatchHeader ([string]$Request.id)).batch
         return @{reviewers=@(Find-FixtureReviewers $header.IDApplication '' $false '' $header.DestLine | ForEach-Object UserName)}
     }
-    if ($Request.action -eq 'monitor-list') {
+    if ($Request.action -in 'monitor-list','monitor-export-batches') {
+        $export = $Request.action -eq 'monitor-export-batches'
         $filters = @{}
         foreach ($filter in 'status', 'client', 'job', 'batch_search') {
             $value = $Request.$filter
@@ -699,28 +700,25 @@ function Invoke-Batch($Request) {
         if ($Request.date_from -and $Request.date_to -and $Request.date_from -gt $Request.date_to) {
             throw [ArgumentException]::new('The start date must be on or before the end date.')
         }
-        $page = $Request.page
-        $pageSize = $Request.page_size
-        if ($page -isnot [int] -or $page -lt 1 -or $pageSize -isnot [int] -or $pageSize -lt 1 -or $pageSize -gt 100) {
-            throw [ArgumentException]::new('Choose a valid Monitor page.')
-        }
-        $filters.offset = ([long]$page - 1) * $pageSize
-        $filters.limit = $pageSize + 1
         if ($null -ne $Request.descending -and $Request.descending -isnot [bool]) {
             throw [ArgumentException]::new('Choose a valid Batch ID sort direction.')
         }
         $filters.descending = [bool]$Request.descending
-        $rows = @(Read-Rows (New-Command @'
+        $listFields = if (-not $export) {
+@'
+, sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
+  CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
+      (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available,
+  CONVERT(bit,CASE WHEN (LockUser<>N'' OR LockStation<>N'') AND
+      (Note=@clone OR Note=@import OR Note=@ocrImport) AND
+      EXISTS(SELECT 1 FROM dbo.Process p WHERE p.IDApplication=b.IDApplication AND p.Exe=b.Status)
+      THEN 1 ELSE 0 END) AS unlock_available
+'@
+        }
+        $query = @"
 SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
        Status AS sql_status,Priority AS priority,COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
-       COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date,
-       sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
-       CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
-           (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available,
-       CONVERT(bit,CASE WHEN (LockUser<>N'' OR LockStation<>N'') AND
-           (Note=@clone OR Note=@import OR Note=@ocrImport) AND
-           EXISTS(SELECT 1 FROM dbo.Process p WHERE p.IDApplication=b.IDApplication AND p.Exe=b.Status)
-           THEN 1 ELSE 0 END) AS unlock_available
+       COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date$listFields
 FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
@@ -732,8 +730,17 @@ WHERE (@status IS NULL OR Status=@status)
   AND (@date_to IS NULL OR dates.batch_day<=CONVERT(date,@date_to,23))
 ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
          CASE WHEN @descending=1 THEN IDBatch END DESC
-OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
-'@ ($filters + @{clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker})))
+"@
+        if ($export) { return @{batches=@(Read-Rows (New-Command $query $filters))} }
+        $page = $Request.page
+        $pageSize = $Request.page_size
+        if ($page -isnot [int] -or $page -lt 1 -or $pageSize -isnot [int] -or $pageSize -lt 1 -or $pageSize -gt 100) {
+            throw [ArgumentException]::new('Choose a valid Monitor page.')
+        }
+        $filters.offset = ([long]$page - 1) * $pageSize
+        $filters.limit = $pageSize + 1
+        $pagedQuery = $query + "`nOFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY"
+        $rows = @(Read-Rows (New-Command $pagedQuery ($filters + @{clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker})))
         $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize)}
         foreach ($option in @{statuses='Status'; clients='Customer'; jobs='Job'}.GetEnumerator()) {
             $column = $option.Value
@@ -1477,9 +1484,9 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    $withoutBatch = $request.action -in 'monitor-list','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
+    $withoutBatch = $request.action -in 'monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

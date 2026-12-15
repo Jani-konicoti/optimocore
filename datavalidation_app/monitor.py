@@ -20,6 +20,11 @@ PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
 UNASSIGNED = '— Unassigned —'
 PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
+BATCH_EXPORT_COLUMNS = (
+    ('id', 'Batch ID'), ('name', 'Name'), ('client', 'Client'), ('job', 'Job'),
+    ('sql_status', 'SQL status'), ('priority', 'Priority'), ('assignee', 'Assigned reviewer'),
+    ('site_line', 'Site / line'),
+)
 
 
 class LegacyMonitor:
@@ -35,6 +40,9 @@ class LegacyMonitor:
 
     def batch_snapshot(self, batch_id):
         return self._inspect(batch_id, 'monitor-batch')
+
+    def export_batches(self, *, descending=False, **filters):
+        return self.bridge.request('monitor-export-batches', descending=descending, **filters)['batches']
 
     def edit_field(self, batch_id, document, field_id, value, row_version, username, password):
         key = str(batch_id)
@@ -430,6 +438,8 @@ class MonitorPanel(ttk.Frame):
         self.clear_filters_button.pack(side='right')
         self.refresh_button = ttk.Button(dates, text='Refresh', command=self.refresh)
         self.refresh_button.pack(side='right', padx=(12, 8))
+        self.batch_export_button = ttk.Button(dates, text='Export CSV', command=self.export_batch_list, state='disabled')
+        self.batch_export_button.pack(side='right')
         actions = ttk.Frame(self)
         actions.pack(fill='x', pady=(0, 8))
         self.explore_button = ttk.Button(actions, text='Explore batch', command=self.explore_batch, state='disabled')
@@ -845,7 +855,26 @@ class MonitorPanel(ttk.Frame):
         self.page_label.configure(text=f'Page {page}')
         self.previous_page.configure(state='normal' if page > 1 else 'disabled')
         self.next_page.configure(state='normal' if has_next else 'disabled')
+        self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
         self.update_selection()
+
+    def export_batch_list(self):
+        from datavalidation_app.monitor_sessions import save_csv
+
+        if not self.visible_batches or self.applied_filters is None:
+            return
+        try:
+            rows = self.monitor.export_batches(**self.applied_filters, descending=self.descending)
+            if not rows:
+                self.note.configure(text='No batches match the applied filters. Refresh the list.', foreground='#36504a')
+                return
+            columns = (*BATCH_EXPORT_COLUMNS, ('batch_date', self.table.heading('date', 'text')))
+            headers = [label for _, label in columns]
+            records = ([row[key] for key, _ in columns] for row in rows)
+            if save_csv(self, 'monitor-batches.csv', headers, records):
+                self.note.configure(text=f'Batches exported: {len(rows)}', foreground='#36504a')
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
 
     def open_export_log(self):
         selection = self.table.selection()
