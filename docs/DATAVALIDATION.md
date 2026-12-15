@@ -1,5 +1,14 @@
 # DataValidation.exe findings
 
+## Saved review-field font size
+
+Review preferences now include a local `field_font_size` with choices 10/12/14/16/18 points and default 12. Existing files without the key preserve fit/thumbnail/ruler options and use the default. Invalid values fall back independently. Apply uses the existing staged JSON save; Cancel leaves the file and active controls unchanged. Labels, entries and comboboxes in the verification editor receive the font directly, including dynamically recreated multi-field editors. It does not rebuild editors or write fields merely to resize them. Other already-open windows retain their current preference; fresh windows/app launches load the saved value.
+
+Retained exact-build settings record `ev_b7186763a76707a9ed63712049cadcd696fbe9846b2b4b3ee39085eb3d8ae2` covers DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. `MySettings.DataEntryFont` is at `0x06000089`/`0x0600008a`; the hash was rechecked. This implements only font size in standalone preferences, not the complete vendor font serialization/family/weight or window-layout behavior. No vendor runtime was executed.
+
+Five preference unit tests cover actual Apply/Cancel dialogs, drafts, migration, invalid types, fresh-process settings loading and a new app window. `test_review_preferences_legacy` passed **74157138**: single-line notes and shared drafts survived resizing; working/published values and TIFF bytes were preserved; a new review window loaded 18 points on entries/dropdowns. Both document reviews completed and exported, PDF embedded RGB pixels/page mapping matched the scans, and changing the font then repeating export retained PDF hashes. Source 1001 matched. Ignored result: `.local/evidence/field-font-preferences.json`.
+
+
 ## Job-configured dependent dropdown
 
 Exact-build REA record `ev_042ba0e0b9e3e59698fdbb3153a1d8510c1f947f3ea4cbbb62212eb0134cf046` is documented with its executable identity under [Configured dropdown and batch date](#configured-dropdown-and-batch-date).

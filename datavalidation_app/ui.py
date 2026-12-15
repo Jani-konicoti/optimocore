@@ -436,6 +436,7 @@ class ValidationApp:
             )
             self.rerun_ocr_button.pack(side="right", padx=(0, 6))
         self.refresh()
+        self.apply_field_font()
 
     def refresh_monitor(self, _=None):
         if self.tabs.select() == str(self.monitor):
@@ -453,6 +454,19 @@ class ValidationApp:
                 foreground="#94252f",
             )
 
+    def apply_field_font(self):
+        # Apply per widget, so another review window keeps its own saved preference
+        # until refreshed. Do not rebuild editors or discard their current drafts.
+        font = ("Segoe UI", self.review_preferences.field_font_size)
+
+        def apply(widget):
+            if isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox)):
+                widget.configure(font=font)
+            for child in widget.winfo_children():
+                apply(child)
+        for editor in (self.single_editor, self.multi_editor):
+            apply(editor)
+
     def edit_review_preferences(self):
         preferences = ReviewPreferencesDialog(self.root, self.review_preferences).result
         previous = self.review_preferences
@@ -463,6 +477,7 @@ class ValidationApp:
         except OSError as error:
             raise WorkflowError("Could not save review preferences.") from error
         self.review_preferences = preferences
+        self.apply_field_font()
         if preferences.thumbnail_columns != previous.thumbnail_columns:
             self.clear_thumbnails()
             for column in range(max(previous.thumbnail_columns, preferences.thumbnail_columns)):
@@ -1422,6 +1437,7 @@ class ValidationApp:
             self.field_buttons[field_id] = button
             if field.get("dependent_list"):
                 dependent = field, status_label
+        self.apply_field_font()
         if dependent:
             child, status_label = dependent
             rule = child["dependent_list"]

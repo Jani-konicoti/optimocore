@@ -717,7 +717,7 @@ function Invoke-Batch($Request) {
         }
         $query = @"
 SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
-       Status AS sql_status,Priority AS priority,COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
+       Status AS sql_status,NDoc AS documents,NPag AS pages,NImg AS images,Priority AS priority,COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
        COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date$listFields
 FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)

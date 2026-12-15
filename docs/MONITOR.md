@@ -1,5 +1,14 @@
 # Monitor.exe findings
 
+## Stored document, page and image counts
+
+The shared list/export projection reads `dbo.Batches.NDoc AS documents`, `NPag AS pages` and `NImg AS images`. The grid labels them Documents, Pages and Images; filtered CSV includes the same three columns after SQL status. Values remain separate. Filtering, SQL pagination and Batch ID sort behavior are unchanged. Read-only export still reads all applied-filter matches, not just the page or selected row.
+
+The exact-build reference is retained complete record `ev_7a7e2f047c04b862b1af509eb0c38996d0ea641456842eb86952ba7ca2142024` for Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`: `ToolStripButtonBatchEsporta_Click` (`0x06000437`) references the count fields at IL 9569/9587/9605. The binary hash was rechecked for this implementation. This is retained static evidence, not a new vendor runtime observation. The separate totals command remains unimplemented pending scope verification.
+
+`test_monitor_batch_export_legacy` compares each grid row across three pages in both sort directions and all CSV counts against a separate marked-fixture SQL connection in `Read-MonitorCounts.ps1`. Seeded count values deliberately differ. It preserves full read-only SQL/file fingerprints and removes its nine marked rows. On grouped clone **25797217**, a working split left stored counts `(2,3,3)` until pause, then published `(3,3,3)` and three Jet documents. TIFF hashes and page/image totals stayed unchanged; refreshed grid/CSV matched SQL without further writes. Source 1001 matched. Ignored result: `.local/evidence/monitor-counts.json`.
+
+
 ## Publishing a Document subtype change
 
 **Edit Document subtype** is available in **Explore batch** on an unlocked disposable READY or PAUSED batch with the supported reference/type/subtype job. The selected document must have one confirmed, published Document type and a matching subtype row. The dropdown shows only choices declared for that type. The write reloads the job rules and the saved parent before accepting a choice, and uses the existing permissions, reviewer/site, row-version, lock, unpublished-work and staged-publication protections.

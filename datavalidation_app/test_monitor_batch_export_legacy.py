@@ -1,6 +1,7 @@
 """Verify read-only Monitor CSV export across pages on the local SQL/Jet fixture."""
 
 import csv
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from tkinter import Tk
@@ -8,6 +9,8 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from datavalidation_app.monitor import LegacyMonitor, MonitorPanel
+from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.ui import ValidationApp
 from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint, run_script
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 
@@ -17,6 +20,65 @@ def export(panel, path):
         panel.batch_export_button.invoke()
     with path.open(encoding='utf-8-sig', newline='') as stream:
         return list(csv.reader(stream))
+
+
+def sql_counts(prefix):
+    return {row['id']: (row['documents'], row['pages'], row['images'])
+            for row in json.loads(run_script('Read-MonitorCounts.ps1', '-IdPrefix', str(prefix)))}
+
+
+def check_grid_counts(panel, ids, counts):
+    seen = []
+    while True:
+        for batch_id in panel.table.get_children():
+            assert tuple(int(panel.table.set(batch_id, key)) for key in ('documents', 'pages', 'images')) == counts[batch_id]
+            seen.append(batch_id)
+        if panel.next_page.instate(('disabled',)):
+            break
+        panel.next_page.invoke()
+    assert seen == ids, seen
+
+
+def check_published_split():
+    import hashlib
+    workspace = LegacyWorkspace.create(grouped=True)
+    batch_id = str(workspace.batch_id)
+    before = sql_counts(batch_id)[batch_id]
+    assert before == (2, 3, 3), before
+    folder = ROOT / '.local/legacy-validation' / batch_id
+    scans = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob('*.tif')}
+    root = Tk()
+    root.withdraw()
+    try:
+        app = ValidationApp(root, workspace, legacy=True)
+        app.open_batch()
+        app.show_scan_page(1)
+        assert app.split_button.instate(('!disabled',))
+        app.split_button.invoke()
+        assert len(app.records) == 3
+        assert sql_counts(batch_id)[batch_id] == before, 'An unpublished split changed SQL counts.'
+        app.pause()
+        after = sql_counts(batch_id)[batch_id]
+        assert after == (3, 3, 3), after
+        assert len(LegacyWorkspace(int(batch_id)).request('published')['documents']) == 3
+        baseline = fingerprint([batch_id], ROOT / '.local/documents/1001')
+        panel = MonitorPanel(root, LegacyMonitor())
+        panel.batch_search.insert(0, batch_id)
+        panel.refresh()
+        assert panel.table.get_children() == (batch_id,)
+        check_grid_counts(panel, [batch_id], {batch_id: after})
+        with TemporaryDirectory(dir=ROOT / '.local/evidence') as directory:
+            result = export(panel, Path(directory) / 'split.csv')
+            assert tuple(map(int, result[1][5:8])) == after
+        assert fingerprint([batch_id], ROOT / '.local/documents/1001') == baseline
+        assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob('*.tif')} == scans
+        (ROOT / '.local/evidence/monitor-counts.json').write_text(json.dumps({
+            'batch_id': int(batch_id), 'before': before, 'after': after,
+            'published_state': 'PAUSED', 'scans_unchanged': True, 'readonly_grid_csv': True,
+        }, indent=2), encoding='utf-8')
+        print(f'PASS: grouped batch {batch_id} published split {before} -> {after}; grid/CSV matched SQL.', flush=True)
+    finally:
+        root.destroy()
 
 
 def exercise():
@@ -34,6 +96,8 @@ def exercise():
     try:
         run_script(setup, *arguments)
         seeded = fingerprint(ids, inputs)
+        counts = sql_counts(prefix)
+        assert len(counts) == 9
         with TemporaryDirectory(dir=evidence) as folder:
             root = Tk()
             try:
@@ -54,28 +118,29 @@ def exercise():
                 panel.page_size_selector.set('2')
                 panel.refresh()
                 assert panel.table.get_children() == tuple(ids[:2]), panel.note.cget('text')
-                panel.next_page.invoke()
-                assert panel.page == 2 and panel.table.get_children() == tuple(ids[2:4])
-                panel.next_page.invoke()
+                check_grid_counts(panel, ids[:5], counts)
                 assert panel.page == 3 and panel.table.get_children() == (ids[4],)
                 panel.table.selection_set(ids[4])
                 panel.job_filter.set('Unapplied edit')
 
                 directory = Path(folder)
-                headers = ['Batch ID', 'Name', 'Client', 'Job', 'SQL status', 'Priority',
+                headers = ['Batch ID', 'Name', 'Client', 'Job', 'SQL status', 'Documents', 'Pages', 'Images', 'Priority',
                            'Assigned reviewer', 'Site / line']
                 ascending = export(panel, directory / 'ascending.csv')
                 assert ascending[0] == [*headers, 'Insertion date']
                 assert [row[0] for row in ascending[1:]] == ids[:5]
-                assert ascending[1] == [ids[0], "'=Example", 'CSV fixture', tag, 'READY', '1', '', '', '2024-01-10']
-                assert ascending[2] == [ids[1], 'Note, with comma', 'CSV fixture', tag, 'READY', '2',
+                assert ascending[1] == [ids[0], "'=Example", 'CSV fixture', tag, 'READY', *map(str, counts[ids[0]]), '1', '', '', '2024-01-10']
+                assert ascending[2] == [ids[1], 'Note, with comma', 'CSV fixture', tag, 'READY', *map(str, counts[ids[1]]), '2',
                                         'Reviewer', '', '2024-01-10']
+                for record in ascending[1:]:
+                    assert tuple(map(int, record[5:8])) == counts[record[0]]
                 assert ascending[5][-1] == '2024-01-11'
                 assert panel.note.cget('text') == 'Batches exported: 5'
 
                 panel.job_filter.set(tag)
                 panel.toggle_batch_sort()
                 assert panel.page == 1 and panel.table.get_children() == tuple(ids[4:2:-1])
+                check_grid_counts(panel, list(reversed(ids[:5])), counts)
                 assert export(panel, directory / 'descending.csv') == [ascending[0], *reversed(ascending[1:])]
 
                 panel.status.set('EXPORTED')
@@ -83,7 +148,7 @@ def exercise():
                 assert panel.table.get_children() == (ids[7],)
                 assert export(panel, directory / 'exported.csv') == [
                     [*headers, 'Export date'], [ids[7], 'Exported', 'CSV fixture', tag, 'EXPORTED',
-                                               '0', '', '', '2024-01-10']]
+                                               *map(str, counts[ids[7]]), '0', '', '', '2024-01-10']]
                 panel.job_filter.set('No matching job')
                 panel.refresh()
                 assert not panel.table.get_children() and panel.batch_export_button.instate(('disabled',))
@@ -93,6 +158,7 @@ def exercise():
     finally:
         run_script(setup, *arguments, '-Remove')
     assert fingerprint([], inputs) == baseline, 'Fixture cleanup changed persisted data.'
+    check_published_split()
     assert fingerprint_source() == source, 'Source batch 1001 changed.'
     print('Passed both sort directions, all three pages, applied filters, both date columns and source 1001 integrity.')
 

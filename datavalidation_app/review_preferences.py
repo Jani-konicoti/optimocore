@@ -9,6 +9,7 @@ from tkinter import simpledialog, ttk
 
 PREFERENCES_PATH = Path(__file__).resolve().parents[1] / '.local' / 'review-preferences.json'
 IMAGE_FITS = ('Fit page', 'Fit width', 'Fit height')
+FIELD_FONT_SIZES = (10, 12, 14, 16, 18)
 THUMBNAIL_COLUMNS = (1, 2, 3)
 RULER_HEIGHTS = (4, 8, 12, 16)
 RULER_COLORS = {'Yellow': '#ffff00', 'Cyan': '#12d9e5', 'Green': '#36d55c', 'Magenta': '#f263d2'}
@@ -20,6 +21,7 @@ class ReviewPreferences:
     thumbnail_columns: int = 3
     ruler_height: int = RULER_HEIGHTS[0]
     ruler_color: str = 'Yellow'
+    field_font_size: int = 12
 
 
 def load_preferences():
@@ -34,11 +36,13 @@ def load_preferences():
     columns = values.get('thumbnail_columns')
     height = values.get('ruler_height')
     color = values.get('ruler_color')
+    font_size = values.get('field_font_size')
     return ReviewPreferences(
         fit if fit in IMAGE_FITS else defaults.image_fit,
         columns if type(columns) is int and columns in THUMBNAIL_COLUMNS else defaults.thumbnail_columns,
         height if type(height) is int and height in RULER_HEIGHTS else defaults.ruler_height,
         color if isinstance(color, str) and color in RULER_COLORS else defaults.ruler_color,
+        font_size if type(font_size) is int and font_size in FIELD_FONT_SIZES else defaults.field_font_size,
     )
 
 
@@ -78,8 +82,12 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
         self.ruler_color = ttk.Combobox(master, values=tuple(RULER_COLORS), state='readonly')
         self.ruler_color.set(self.preferences.ruler_color)
         self.ruler_color.grid(row=3, column=1, sticky='ew', pady=4)
+        ttk.Label(master, text='Field font size (points)').grid(row=4, column=0, sticky='w', padx=(0, 12), pady=4)
+        self.field_font_size = ttk.Combobox(master, values=FIELD_FONT_SIZES, state='readonly')
+        self.field_font_size.set(str(self.preferences.field_font_size))
+        self.field_font_size.grid(row=4, column=1, sticky='ew', pady=4)
         return self.image_fit
 
     def apply(self):
         self.result = ReviewPreferences(self.image_fit.get(), int(self.thumbnail_columns.get()),
-                                        int(self.ruler_height.get()), self.ruler_color.get())
+                                        int(self.ruler_height.get()), self.ruler_color.get(), int(self.field_font_size.get()))

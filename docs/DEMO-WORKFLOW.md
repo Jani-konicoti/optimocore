@@ -1,5 +1,8 @@
 # Demo workflow review — 27 November 2026
 
+Update after the historical gap review below: the standalone grid/filtered CSV now include stored document/page/image counts, and review preferences persist field font size. See the current HANDOFF, MONITOR and DATAVALIDATION entries for the isolated acceptance evidence. The table below remains the snapshot at `10482f2`; totals scope and the other evidence gaps remain open.
+
+
 ## Implementation gap review — 15 December 2026
 
 Compared standalone `main` at `10482f2` with the hash-matched Monitor and DataValidation builds and retained frames from the three recordings. The original MP4s were unavailable in this checkout. Video 1's retained grid frame `v1-2600` shows **NDoc**, **NPag** and **NImg**. Video 2 at 09:10 shows a processing log open in a text editor. Video 3 at 26:40 shows a separately configured scheduled export with distinct outcome fields. The earlier timestamped review supplies additional context for the preferences and batch editor. The video Monitor build differs from the supplied build. The executable checks were static.

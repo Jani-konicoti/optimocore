@@ -4,16 +4,84 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 from tkinter import Tk
+from tkinter import font as tkfont
 from unittest.mock import patch
 
 from PIL import Image
 
-from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferences, load_preferences
+from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferences, ReviewPreferencesDialog, load_preferences
 from datavalidation_app.store import Workspace
 from datavalidation_app.ui import ValidationApp
 
 
 class ReviewPreferencesTest(unittest.TestCase):
+    def test_font_migration_validation_and_fresh_process(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / 'preferences.json'
+            old = {'image_fit': 'Fit width', 'thumbnail_columns': 1, 'ruler_height': 8, 'ruler_color': 'Cyan'}
+            with patch('datavalidation_app.review_preferences.PREFERENCES_PATH', settings):
+                settings.write_text(json.dumps(old), encoding='utf-8')
+                self.assertEqual(load_preferences(), ReviewPreferences('Fit width', 1, 8, 'Cyan', 12))
+                for invalid in (True, '18', 0, -1, 19, 100, None, []):
+                    settings.write_text(json.dumps(dict(old, field_font_size=invalid)), encoding='utf-8')
+                    self.assertEqual(load_preferences().field_font_size, 12)
+                    self.assertEqual(load_preferences().image_fit, 'Fit width')
+                settings.write_text(json.dumps(dict(old, field_font_size=18)), encoding='utf-8')
+                code = ('from pathlib import Path; import datavalidation_app.review_preferences as p; '
+                        f'p.PREFERENCES_PATH=Path({str(settings)!r}); print(p.load_preferences().field_font_size)')
+                self.assertEqual(subprocess.check_output([sys.executable, '-c', code], text=True).strip(), '18')
+
+    def test_font_dialog_apply_cancel_and_new_window_preserve_draft(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            settings = folder / 'preferences.json'
+            with patch('datavalidation_app.review_preferences.PREFERENCES_PATH', settings):
+                root = Tk()
+                root.withdraw()
+                try:
+                    app = ValidationApp(root, Workspace(folder / 'workspace.sqlite'))
+                    app.open_batch()
+                    app.value.set('4321')
+
+                    class ApplyFont(ReviewPreferencesDialog):
+                        def body(self, master):
+                            control = super().body(master)
+                            self.field_font_size.set('18')
+                            self.after(50, self.ok)
+                            return control
+
+                    with patch('datavalidation_app.ui.ReviewPreferencesDialog', ApplyFont):
+                        app.edit_review_preferences()
+                    self.assertEqual(app.value.get(), '4321')
+                    self.assertEqual(tkfont.Font(root=root, font=app.entry.cget('font')).actual('size'), 18)
+                    label = app.single_editor.winfo_children()[0]
+                    self.assertEqual(tkfont.Font(root=root, font=label.cget('font')).actual('size'), 18)
+                    saved = settings.read_bytes()
+
+                    class CancelFont(ReviewPreferencesDialog):
+                        def body(self, master):
+                            control = super().body(master)
+                            self.field_font_size.set('10')
+                            self.after(50, self.cancel)
+                            return control
+
+                    with patch('datavalidation_app.ui.ReviewPreferencesDialog', CancelFont):
+                        app.edit_review_preferences()
+                    self.assertEqual(settings.read_bytes(), saved)
+                    self.assertEqual(app.value.get(), '4321')
+                    self.assertEqual(app.review_preferences.field_font_size, 18)
+                    reopened_root = Tk()
+                    try:
+                        reopened = ValidationApp(reopened_root, Workspace(folder / 'workspace.sqlite'))
+                        self.assertEqual(reopened.review_preferences.field_font_size, 18)
+                        self.assertEqual(tkfont.Font(root=reopened_root, font=reopened.entry.cget('font')).actual('size'), 18)
+                    finally:
+                        reopened_root.destroy()
+                finally:
+                    root.destroy()
+
     def test_invalid_settings_fall_back_individually(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / 'preferences.json'

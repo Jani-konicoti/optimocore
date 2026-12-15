@@ -16,6 +16,8 @@ Start with [the handoff](docs/HANDOFF.md), [the local fixture](docs/FIXTURE.md),
 
 Choose **Review preferences** to set **Fit page**, **Fit width**, or **Fit height** for scanned images and choose one to three thumbnail columns. Larger previews can be scrolled, and selecting a located OCR candidate brings its highlight into view. Preferences are saved locally for the next review window or app launch.
 
+In **Review preferences**, choose **Field font size (points)**: 10, 12, 14, 16 or 18 (default 12). It applies to review-field labels, text entries and dropdowns without clearing drafts. The local setting loads when you reopen the app. Existing settings files retain their other options. Run `python -m unittest datavalidation_app.test_review_preferences` and `python -m datavalidation_app.test_review_preferences_legacy` to verify persistence and isolated SQL/Jet review/export.
+
 Turn on **Reading ruler** in the **Scan** tab to add a movable horizontal guide. Click or drag on a TIFF preview or use **Up** and **Down** when the preview has focus. Set the guide color and height in **Review preferences**.
 
 Use **Rotate preview** in the **Scan** tab to turn the selected frame left, right or 180°, or to reset it. OCR highlights follow the preview. In an open isolated SQL/Jet batch, choose **Save page rotation** from the same menu to save that frame's orientation. Pause or complete to publish it for review, Monitor and PDF export. The published orientation follows the frame if you move it to another document. The TIFF pixels stay intact.
@@ -136,6 +138,8 @@ Click **Clear Filters** to reset Status, Client, Job, Batch ID, Site / line and 
 Use **Previous** and **Next** below the list to move through the filtered results. **Rows per page** offers 2, 10, 25, 50 or 100, with 25 as the default. Changing the size returns to the first page and keeps the active filters. Refresh and filter changes also return to the first page.
 
 Use **Export CSV** to save all batches that match the applied filters, in the current **Batch ID** sort order. The file includes the grid's columns, including **Export date** when filtering for EXPORTED and **Insertion date** otherwise. Run `python -m datavalidation_app.test_monitor_batch_export_legacy` to verify the export on the local fixture.
+
+Monitor's **Documents**, **Pages** and **Images** columns show the separate stored SQL values `NDoc`, `NPag` and `NImg`, and are included in the filtered CSV. They are not inferred from one another or from thumbnail counts. A document split changes the published document total on pause or completion; it does not add scans or change page/image totals. Use the horizontal scrollbar if necessary to see all columns.
 
 Click the **Batch ID** column header to switch between ascending and descending order. The arrow shows the current direction. Changing the order returns to page one and keeps the active filters and page size.
 

@@ -16,8 +16,8 @@ try {
         $command.CommandText = "DELETE FROM dbo.Batches WHERE Note=@tag AND IDBatch LIKE @prefix+N'[1-9]'"
     } else {
         $command.CommandText = @'
-INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Priority,DestUser,DestLine,InsDate,ExportDate,Note)
-SELECT @prefix+suffix,2,customer,@tag,name,status,priority,reviewer,line,inserted,exported,@tag
+INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Priority,DestUser,DestLine,InsDate,ExportDate,Note,NDoc,NPag,NImg)
+SELECT @prefix+suffix,2,customer,@tag,name,status,priority,reviewer,line,inserted,exported,@tag,CONVERT(int,suffix),10+CONVERT(int,suffix),20+CONVERT(int,suffix)
 FROM (VALUES
     (N'1',N'CSV fixture',N'=Example',N'READY',1,N'',N'','20240110',NULL),
     (N'2',N'CSV fixture',N'Note, with comma',N'READY',2,N'Reviewer',N'','20240110',NULL),

@@ -22,7 +22,8 @@ PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
 BATCH_EXPORT_COLUMNS = (
     ('id', 'Batch ID'), ('name', 'Name'), ('client', 'Client'), ('job', 'Job'),
-    ('sql_status', 'SQL status'), ('priority', 'Priority'), ('assignee', 'Assigned reviewer'),
+    ('sql_status', 'SQL status'), ('documents', 'Documents'), ('pages', 'Pages'), ('images', 'Images'),
+    ('priority', 'Priority'), ('assignee', 'Assigned reviewer'),
     ('site_line', 'Site / line'),
 )
 
@@ -474,10 +475,11 @@ class MonitorPanel(ttk.Frame):
         self.route_button.pack(side='left', padx=8)
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
-        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'priority', 'assignee', 'site_line', 'date'),
+        self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'documents', 'pages', 'images', 'priority', 'assignee', 'site_line', 'date'),
                                   show='headings', selectmode='browse')
         for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
-                                     ('job', 'Job', 200), ('status', 'SQL status', 140), ('priority', 'Priority', 82),
+                                     ('job', 'Job', 200), ('status', 'SQL status', 140), ('documents', 'Documents', 90),
+                                     ('pages', 'Pages', 80), ('images', 'Images', 80), ('priority', 'Priority', 82),
                                      ('assignee', 'Assigned reviewer', 150), ('site_line', 'Site / line', 150),
                                      ('date', 'Insertion date', 112)):
             self.table.heading(column, text=label)
@@ -838,7 +840,8 @@ class MonitorPanel(ttk.Frame):
             for batch in result['batches']:
                 self.table.insert('', 'end', iid=str(batch['id']),
                                   values=(batch['id'], batch['name'], batch['client'], batch['job'],
-                                          batch['sql_status'], batch.get('priority', ''),
+                                          batch['sql_status'], batch.get('documents', ''), batch.get('pages', ''),
+                                          batch.get('images', ''), batch.get('priority', ''),
                                           batch.get('assignee', ''), batch.get('site_line', ''), batch['batch_date']))
             if selected and self.table.exists(selected[0]):
                 self.table.selection_set(selected[0])
