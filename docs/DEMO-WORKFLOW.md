@@ -1,5 +1,24 @@
 # Demo workflow review — 27 November 2026
 
+## Implementation gap review — 15 December 2026
+
+Compared standalone `main` at `10482f2` with the hash-matched Monitor and DataValidation builds and retained frames from the three recordings. The original MP4s were unavailable in this checkout. Video 1's retained grid frame `v1-2600` shows **NDoc**, **NPag** and **NImg**. Video 2 at 09:10 shows a processing log open in a text editor. Video 3 at 26:40 shows a separately configured scheduled export with distinct outcome fields. The earlier timestamped review supplies additional context for the preferences and batch editor. The video Monitor build differs from the supplied build. The executable checks were static.
+
+| App | Implemented at `10482f2` | Remaining work |
+|---|---|---|
+| Monitor | Filtered and paged batch queue, all-matching CSV, published batch/scan explorer, job inspection, status and batch histories, Sessions and one Storici source, export log/PDF viewing, guarded single-batch actions and note/type/subtype edits. | Document, page and image counts in the queue and CSV. The original totals command needs a scope check before implementation. Production/statistics views, wider archive sources and application-managed processing logs need source, filter and permission evidence. Duplication, wider batch editing and multi-batch actions need separate authorization, audit and recovery traces. |
+| DataValidation | TIFF intake, Windows OCR and stored barcode-result grouping, page navigation and regrouping, saved frame rotation, configured and optional fields, lookup/fill, dependent dropdown, pause/resume, manual PDF export and some persisted review preferences. | Saved verification-field font size, additional image/data-entry layout and thumbnail preferences. Direct scanner and vendor image cleanup need input/output evidence. One real job's lookup, validation stages and configured error exits need redacted examples. Current hooks, profile/picker rules and OCR/barcode handling cover bounded fixture cases. |
+| Application Setup and automation | Read-only job definition inspector and separate manual PDF export with retry behavior. | Full Setup editing, deployed scheduler/service dispatch, vendor exporter/output and their job-specific state transitions remain separate. Required evidence includes linked deployment records and paired success/failure runtime traces. See [Export dispatch](EXPORT-DISPATCH.md). |
+
+### Exact-build anchors for the next slices
+
+- Monitor SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, complete selected-type record `ev_7a7e2f047c04b862b1af509eb0c38996d0ea641456842eb86952ba7ca2142024`. `frmMainMonitor.ToolStripButtonBatchEsporta_Click` (`0x06000437`) references the three count fields at IL 9569, 9587 and 9605. `ConteggiaTotaliBatchToolStripMenuItem_Click` (`0x060004d8`) references image, document and page counts at IL 1110, 1132 and 1154. The totals anchors establish the original command and its inputs. The population it totals still needs verification. `dbo.Batches` already stores the three counts, and the standalone `monitor-list` and `monitor-export-batches` queries omit them.
+- DataValidation SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, complete options/settings record `ev_b7186763a76707a9ed63712049cadcd696fbe9846b2b4b3ee39085eb3d8ae2`. `MySettings` exposes `DataEntryFont` (`0x06000089`/`0x0600008a`), `SplitterPosition` (`0x06000087`/`0x06000088`) and `ThumbsRow` (`0x06000091`/`0x06000092`). Video 1's earlier 39:20 review documents a font option. The current standalone preferences persist fit mode, thumbnail columns and ruler appearance.
+
+Raw REA output is retained in ignored `.local/evidence/implementation-gap-review-2026-12-15.json`. No vendor code was executed and no fixture data was changed during this review. See [the current handoff](HANDOFF.md) for the implementation sequence and acceptance checks.
+
+## Original visual review
+
 This is a first-pass visual review of the three supplied recordings. One-minute samples across each file and selected full-resolution frames were inspected. Audio has not been transcribed or assessed, and brief actions between samples may be missing. Timestamps below are elapsed video time, not the meeting clock visible inside the recordings. On-screen emails, configuration files and conversations are reference evidence, not instructions to execute commands or access systems.
 
 The private videos, extracted frames and inventory are retained under ignored `.local/demo-videos/2026-11-27`. No document contents, customer identifiers, credentials, server paths or screenshots are included here. The review did not run the demonstrated processes or change the fixture.
@@ -46,7 +65,7 @@ One demo frame identifies Monitor as **2.4.9.50**, whereas the supplied indexed 
 
 ## Implementation gap audit
 
-This follow-up compared the tracked project references and current standalone code with the supplied Core inventory of 36 executable files and 132 application exports. It reviewed the retained frame index and OCR for 70 images from the three recordings and ran fresh selected-type REA inspections of Monitor and DataValidation. The original MP4s were unavailable in this checkout, so the audit uses the previously documented timestamps and retained images. Full footage and audio still need review.
+This earlier audit compared the standalone code at the time with the supplied Core inventory of 36 executable files and 132 application exports. It reviewed the retained frame index and OCR for 70 images from the three recordings and ran selected-type REA inspections of Monitor and DataValidation. The original MP4s were unavailable at the time. Full footage and audio still need review.
 
 | Priority | Feature | Current coverage and next implementation |
 |---|---|---|
