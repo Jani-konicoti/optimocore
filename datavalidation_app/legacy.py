@@ -49,13 +49,14 @@ class LegacyWorkspace:
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
                job_fields=False, field_scopes=False, text_fields=False, numeric_fields=False, numeric_codes=False,
                compact_dates=False, setright=False, optional_fields=False, dependent_list=False, demo_review=False,
+               customer_review=False,
                process_name=None, process_id=None, statuses=None):
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000),
                         process_name=process_name, process_id=process_id)
         if statuses is not None:
             workspace.request('create-workflow', statuses=statuses)
         else:
-            action = ('create-demo-review' if demo_review else
+            action = ('create-customer-review' if customer_review else 'create-demo-review' if demo_review else
                       'create-dependent-list' if dependent_list else 'create-optional-fields' if optional_fields else
                       'create-setright' if setright else 'create-compact-dates' if compact_dates else
                       'create-numeric-codes' if numeric_codes else

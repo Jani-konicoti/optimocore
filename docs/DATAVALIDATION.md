@@ -1,5 +1,9 @@
 # DataValidation.exe findings
 
+## Customer correspondence review screen
+
+Recording 1 at 13:08 shows a long field form beside a scan. The standalone customer correspondence job uses a scrollable form beside a separate scan pane with the existing page navigation and fit controls. Keyboard focus brings fields into view, and changing documents returns the form to the top. The disposable job includes two synthetic TIFFs and 15 configured fields, including separate full and lookup barcodes, receipt date, document type, and customer code, name, contact, tax ID, and address. The two barcode values are entered from the scan. Required fields and valid options come from the SQL job definition. The confirmation actions write the working Jet copy, and Pause or Complete publishes it. The test covers the layout, document-specific drafts and saved values, pause/resume, and PDF export.
+
 ## Manual job and batch picker
 
 At 14:22 in recording 1 the **Apri Batch** screen shows jobs on the left, batch metadata on the right, and separate refresh and open controls. Standalone DataValidation follows that manual selection flow in an Optimo-styled window. The picker lists jobs and processes with available work. The batch grid displays the stored ID, name, status, priority, document/record/image counts, reviewer, assignee, and insertion time. The configured interruption state displays **Resume batch**, including when it uses a job-specific SQL status name.

@@ -103,11 +103,47 @@ class LookupDialog(simpledialog.Dialog):
         self.result = self.table.selection()[0]
 
 
+class ReviewFormViewport(ttk.Frame):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, width=340, highlightthickness=0, yscrollincrement=20)
+        scroll = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.editor = ttk.Frame(self.canvas, padding=(0, 4, 8, 4))
+        content = self.canvas.create_window(0, 0, anchor="nw", window=self.editor)
+        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(content, width=event.width))
+        self.editor.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<MouseWheel>", self.scroll)
+        self.editor.bind("<MouseWheel>", self.scroll)
+
+    def scroll(self, event):
+        if event.delta:
+            steps = max(1, abs(event.delta) // 120)
+            self.canvas.yview_scroll(-steps if event.delta > 0 else steps, "units")
+        return "break"
+
+    def reveal_focused_field(self, event):
+        widget = event.widget
+        y = widget.master.winfo_y() + widget.winfo_y()
+        offset = self.canvas.canvasy(0)
+        bottom = y + widget.winfo_height()
+        height = self.canvas.winfo_height()
+        if y < offset:
+            self.canvas.yview_moveto(y / max(1, self.editor.winfo_height()))
+        elif bottom > offset + height:
+            self.canvas.yview_moveto((bottom - height + 20) / max(1, self.editor.winfo_height()))
+
+
 class ValidationApp:
     def __init__(self, root, workspace, *, legacy=False):
         self.root = root
         self.workspace = workspace
         self.legacy = legacy
+        initial_batches = workspace.batches() if legacy else None
+        self.customer_review = bool(initial_batches and initial_batches[0].get("customer_review"))
+        self.form_document = None
         self.review_preferences = load_preferences()
         self.ruler_visible = tk.BooleanVar(master=root)
         self.ruler_position = 0.1
@@ -152,7 +188,12 @@ class ValidationApp:
             self.tabs.bind("<<NotebookTabChanged>>", self.refresh_monitor)
         frame = ttk.Frame(parent, padding=(24, 18))
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Data Validation", style="Title.TLabel").pack(anchor="w")
+        if self.customer_review:
+            header = ttk.Frame(frame)
+            header.pack(fill="x")
+            ttk.Label(header, text="Data Validation", style="Title.TLabel").pack(side="left")
+        else:
+            ttk.Label(frame, text="Data Validation", style="Title.TLabel").pack(anchor="w")
         description = (
             "Isolated SQL Server and Jet fixture"
             if legacy
@@ -164,7 +205,8 @@ class ValidationApp:
         content = ttk.Panedwindow(frame, orient="horizontal")
         content.pack(fill="both", expand=True, pady=14)
         queue = ttk.Frame(content, padding=(0, 4, 16, 0))
-        content.add(queue, weight=1)
+        if not self.customer_review:
+            content.add(queue, weight=1)
         ttk.Label(queue, text="Batch queue", style="Section.TLabel").pack(
             anchor="w", pady=(0, 8)
         )
@@ -183,8 +225,12 @@ class ValidationApp:
         self.queue.bind("<<TreeviewSelect>>", self.update_open_button)
         self.queue.bind("<Double-1>", lambda _: self.run(self.open_batch))
         self.queue.bind("<Return>", lambda _: self.run(self.open_batch))
-        batch_actions = ttk.Frame(queue)
-        batch_actions.pack(anchor="w", pady=(10, 8))
+        if self.customer_review:
+            batch_actions = ttk.Frame(header)
+            batch_actions.pack(side="right")
+        else:
+            batch_actions = ttk.Frame(queue)
+            batch_actions.pack(anchor="w", pady=(10, 8))
         self.open_button = ttk.Button(
             batch_actions, text="Open batch", command=lambda: self.run(self.open_batch)
         )
@@ -280,8 +326,18 @@ class ValidationApp:
             toolbar, text="Review preferences", command=lambda: self.run(self.edit_review_preferences)
         )
         self.preferences_button.pack(side="right", padx=(0, 6))
-        self.review_tabs = ttk.Notebook(review)
-        self.review_tabs.pack(fill="both", expand=True)
+        if self.customer_review:
+            workspace_panel = ttk.Panedwindow(review, orient="horizontal")
+            workspace_panel.pack(fill="both", expand=True)
+            form = ttk.Frame(workspace_panel, padding=(0, 0, 12, 0))
+            self.field_viewport = ReviewFormViewport(form)
+            self.field_viewport.pack(fill="both", expand=True)
+            workspace_panel.add(form, weight=0)
+            self.review_tabs = ttk.Notebook(workspace_panel)
+            workspace_panel.add(self.review_tabs, weight=1)
+        else:
+            self.review_tabs = ttk.Notebook(review)
+            self.review_tabs.pack(fill="both", expand=True)
         self.scan_tab = ttk.Frame(self.review_tabs)
         self.thumbnail_tab = ttk.Frame(self.review_tabs)
         self.review_tabs.add(self.scan_tab, text="Scan")
@@ -379,8 +435,14 @@ class ValidationApp:
         )
         self.previous_scan_page.pack(side="right", padx=(0, 6))
 
-        editor = ttk.Frame(review, padding=(0, 14, 0, 0))
-        editor.pack(side="bottom", fill="x", before=self.review_tabs)
+        if self.customer_review:
+            editor = self.field_viewport.editor
+            feedback = ttk.Frame(form)
+            feedback.pack(fill="x", pady=(4, 0))
+        else:
+            editor = ttk.Frame(review, padding=(0, 14, 0, 0))
+            editor.pack(side="bottom", fill="x", before=self.review_tabs)
+            feedback = editor
         self.single_editor = ttk.Frame(editor)
         self.single_editor.pack(fill="x")
         self.multi_editor = ttk.Frame(editor)
@@ -410,11 +472,11 @@ class ValidationApp:
         self.ocr_candidates.pack(side="left", padx=(8, 0))
         self.ocr_candidates.bind("<<ComboboxSelected>>", self.pick_ocr_candidate)
         self.ocr_history_button = ttk.Button(
-            editor, text="Correction history", command=self.show_ocr_correction_history
+            feedback, text="Correction history", command=self.show_ocr_correction_history
         )
-        self.note = ttk.Label(editor, wraplength=430)
+        self.note = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
         self.note.pack(anchor="w", pady=(8, 0))
-        self.field_message = ttk.Label(editor, wraplength=430)
+        self.field_message = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
 
         footer = ttk.Frame(frame)
         footer.pack(side="bottom", fill="x", before=content)
@@ -438,7 +500,7 @@ class ValidationApp:
                 footer, text="Rerun OCR", command=self.start_ocr_rerun
             )
             self.rerun_ocr_button.pack(side="right", padx=(0, 6))
-        self.refresh()
+        self.refresh(batches=initial_batches)
         self.apply_field_font()
 
     def refresh_monitor(self, _=None):
@@ -596,8 +658,9 @@ class ValidationApp:
 
         self.run(refresh_ocr_results)
 
-    def refresh(self, message=""):
-        batches = self.workspace.batches()
+    def refresh(self, message="", *, batches=None):
+        if batches is None:
+            batches = self.workspace.batches()
         names = {
             "READY": "Ready",
             "IN_VALIDATION": "In review",
@@ -777,6 +840,9 @@ class ValidationApp:
                                               and not preview_error else "disabled")
         fields = record.get("fields", []) if record else []
         self.render_field_rows(fields, editable)
+        if self.customer_review and self.form_document != self.position:
+            self.form_document = self.position
+            self.field_viewport.canvas.yview_moveto(0)
         self.update_ocr_choices(record, editable)
         if record and record.get("ocr_corrections"):
             self.ocr_history_button.pack(anchor="w", pady=(8, 0), before=self.note)
@@ -1376,11 +1442,18 @@ class ValidationApp:
         )
         if len(fields) < 2:
             self.multi_editor.pack_forget()
-            self.single_editor.pack(fill="x", before=self.note)
+            if self.customer_review:
+                self.single_editor.pack(fill="x")
+            else:
+                self.single_editor.pack(fill="x", before=self.note)
             return
         self.single_editor.pack_forget()
-        self.multi_editor.pack(fill="x", before=self.note)
-        self.multi_editor.columnconfigure(1, weight=1)
+        if self.customer_review:
+            self.multi_editor.pack(fill="x")
+            self.multi_editor.columnconfigure(0, weight=1)
+        else:
+            self.multi_editor.pack(fill="x", before=self.note)
+            self.multi_editor.columnconfigure(1, weight=1)
         heading = "Review fields" if any(field.get("batch_field") for field in fields) else "Document fields"
         ttk.Label(
             self.multi_editor, text=heading, style="Section.TLabel"
@@ -1393,17 +1466,22 @@ class ValidationApp:
         list_entries = {}
         dependent = None
         for row, field in enumerate(fields, start=1):
+            label_row = 2 * row - 1 if self.customer_review else row
+            control_row = label_row + 1 if self.customer_review else row
+            entry_column = 0 if self.customer_review else 1
             field_id = field["id"]
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
             optional = not field.get("required", True)
             if optional:
                 label += " (optional)"
+            elif self.customer_review:
+                label += " (required)"
             if field.get("batch_field"):
                 label += " (shared batch)"
             if field.get("date_format"):
                 label += f" ({field['date_format'].upper()})"
-            if field.get("text_max_length"):
+            if field.get("text_max_length") and not self.customer_review:
                 label += f" (max. {field['text_max_length']})"
             if field.get("number_format"):
                 number = field["number_format"]
@@ -1413,7 +1491,8 @@ class ValidationApp:
                     suffix = " · zero-padded" if number["zero_pad"] else ""
                     label += f" ({number['fixed_length']} digits{suffix})"
             ttk.Label(self.multi_editor, text=label).grid(
-                row=row, column=0, sticky="w", padx=(0, 8), pady=3
+                row=label_row, column=0, columnspan=3 if self.customer_review else 1,
+                sticky="w", padx=(0, 8), pady=(6, 1) if self.customer_review else 3
             )
             if field.get("options") or field.get("dependent_list"):
                 options = field.get("options") or ()
@@ -1428,7 +1507,7 @@ class ValidationApp:
                     self.multi_editor, textvariable=value, width=12,
                     state="normal" if editable else "readonly",
                 )
-            entry.grid(row=row, column=1, sticky="ew", pady=3)
+            entry.grid(row=control_row, column=entry_column, sticky="ew", pady=3)
             entry.bind(
                 "<Return>",
                 lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
@@ -1437,7 +1516,7 @@ class ValidationApp:
                 {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
             )
             status_label = ttk.Label(self.multi_editor, text=status)
-            status_label.grid(row=row, column=2, sticky="w", padx=8)
+            status_label.grid(row=control_row, column=entry_column + 1, sticky="w", padx=8)
             action = "Find and fill" if field_id == self.lookup_field_id else "Confirm"
             button = ttk.Button(
                 self.multi_editor,
@@ -1445,12 +1524,18 @@ class ValidationApp:
                 command=lambda key=field_id: self.run(lambda: self.confirm_field(key)),
             )
             button.configure(state="normal" if editable else "disabled")
-            button.grid(row=row, column=3, pady=3)
+            button.grid(row=control_row, column=entry_column + 2, pady=3)
+            if self.customer_review:
+                entry.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
+                button.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
             self.field_inputs[field_id] = value
             self.field_buttons[field_id] = button
             if field.get("dependent_list"):
                 dependent = field, status_label
         self.apply_field_font()
+        if self.customer_review:
+            for widget in (self.multi_editor, *self.multi_editor.winfo_children()):
+                widget.bind("<MouseWheel>", self.field_viewport.scroll)
         if dependent:
             child, status_label = dependent
             rule = child["dependent_list"]

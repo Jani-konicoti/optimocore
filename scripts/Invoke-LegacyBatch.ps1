@@ -13,6 +13,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'MonitorUnlock.ps1')
 . (Join-Path $PSScriptRoot 'MonitorAssignment.ps1')
 . (Join-Path $PSScriptRoot 'ValidationQueue.ps1')
+. (Join-Path $PSScriptRoot 'CustomerReviewScans.ps1')
 
 function Read-Rows($Command) {
     $reader = $Command.ExecuteReader()
@@ -249,7 +250,8 @@ BEGIN
 END;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications ON;
 INSERT dbo.Applications (IDApplication,IDArea,Active,Name,Description,Customer)
-SELECT @app,IDArea,Active,CASE WHEN @demo=1 THEN N'Delivery note review fixture' ELSE N'Optimo validation fixture' END,N'Synthetic reference review',Customer
+SELECT @app,IDArea,Active,CASE WHEN @demo=1 THEN N'Delivery note review fixture'
+    WHEN @customer=1 THEN N'Customer correspondence fixture' ELSE N'Optimo validation fixture' END,N'Synthetic reference review',Customer
 FROM dbo.Applications WHERE IDApplication=2;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications OFF;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process ON;
@@ -305,18 +307,41 @@ SELECT @app,IDDocument,Serial+1,N'DOCUMENT_YEAR',N'Document year',N'Synthetic pe
 FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+2,N'BATCH_STAMP',N'Batch date',N'Synthetic shared compact date',N'D',N'DDMMYY',1,1,1,6,N'M',N'',N'',N'',0,1,N''
-FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE';
+FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,f.IDDocument,f.Serial+c.position,c.name,c.label,N'',c.type,c.picture,1,1,c.required,c.length,N'',N'',N'',N'',1,0,c.choices
+FROM dbo.Fields f
+CROSS JOIN (VALUES
+    (1,N'BOX_NUMBER',N'Box number',N'S',N'',0,16,N''),
+    (2,N'RECEIPT_DATE',N'Receipt date',N'D',N'DD/MM/YYYY',1,10,N''),
+    (3,N'DOCUMENT_TYPE',N'Document type',N'L',N'',1,24,N'Letter~Delivery receipt~Other'),
+    (4,N'FULL_BARCODE',N'Full barcode',N'S',N'',1,40,N''),
+    (5,N'LOOKUP_BARCODE',N'Lookup barcode',N'S',N'',0,40,N''),
+    (6,N'CUSTOMER_CODE',N'Customer code',N'S',N'',1,24,N''),
+    (7,N'CUSTOMER_NAME',N'Customer or company name',N'S',N'',1,80,N''),
+    (8,N'CONTACT_NAME',N'Contact name',N'S',N'',0,60,N''),
+    (9,N'TAX_ID',N'Tax or VAT ID',N'S',N'',0,24,N''),
+    (10,N'STREET_ADDRESS',N'Street address',N'S',N'',0,80,N''),
+    (11,N'CITY',N'City',N'S',N'',0,50,N''),
+    (12,N'PROVINCE',N'Province',N'S',N'',0,30,N''),
+    (13,N'POSTAL_CODE',N'Postal code',N'S',N'',0,12,N''),
+    (14,N'INTERNAL_CUSTOMER_ID',N'Internal customer ID',N'S',N'',0,24,N'')
+) c(position,name,label,type,picture,required,length,choices)
+WHERE @customer=1 AND f.IDApplication=2 AND f.Name=N'REFERENCE';
 '@ @{
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
         withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields; withFieldScopes=$WithFieldScopes;
         withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
         withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields); withDependentList=$WithDependentList;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
-        active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done; demo=[int][bool]$Workflow.demo
+        active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done;
+        demo=[int][bool]$Workflow.demo; customer=[int][bool]$Workflow.customer
     }
     $fieldIds = @(Read-Rows $cmd)
     $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates + [int]$WithDependentList
-    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields + [int][bool]$Workflow.demo)) { throw 'Unexpected cloned field definitions.' }
+    $expectedFields = 1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields +
+                      [int][bool]$Workflow.demo + 14 * [int][bool]$Workflow.customer
+    if ($fieldIds.Count -ne $expectedFields) { throw 'Unexpected cloned field definitions.' }
     if ($WithNumericFields) {
         $numberField = $fieldIds | Where-Object Name -CEQ 'DOCUMENT_AMOUNT'
         $cmd = New-Command "UPDATE dbo.Fields SET Decimals=2,DecimalSeparator=N',' WHERE IDApplication=@app AND IDField=@field" `
@@ -352,7 +377,7 @@ WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
                 $null = $cmd.Parameters.AddWithValue('field',[int]$box.IDField)
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
             }
-            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList) {
+            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList -or $Workflow.customer) {
                 foreach ($field in $fieldIds | Where-Object { $_.Name -cne 'REFERENCE' -and (-not $WithMultipleFields -or $_.Name -cne 'BOX_CODE') }) {
                     $cmd.Parameters.Clear()
                     $cmd.CommandText = if ($field.BatchField) {
@@ -757,8 +782,9 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review') {
         $demo = $Request.action -eq 'create-demo-review'
+        $customer = $Request.action -eq 'create-customer-review'
         $grouped = $demo -or $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
@@ -780,6 +806,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         foreach ($name in 'Data.mdb', 'reference.tif', 'reference-2.tif') {
             Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $directory
         }
+        if ($customer) { Write-CustomerReviewScans $directory }
         # New demonstration clones start pending even when the source retains
         # an earlier accepted edit. Only this newly copied Jet file is changed.
         $cloneData = Join-Path $directory 'Data.mdb'
@@ -804,7 +831,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $application = 2
         if ($Request.action -notin 'create','create-grouped') {
             $application = [int]$id
-            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]; demo=$demo}
+            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]; demo=$demo; customer=$customer}
             New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow `
                 ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') `
                 ($demo -or $Request.action -in 'create-picker','create-fill') ($demo -or $Request.action -in 'create-multi','create-fill') `
@@ -814,11 +841,12 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
                 ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright') `
                 ($Request.action -eq 'create-optional-fields') ($Request.action -eq 'create-dependent-list')
         }
+        $name = if ($customer) {'Customer correspondence'} elseif ($demo) {'Delivery note review'} else {'Reference review'}
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,@app,Customer,CASE WHEN @demo=1 THEN @name ELSE Job END,@name,@ready,@path,NDoc,NPag+@extra,NImg+@extra,@note,DestUser
+SELECT @id,@app,Customer,CASE WHEN @namedJob=1 THEN @name ELSE Job END,@name,@ready,@path,NDoc,NPag+@extra,NImg+@extra,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; app=$application; ready=$states[0]; name=$(if ($demo) {'Delivery note review'} else {'Reference review'}); path="$directory\"; note=$marker; extra=[int]$grouped; demo=$demo}
+'@ @{id=$id; app=$application; ready=$states[0]; name=$name; path="$directory\"; note=$marker; extra=[int]$grouped; namedJob=($demo -or $customer)}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Batch clone insert failed.' }
         return @{ id = [int]$id }
     }
@@ -1238,7 +1266,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 assignee=$batch.DestUser; site_line=$batch.DestLine;
                 scripted=$scripted; grouping=[string]$pageOrders[0];
                 hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill; can_mark_reference_error=($demo -and $fill);
-                reference_errors=$referenceErrors}; documents=$documents;
+                reference_errors=$referenceErrors; customer_review=($batch.application_name -ceq 'Customer correspondence fixture')}; documents=$documents;
                 scan_paths=$scanPaths; ocr_rerun=$ocrRerun; ocr_import=$importOcr}
         }
         { $_ -in 'open','reopen' } {
@@ -1543,7 +1571,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

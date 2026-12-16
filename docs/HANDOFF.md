@@ -1,5 +1,11 @@
 # Team handoff - 16 December 2026
 
+## DataValidation customer correspondence review
+
+- Added `python -m datavalidation_app --legacy-fixture new-customer-review` on base `4fd7304`. The job uses an Optimo-style side-by-side form and scan inspired by recording 1 at 13:08. The 15 SQL-configured fields include independent full and lookup barcodes, receipt date, document type, and customer details. Two synthetic TIFFs contain the corresponding practice values. The form scrolls independently of the scan, reveals focused controls, and returns to the top when changing documents.
+- `python -m datavalidation_app.test_customer_review_legacy` passed on **69309620** with the final TIFFs. It checked the 900×620 minimum layout, scrolling and focus, invalid date/type/barcode length, required-field completion, document-specific drafts and field values, pause/reopen through the picker, two readable PDFs, unchanged scan bytes, and source **1001** fingerprints. The earlier layout test passed on **51421723** before the fixture gained its correspondence scans.
+- All **30** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed. The existing delivery-note outcomes (**28692318**, **32543942**), picker regression (**42548196**, **11906941**) and optional-field regression (**69789426**) also passed. See [Customer correspondence review](DATAVALIDATION.md#customer-correspondence-review-screen) for the workflow.
+
 ## DataValidation manual job and batch picker
 
 - Added `python -m datavalidation_app --batch-picker` and **Choose job…** in legacy review windows on base `aee18d2`. The Optimo picker follows the manual job-list and batch-grid workflow shown at 14:22 of recording 1. It lists jobs with eligible work, displays stored batch metadata, and offers **Open batch** or **Resume batch**. It opens each selected review in a separate window. Exact build and workflow anchors are in [DataValidation findings](DATAVALIDATION.md#manual-job-and-batch-picker).
