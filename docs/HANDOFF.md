@@ -1,5 +1,11 @@
 # Team handoff - 16 December 2026
 
+## Current handoff to Ilir
+
+- This checkpoint includes the customer correspondence review screen (`a541913`), manual job/batch picker (`4fd7304`), delivery-note demo with a configured error exit (`aee18d2`), and Monitor's read-only selected batch totals (`31cd7e6`). All four changes were accepted on the marked local SQL/Jet fixture with source **1001** intact. The detailed results and disposable batch IDs are below.
+- Run `python -m datavalidation_app.test_customer_review_legacy` on your local fixture. For a manual check, run `python -m datavalidation_app --legacy-fixture new-customer-review` and choose **Open batch**. Confirm the reference, receipt date, document type, full barcode, customer code, and customer name from the first scan. Scroll to confirm its postal code. Pause, then run `python -m datavalidation_app --batch-picker`, choose **Customer correspondence**, and resume the batch you just created. Review the second scan, complete the batch, and export both PDFs.
+- **Implement next.** Trace the exact-build DataValidation lookup trigger and field writeback for a configured lookup barcode. The current correspondence form stores full and lookup barcodes separately. If the trace and job definition support it, add one fixture-backed lookup that fills mapped customer fields for the current document. Verify zero, one, and multiple matches, cancellation, and stale selections. Check that a failed or canceled lookup preserves entered values, and that an accepted choice persists through pause/resume without changing the other document or source **1001**. Use a synthetic customer table and explicitly configured mappings. Record which parts were evidenced by the original and which belong to the fixture.
+
 ## DataValidation customer correspondence review
 
 - Added `python -m datavalidation_app --legacy-fixture new-customer-review` on base `4fd7304`. The job uses an Optimo-style side-by-side form and scan inspired by recording 1 at 13:08. The 15 SQL-configured fields include independent full and lookup barcodes, receipt date, document type, and customer details. Two synthetic TIFFs contain the corresponding practice values. The form scrolls independently of the scan, reveals focused controls, and returns to the top when changing documents.
