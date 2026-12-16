@@ -1670,7 +1670,7 @@ try {
     $pickerRule = 'SQLSERVER~~dbo.ReaStandaloneLookupResults~Code~LIKE'
     $fillRule = 'SQLSERVER~~dbo.ReaStandaloneFillResults~Code~LIKE'
     $fillMapping = 'BOX_CODE=GETTABLE(0,"BoxCode")'
-    # Exact-match OnCheck (any mode other than LIKE/LIKENOLIST) plus GETTABLE PostProc, as in CercaValoreSuDB/ValoreCalcolato.
+    # This fixture uses '=' for exact match. The original SQLSERVER lookup spells its equality mode EXACT.
     $customerLookupRule = 'SQLSERVER~~dbo.ReaStandaloneCustomerLookup~LookupBarcode~='
     $customerLookupColumns = [ordered]@{CUSTOMER_CODE='CustomerCode'; CUSTOMER_NAME='CustomerName'; CONTACT_NAME='ContactName';
         TAX_ID='TaxId'; STREET_ADDRESS='StreetAddress'; CITY='City'; PROVINCE='Province'; POSTAL_CODE='PostalCode';
