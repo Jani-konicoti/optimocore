@@ -1,5 +1,12 @@
 # Team handoff - 16 December 2026
 
+## DataValidation delivery-note job and configured error exit
+
+- Added `--legacy-fixture new-demo-review` on base `31cd7e6`. The disposable job combines two documents over three pages, seven fields, five required fields, two lists, and shared batch values. Valid reference lookup fills the box code. The job accepts an explicit four-digit lookup miss as Jet status `-1`. It publishes marked errors to its configured `EndErr` status after the other required reviews are complete. Correcting the reference with a valid lookup clears the marker and permits normal completion and PDF export.
+- Reused the complete DataValidation REA record `ev_2765eab74318a3bbd0367deaf7ddfd2f3047efb1a4e9fbe8f9f547444f2c469a` and cross-checked the close branch against the hash-matched method's switch table. [Evidence and fixture scope](DATAVALIDATION.md#delivery-note-job-and-configured-error-exit).
+- `python -m datavalidation_app.test_demo_review_legacy` passed on **22051915** and **43542254**. It covered match selection and fill, missing and valid lookup handling, publication and reopen, correction and normal export with one-page and two-page PDFs, the configured error destination, locked ownership, blocked Jet publication and successful retry. It checked Monitor's SQL status and counts, PDF rejection on the error destination, scan bytes, and source **1001** fingerprints. Earlier smoke runs caught an existing two-field fixture whitelist and two harness assertions for process keys and error-message casing. Those were corrected before the passing run.
+- `python -m datavalidation_app.test_legacy --workflow` passed on **59310960** and `--fill` passed on **98618447**. All **30** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed. The configured forced and unexpected exits remain separate paths requiring their own evidence.
+
 ## Henri handoff - Read-only totals for selected Monitor batches
 
 - Pulled `main` at `33a3b86`. The team chose a read-only summary. Select one or more rows on the current page to see independent document, page, and image totals from the grid's stored SQL counts. The summary updates with selection and uses the loaded values. Refresh reloads the counts and retains selected rows that remain visible. Single-batch actions require exactly one selected row. Filtered CSV continues to export all matches.

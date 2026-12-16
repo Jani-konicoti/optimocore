@@ -50,7 +50,7 @@ if __name__ == '__main__':
         or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill',
                                    'new-grouped', 'new-fields', 'new-field-scopes', 'new-text-fields', 'new-numeric-fields',
                                    'new-numeric-codes', 'new-compact-dates', 'new-setright', 'new-optional-fields',
-                                   'new-dependent-list')
+                                   'new-dependent-list', 'new-demo-review')
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
     try:
@@ -85,7 +85,7 @@ if __name__ == '__main__':
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
                                    'new-fill', 'new-grouped', 'new-fields', 'new-field-scopes', 'new-text-fields',
                                    'new-numeric-fields', 'new-numeric-codes', 'new-compact-dates', 'new-setright',
-                                   'new-optional-fields', 'new-dependent-list'):
+                                   'new-optional-fields', 'new-dependent-list', 'new-demo-review'):
             workspace = LegacyWorkspace.create(scripted=args.legacy_fixture == 'new-scripted',
                                                hooks=args.legacy_fixture == 'new-hooks',
                                                picker=args.legacy_fixture == 'new-picker',
@@ -101,6 +101,7 @@ if __name__ == '__main__':
                                                setright=args.legacy_fixture == 'new-setright',
                                                optional_fields=args.legacy_fixture == 'new-optional-fields',
                                                dependent_list=args.legacy_fixture == 'new-dependent-list',
+                                               demo_review=args.legacy_fixture == 'new-demo-review',
                                                statuses=(args.statuses or CUSTOM_STATUSES)
                                                if args.legacy_fixture == 'new-workflow' else None,
                                                **selectors)

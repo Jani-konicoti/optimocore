@@ -248,12 +248,13 @@ BEGIN
 END;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications ON;
 INSERT dbo.Applications (IDApplication,IDArea,Active,Name,Description,Customer)
-SELECT @app,IDArea,Active,N'Optimo validation fixture',N'Synthetic reference review',Customer
+SELECT @app,IDArea,Active,CASE WHEN @demo=1 THEN N'Delivery note review fixture' ELSE N'Optimo validation fixture' END,N'Synthetic reference review',Customer
 FROM dbo.Applications WHERE IDApplication=2;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications OFF;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process ON;
 INSERT dbo.Process (IDProcess,IDApplication,ProcessName,Description,ProcessType,[Start],Start0,Exe,EndInt,EndErr,EndCor,EndFai,EndFor,Parameters)
-SELECT @process,@app,@processName,Description,ProcessType,@ready,@ready,@active,@paused,EndErr,@done,EndFai,EndFor,Parameters
+SELECT @process,@app,@processName,Description,ProcessType,@ready,@ready,@active,@paused,
+       CASE WHEN @demo=1 THEN N'Reference exception review' ELSE EndErr END,@done,EndFai,EndFor,Parameters
 FROM dbo.Process WHERE IDApplication=2 AND ProcessName=@sourceProcess;
 IF @@ROWCOUNT <> 1 THROW 50000, 'Expected one source process.', 1;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process OFF;
@@ -265,21 +266,24 @@ UNION ALL
 SELECT @app,IDDocument,Serial+1,N'BOX_CODE',N'Box code',N'Three-digit synthetic box code',N'R',N'^[0-9]{3}$',1,1,1,3,N'',N'',N'',N'',0,0,N''
 FROM dbo.Fields WHERE @withMultipleFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+1,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,@required,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
+SELECT @app,IDDocument,Serial+1+@demo,N'DOCUMENT_TYPE',N'Document type',N'Synthetic document list',N'L',N'',1,1,@required,20,N'',N'',N'',N'',1,0,N'Invoice~Delivery note~Other'
 FROM dbo.Fields WHERE (@withJobFields=1 OR @withDependentList=1) AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+2,N'DOCUMENT_SUBTYPE',N'Document subtype',N'Synthetic dependent document list',N'L',N'',1,1,1,24,N'',N'',N'',N'',1,0,
        N'DEPENDENT~DOCUMENT_TYPE~Invoice|Standard invoice|Credit note~Delivery note|Signed|Unsigned~Other|Other document'
 FROM dbo.Fields WHERE @withDependentList=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+2,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,@required,10,N'',N'',N'',N'',0,1,N''
+SELECT @app,IDDocument,Serial+2+@demo,N'BATCH_DATE',N'Batch date',N'Synthetic batch date',N'D',N'DD/MM/YYYY',1,1,@required,10,N'',N'',N'',N'',0,1,N''
 FROM dbo.Fields WHERE @withJobFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+3,N'DOCUMENT_DATE',N'Document date',N'Synthetic per-document date',N'D',N'YYYY-MM-DD',1,1,1,10,N'',N'',N'',N'',1,0,N''
+SELECT @app,IDDocument,Serial+3+@demo,N'DOCUMENT_DATE',N'Document date',N'Synthetic per-document date',N'D',N'YYYY-MM-DD',1,1,1,10,N'',N'',N'',N'',1,0,N''
 FROM dbo.Fields WHERE @withFieldScopes=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,IDDocument,Serial+4,N'BATCH_CATEGORY',N'Batch category',N'Synthetic shared batch list',N'L',N'',1,1,1,20,N'',N'',N'',N'',0,1,N'Standard~Urgent'
+SELECT @app,IDDocument,Serial+4+@demo,N'BATCH_CATEGORY',N'Batch category',N'Synthetic shared batch list',N'L',N'',1,1,1-@demo,20,N'',N'',N'',N'',0,1,N'Standard~Urgent'
 FROM dbo.Fields WHERE @withFieldScopes=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+6,N'DOCUMENT_NOTE',N'Document note',N'Optional delivery note text',N'S',N'',1,1,0,24,N'',N'',N'',N'',1,0,N''
+FROM dbo.Fields WHERE @demo=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
 SELECT @app,IDDocument,Serial+3,N'DOCUMENT_NOTE',N'Document note',N'Synthetic document text',N'S',N'',1,1,@required,24,N'',N'',N'',N'',1,0,N''
 FROM dbo.Fields WHERE @withTextFields=1 AND IDApplication=2 AND Name=N'REFERENCE'
@@ -307,11 +311,11 @@ FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFEREN
         withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
         withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields); withDependentList=$WithDependentList;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
-        active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done
+        active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done; demo=[int][bool]$Workflow.demo
     }
     $fieldIds = @(Read-Rows $cmd)
     $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates + [int]$WithDependentList
-    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields)) { throw 'Unexpected cloned field definitions.' }
+    if ($fieldIds.Count -ne (1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields + [int][bool]$Workflow.demo)) { throw 'Unexpected cloned field definitions.' }
     if ($WithNumericFields) {
         $numberField = $fieldIds | Where-Object Name -CEQ 'DOCUMENT_AMOUNT'
         $cmd = New-Command "UPDATE dbo.Fields SET Decimals=2,DecimalSeparator=N',' WHERE IDApplication=@app AND IDField=@field" `
@@ -348,7 +352,7 @@ WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
             }
             if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList) {
-                foreach ($field in $fieldIds | Where-Object Name -CNE 'REFERENCE') {
+                foreach ($field in $fieldIds | Where-Object { $_.Name -cne 'REFERENCE' -and (-not $WithMultipleFields -or $_.Name -cne 'BOX_CODE') }) {
                     $cmd.Parameters.Clear()
                     $cmd.CommandText = if ($field.BatchField) {
                         "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) VALUES (0,0,?,?,'',1,'')"
@@ -751,8 +755,9 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright') {
-        $grouped = $Request.action -eq 'create-grouped'
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review') {
+        $demo = $Request.action -eq 'create-demo-review'
+        $grouped = $demo -or $Request.action -eq 'create-grouped'
         $states = @('READY','IN_VALIDATION','PAUSED','DONE')
         if ($Request.action -eq 'create-workflow') {
             $states = @($Request.statuses | ForEach-Object { [string]$_ })
@@ -788,7 +793,8 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
             if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected two pending demonstration records.' }
             if ($grouped) {
                 Copy-Item -LiteralPath (Join-Path $directory 'reference-2.tif') -Destination (Join-Path $directory 'reference-page-3.tif')
-                $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) VALUES (3,1,0,'PAGE','',0,'reference-page-3.tif')"
+                $cmd.CommandText = "INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName) VALUES (3,?,0,'PAGE','',0,'reference-page-3.tif')"
+                $null = $cmd.Parameters.AddWithValue('document', (1 + [int]$demo))
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not add the grouped fixture scan.' }
             }
             $cmd.Dispose()
@@ -796,21 +802,21 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $application = 2
         if ($Request.action -notin 'create','create-grouped') {
             $application = [int]$id
-            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]}
+            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]; demo=$demo}
             New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow `
                 ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') `
-                ($Request.action -in 'create-picker','create-fill') ($Request.action -in 'create-multi','create-fill') `
-                ($Request.action -in 'create-fields','create-field-scopes','create-text-fields','create-optional-fields') `
-                ($Request.action -eq 'create-field-scopes') ($Request.action -in 'create-text-fields','create-optional-fields') `
+                ($demo -or $Request.action -in 'create-picker','create-fill') ($demo -or $Request.action -in 'create-multi','create-fill') `
+                ($demo -or $Request.action -in 'create-fields','create-field-scopes','create-text-fields','create-optional-fields') `
+                ($demo -or $Request.action -eq 'create-field-scopes') ($Request.action -in 'create-text-fields','create-optional-fields') `
                 ($Request.action -in 'create-numeric-fields','create-optional-fields') ($Request.action -in 'create-numeric-codes','create-setright') `
                 ($Request.action -eq 'create-compact-dates') ($Request.action -eq 'create-setright') `
                 ($Request.action -eq 'create-optional-fields') ($Request.action -eq 'create-dependent-list')
         }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,@app,Customer,Job,@name,@ready,@path,NDoc,NPag+@extra,NImg+@extra,@note,DestUser
+SELECT @id,@app,Customer,CASE WHEN @demo=1 THEN @name ELSE Job END,@name,@ready,@path,NDoc,NPag+@extra,NImg+@extra,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; app=$application; ready=$states[0]; name='Reference review'; path="$directory\"; note=$marker; extra=[int]$grouped}
+'@ @{id=$id; app=$application; ready=$states[0]; name=$(if ($demo) {'Delivery note review'} else {'Reference review'}); path="$directory\"; note=$marker; extra=[int]$grouped; demo=$demo}
         if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Batch clone insert failed.' }
         return @{ id = [int]$id }
     }
@@ -822,8 +828,9 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
        COALESCE(b.DestUser,N'') AS DestUser,COALESCE(b.DestLine,N'') AS DestLine,
        sys.fn_varbintohexstr(CONVERT(varbinary(max),b.RowVersion)) AS review_version,
-       p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor
+       p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor,p.EndErr,a.Name AS application_name
 FROM dbo.Batches b WITH (UPDLOCK,HOLDLOCK)
+JOIN dbo.Applications a ON a.IDApplication=b.IDApplication
 JOIN dbo.Process p ON p.IDApplication=b.IDApplication AND p.ProcessName=@processName
 WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@importNote,@ocrImportNote)
 '@ @{id=$id; app=[int]$id; note=$marker; importNote=$importMarker; ocrImportNote=$ocrImportMarker; processName=$processName}))
@@ -837,10 +844,16 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('The named process does not match the configured process ID.')
     }
     Assert-WorkflowStatuses @($batch.StartStatus,$batch.Exe,$batch.EndInt,$batch.EndCor)
+    $demo = $batch.IDApplication -eq [int]$id -and $batch.application_name -ceq 'Delivery note review fixture'
+    if ($demo -and ([string]::IsNullOrWhiteSpace($batch.EndErr) -or $batch.EndErr -cne $batch.EndErr.Trim() -or
+        $batch.EndErr -in @($batch.StartStatus,$batch.Exe,$batch.EndInt,$batch.EndCor,'EXPORTED'))) {
+        throw [ArgumentException]::new('Configure a distinct error exit for the delivery note job.')
+    }
     $phase = if ($batch.Status -eq $batch.StartStatus) { 'READY' }
              elseif ($batch.Status -eq $batch.Exe) { 'IN_VALIDATION' }
              elseif ($batch.Status -eq $batch.EndInt) { 'PAUSED' }
              elseif ($batch.Status -eq $batch.EndCor) { 'DONE' }
+             elseif ($demo -and $batch.Status -eq $batch.EndErr) { 'REVIEW_ERROR' }
              elseif ($batch.Status -eq 'EXPORTED') { 'EXPORTED' }
     if (-not $phase) { throw [ArgumentException]::new('The batch status does not belong to the selected validation process.') }
     Assert-LocalItem $directory
@@ -872,7 +885,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $numberFormats = @{}
     $setRightTargets = @{}
     $fill = $fields[0].OnCheck -ceq $fillRule
-    if ($fill -and ($fields.Count -ne 2 -or $fields[1].Name -cne 'BOX_CODE' -or
+    if ($fill -and ($fields.Count -lt 2 -or (-not $demo -and $fields.Count -ne 2) -or $fields[1].Name -cne 'BOX_CODE' -or
         $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
         throw [ArgumentException]::new('The lookup is missing its supported field mapping.')
     }
@@ -948,7 +961,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
                 $setRightTargets[$field.IDField] = $targets
             }
-        } elseif ($fields.Count -ne 2 -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
+        } elseif ((-not $demo -and $fields.Count -ne 2) -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
             $field.Picture -cne '^[0-9]{3}$' -or $field.CharType -ne 'R' -or $field.MaxLength -ne 3) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
@@ -1041,7 +1054,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $entries = if ($field.BatchField) { $batchRows | Where-Object IDField -eq $field.IDField }
                        else { $fieldRows | Where-Object IDField -eq $field.IDField }
             $entries = @($entries | Where-Object { $null -ne $_ })
-            if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or $entries[0].Status -notin 0,1) {
+            $referenceError = $demo -and $fill -and $entries.Count -eq 1 -and $field.Name -ceq 'REFERENCE' -and
+                $entries[0].Status -eq -1 -and $entries[0].FieldValue -cmatch '\A[0-9]{4}\z'
+            if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or
+                ($entries[0].Status -notin 0,1 -and -not $referenceError)) {
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
             if ($field.Name -ceq 'REFERENCE' -and $entries[0].OCRStatus -in 2,3 -and
@@ -1069,7 +1085,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             })
             if ($childItem.value -cnotin $childItem.options) { $childItem.status = 1 }
         }
-        $status = if ($items | Where-Object { $_.status -ne 0 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
+        $status = if ($items | Where-Object { $_.status -eq 1 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
         $ocrOutcome = if ($imported -and $documentId -le $initialDocuments) {
             $recognized = $items[0].ocr_value
             if ($recognized -cmatch '^[0-9]{4}$') { 'Prefilled' }
@@ -1109,6 +1125,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group);
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
+    $referenceErrors = @($rows | Where-Object { $_.FieldName -ceq 'REFERENCE' -and $_.Status -eq -1 }).Count
     switch ($Request.action) {
         'record-export' { return (Record-Export $batch $phase $documents) }
         'save-page-rotation' {
@@ -1218,7 +1235,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; resumable=$unlockedActive;
                 assignee=$batch.DestUser; site_line=$batch.DestLine;
                 scripted=$scripted; grouping=[string]$pageOrders[0];
-                hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill}; documents=$documents;
+                hooks=[bool]($pre -or $post); picker=$picker; lookup_fill=$fill; can_mark_reference_error=($demo -and $fill);
+                reference_errors=$referenceErrors}; documents=$documents;
                 scan_paths=$scanPaths; ocr_rerun=$ocrRerun; ocr_import=$importOcr}
         }
         { $_ -in 'open','reopen' } {
@@ -1269,6 +1287,34 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
                 $null = $cmd.Parameters.AddWithValue('field',[int]$target.id)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The missing-reference approval did not match exactly one field.' }
+            } finally { $jet.Dispose() }
+            return @{}
+        }
+        'mark-reference-error' {
+            $row = $documents | Where-Object position -eq ([int]$Request.position)
+            $target = $row.fields | Where-Object name -CEQ 'REFERENCE'
+            if (-not ($demo -and $fill -and $target) -or $Request.value -isnot [string] -or
+                $Request.value -cnotmatch '\A[0-9]{4}\z') {
+                throw [ArgumentException]::new('Enter the four-digit unmatched reference for this delivery note.')
+            }
+            $check = New-Command 'SELECT 1 FROM dbo.ReaStandaloneFillResults WHERE Code=@code' @{code=$Request.value}
+            try {
+                if ($check.ExecuteScalar() -eq 1) {
+                    throw [ArgumentException]::new('This reference has a lookup match. Use Find and fill to confirm it.')
+                }
+            } finally { $check.Dispose() }
+            $jet = Open-Jet $work $true
+            try {
+                $cmd = $jet.CreateCommand()
+                $cmd.CommandText = 'UPDATE [Data] SET FieldValue=?,Status=-1,ModUser=? WHERE RecNum=? AND IDDoc=? AND IDField=?'
+                $null = $cmd.Parameters.AddWithValue('value',[string]$Request.value)
+                $null = $cmd.Parameters.AddWithValue('user',$operator)
+                $null = $cmd.Parameters.AddWithValue('rec',[int]$row.recnum)
+                $null = $cmd.Parameters.AddWithValue('doc',[int]$row.document)
+                $null = $cmd.Parameters.AddWithValue('field',[int]$target.id)
+                try {
+                    if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Expected exactly one reference field for the review error.' }
+                } finally { $cmd.Dispose() }
             } finally { $jet.Dispose() }
             return @{}
         }
@@ -1465,15 +1511,18 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             if ($_ -eq 'finish' -and ($documents | Where-Object status -ne 0)) {
                 throw [ArgumentException]::new('Confirm every document before completing the batch.')
             }
-            $state = if ($_ -eq 'pause') { $batch.EndInt } else { $batch.EndCor }
-            $publication = [Guid]::NewGuid().ToString('N')
-            $staged = Join-Path $directory "$publication.pending"
-            Copy-Item -LiteralPath $work -Destination $staged
-            [IO.File]::Replace($staged, $server, (Join-Path $directory "$publication.backup.mdb"))
+            $withErrors = $_ -eq 'finish' -and $demo -and $referenceErrors -gt 0
+            $state = if ($_ -eq 'pause') { $batch.EndInt } elseif ($withErrors) { $batch.EndErr } else { $batch.EndCor }
+            $publication = Join-Path $directory ([Guid]::NewGuid().ToString('N'))
+            $monitorPublication.published = $server
+            $monitorPublication.staged = "$publication.pending"
+            $monitorPublication.backup = "$publication.backup.mdb"
+            Copy-Item -LiteralPath $work -Destination $monitorPublication.staged
+            [IO.File]::Replace($monitorPublication.staged, $server, $monitorPublication.backup)
             $parameters = @{state=$state; owner=$operator; station=$station; id=$id; count=$documents.Count}
             $cmd = New-Command "UPDATE dbo.Batches SET Status=@state,NDoc=@count,LockUser=N'',LockStation=N'',ModDate=GETDATE(),ModUser=@owner,ModStation=@station WHERE IDBatch=@id" $parameters
-            $null = $cmd.ExecuteNonQuery()
-            return @{}
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The review publication did not update exactly one batch.' }
+            return @{with_errors=[bool]$withErrors; sql_state=$state}
         }
         default { throw [ArgumentException]::new('Unknown legacy batch operation.') }
     }
@@ -1486,7 +1535,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

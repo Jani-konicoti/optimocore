@@ -600,6 +600,7 @@ class ValidationApp:
             "IN_VALIDATION": "In review",
             "PAUSED": "Paused",
             "DONE": "Done",
+            "REVIEW_ERROR": "Review error",
             "EXPORTED": "Exported",
         }
         self.batch_states = {str(b["id"]): b["state"] for b in batches}
@@ -619,6 +620,7 @@ class ValidationApp:
         self.update_open_button()
         batch = next((b for b in batches if b["id"] == self.batch_id), None)
         self.lookup_fill = bool(batch and batch.get("lookup_fill"))
+        self.can_mark_reference_error = bool(batch and batch.get("can_mark_reference_error"))
         self.entry_help.configure(
             text=(
                 "Enter one to four digits to look up a reference."
@@ -654,6 +656,7 @@ class ValidationApp:
         )
         self.pause_button.configure(state="normal" if self.active else "disabled")
         self.finish_button.configure(
+            text="Complete with errors" if batch and batch.get("reference_errors") else "Complete batch",
             state=(
                 "normal"
                 if self.active and batch["total"] == batch["confirmed"]
@@ -695,6 +698,8 @@ class ValidationApp:
                 continue
             key = str(document["position"])
             review = "Confirmed" if document["status"] == 0 else "Pending"
+            if document["status"] == 0 and any(field["status"] == -1 for field in document.get("fields", ())):
+                review = "Reviewed with error"
             if self.missing_approved(document):
                 review = "Reviewed - reference missing"
             elif self.reference_missing(document):
@@ -1377,6 +1382,11 @@ class ValidationApp:
         ttk.Label(
             self.multi_editor, text=heading, style="Section.TLabel"
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        if self.can_mark_reference_error and editable:
+            self.reference_error_button = ttk.Button(
+                self.multi_editor, text="Mark lookup error", command=lambda: self.run(self.mark_reference_error)
+            )
+            self.reference_error_button.grid(row=0, column=3, sticky="e", pady=(0, 6))
         list_entries = {}
         dependent = None
         for row, field in enumerate(fields, start=1):
@@ -1421,7 +1431,7 @@ class ValidationApp:
                 lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
             )
             status = "Blank" if optional and field["value"] == "" else (
-                "Confirmed" if field["status"] == 0 else "Pending"
+                {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
             )
             status_label = ttk.Label(self.multi_editor, text=status)
             status_label.grid(row=row, column=2, sticky="w", padx=8)
@@ -1759,11 +1769,23 @@ class ValidationApp:
         self.refresh('Reviewed with reference missing. The reference is left blank.')
 
     def finish(self):
-        self.workspace.finish(self.batch_id)
+        result = self.workspace.finish(self.batch_id)
         if self.legacy:
             self.preview_rotations.clear()
         self.document_drafts.clear()
-        self.refresh("Batch complete. All document reviews are saved.")
+        message = "Batch complete. All document reviews are saved."
+        if result and result.get("with_errors"):
+            message = f"Review published with errors. Batch moved to {result['sql_state']}."
+        self.refresh(message)
+
+    def mark_reference_error(self):
+        if not self.active or not self.can_mark_reference_error:
+            return
+        value = self.field_inputs[self.lookup_field_id].get()
+        drafts = {key: field.get() for key, field in self.field_inputs.items() if key != self.lookup_field_id}
+        self.workspace.mark_reference_error(self.batch_id, self.position, value)
+        self.refresh("Lookup error saved. Review the remaining fields before completing the batch.")
+        self.apply_field_draft(drafts)
 
     def export_pdfs(self):
         destination = export_batch(self.workspace)
