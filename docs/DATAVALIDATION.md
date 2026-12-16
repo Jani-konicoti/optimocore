@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Manual job and batch picker
+
+At 14:22 in recording 1 the **Apri Batch** screen shows jobs on the left, batch metadata on the right, and separate refresh and open controls. Standalone DataValidation follows that manual selection flow in an Optimo-styled window. The picker lists jobs and processes with available work. The batch grid displays the stored ID, name, status, priority, document/record/image counts, reviewer, assignee, and insertion time. The configured interruption state displays **Resume batch**, including when it uses a job-specific SQL status name.
+
+Retained DataValidation REA record `ev_2765eab74318a3bbd0367deaf7ddfd2f3047efb1a4e9fbe8f9f547444f2c469a` covers SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0` and MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. `CercaBatchDaLavorare` (`0x060002e0`) references the configured start and interrupted statuses at IL 1557 and 1478, the assignment predicate at IL 1464, and the destination line at IL 1652. The fixture implementation applies its active reviewer and profile permissions, assignment and site/line rules, the read-only source protection, and unlocked start/interrupted status checks. The existing review acquisition rechecks eligibility and the displayed row version before acquiring the batch. Acceptance runs with `python -m datavalidation_app.test_batch_picker_legacy`.
+
 ## Delivery-note job and configured error exit
 
 The synthetic delivery-note job combines seven fields, five required fields, two lists, shared batch values, and two documents with one and two pages. **Find and fill** uses the fixture lookup to save the selected reference and box code together. **Mark lookup error** applies to this job's reference field when the typed four-digit value has no lookup match. It records the entered value with Jet status `-1`. A successful lookup replaces the marked value and confirms the reference. Pause publishes the current review to the configured interruption status. Completion requires all other required fields to be reviewed and publishes to `Process.EndErr` when a marked reference remains or `Process.EndCor` when the review is clean. The standalone error destination is terminal for this review and does not offer PDF export.

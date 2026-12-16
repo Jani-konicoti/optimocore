@@ -1,0 +1,123 @@
+"""Verify manual DataValidation job selection and resume on the marked SQL/Jet fixture."""
+
+import json
+import subprocess
+from tkinter import Tk
+from uuid import uuid4
+
+from datavalidation_app.batch_picker import BatchPicker
+from datavalidation_app.legacy import CUSTOM_STATUSES, LegacyWorkspace
+from datavalidation_app.monitor import LegacyMonitor
+from datavalidation_app.test_monitor_explorer_legacy import POWERSHELL, ROOT, fingerprint
+from datavalidation_app.test_monitor_legacy import fingerprint_source
+from datavalidation_app.ui import open_picked_review
+
+
+def exercise():
+    source = fingerprint_source()
+    monitor = LegacyMonitor()
+    ready = LegacyWorkspace.create(demo_review=True)
+    interrupted = LegacyWorkspace.create(process_name='Picker review', statuses=CUSTOM_STATUSES)
+    locked, finished, assigned, routed, race = (LegacyWorkspace.create() for _ in range(5))
+    interrupted.open_batch(interrupted.batch_id)
+    interrupted.confirm(interrupted.batch_id, 1, '1234')
+    interrupted.pause(interrupted.batch_id)
+    locked.open_batch(locked.batch_id)
+    finished.open_batch(finished.batch_id)
+    finished.confirm(finished.batch_id, 1, '1234')
+    finished.confirm(finished.batch_id, 2, '5678')
+    finished.finish(finished.batch_id)
+
+    def monitor_row(workspace):
+        row, = monitor.batches(batch_search=str(workspace.batch_id))['batches']
+        return row
+
+    credentials = json.loads((ROOT / '.local/fixture/credentials.json').read_text(encoding='utf-8-sig'))
+    actor = credentials['app_user'], credentials['app_password']
+    tag = f'rea_route_{uuid4().hex[:12]}'
+    setup = [str(POWERSHELL), '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File',
+             str(ROOT / 'scripts/Test-MonitorRoutingFixture.ps1'), '-Prefix', tag]
+    passwords = {role: uuid4().hex for role in ('a', 'b', 'denied', 'router', 'scoped')}
+    subprocess.run(setup, input=json.dumps(passwords), text=True, check=True, timeout=30)
+    try:
+        assert monitor.assign_batch(assigned.batch_id, tag + '_a', monitor_row(assigned)['row_version'], *actor)['changed']
+        assert monitor.route_batch(routed.batch_id, tag + '-B', '', monitor_row(routed)['row_version'], *actor)['changed']
+        ids = [workspace.batch_id for workspace in (ready, interrupted, locked, finished, assigned, routed, race)]
+        print(f'Testing DataValidation picker with ready {ids[0]}, interrupted {ids[1]}, and four ineligible batches.', flush=True)
+        before = fingerprint(ids, ROOT / '.local/documents/1001')
+        root = Tk()
+        opened = []
+        try:
+            picker = BatchPicker(root, lambda workspace: opened.append(open_picked_review(root, workspace)))
+            picker.pack(fill='both', expand=True)
+            root.geometry('880x410')
+            root.update()
+            assert picker.jobs.winfo_viewable() and picker.batches.winfo_viewable()
+            assert picker.open_button.winfo_rootx() + picker.open_button.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+            assert not picker.batches.get_children() and picker.open_button.instate(('disabled',))
+            all_ids = {row['id'] for rows in picker.jobs_by_row.values() for row in rows}
+            assert {str(ready.batch_id), str(interrupted.batch_id)} <= all_ids
+            assert not ({'1001', *(str(batch_id) for batch_id in ids[2:6])} & all_ids)
+
+            def select_job(workspace):
+                job, = [key for key, rows in picker.jobs_by_row.items()
+                        if any(row['id'] == str(workspace.batch_id) for row in rows)]
+                picker.jobs.selection_set(job)
+                root.update()
+                return str(workspace.batch_id)
+
+            ready_id = select_job(ready)
+            assert ready_id in picker.batches.get_children()
+            assert str(interrupted.batch_id) not in picker.batches.get_children()
+            assert picker.open_button.instate(('disabled',))
+            assert fingerprint(ids, ROOT / '.local/documents/1001') == before
+            picker.batches.selection_set(ready_id)
+            root.update()
+            assert picker.open_button.cget('text') == 'Open batch'
+            picker.open_button.invoke()
+            first, = opened
+            assert first.active and first.batch_id == ready.batch_id and first.position == 1
+            first.pause_button.invoke()
+
+            # Another session acquires the ready batch after the picker loaded it.
+            race_id = select_job(race)
+            picker.batches.selection_set(race_id)
+            root.update()
+            race.open_batch(race.batch_id)
+            picker.open_button.invoke()
+            assert len(opened) == 1 and race_id not in picker.batches_by_row
+            assert 'no longer eligible' in picker.note.cget('text')
+            race.pause(race.batch_id)
+            picker.refresh()
+
+            interrupted_id = select_job(interrupted)
+            assert ready_id not in picker.batches.get_children()
+            picker.batches.selection_set(interrupted_id)
+            root.update()
+            assert picker.open_button.cget('text') == 'Resume batch'
+            picker.open_button.invoke()
+            assert len(opened) == 2
+            app = opened[-1]
+            assert app.active and app.batch_id == interrupted.batch_id and app.position == 2
+            assert app.workspace.process_name == 'Picker review'
+            assert app.records[0]['value'] == '1234' and app.records[0]['status'] == 0
+            assert monitor_row(interrupted)['sql_status'] == CUSTOM_STATUSES[1]
+            app.value.set('5678')
+            app.confirm_button.invoke()
+            app.finish_button.invoke()
+            assert monitor_row(interrupted)['sql_status'] == CUSTOM_STATUSES[3]
+            assert interrupted_id not in picker.batches_by_row
+        finally:
+            root.destroy()
+    finally:
+        try:
+            monitor.assign_batch(assigned.batch_id, actor[0], monitor_row(assigned)['row_version'], *actor)
+            monitor.route_batch(routed.batch_id, '', actor[0], monitor_row(routed)['row_version'], *actor)
+        finally:
+            subprocess.run([*setup, '-Remove'], check=True, timeout=30)
+    assert fingerprint_source() == source, 'Source batch 1001 changed.'
+    print('PASS: manual job/batch selection, eligibility, stale acquisition, interrupted resume, and source 1001 integrity.')
+
+
+if __name__ == '__main__':
+    exercise()

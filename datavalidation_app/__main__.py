@@ -5,7 +5,7 @@ from datavalidation_app.legacy import CUSTOM_STATUSES, LegacyWorkspace
 from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.monitor import MonitorPanel
 from datavalidation_app.store import WorkflowError, Workspace
-from datavalidation_app.ui import ValidationApp
+from datavalidation_app.ui import ValidationApp, open_picked_review
 
 
 if __name__ == '__main__':
@@ -16,6 +16,7 @@ if __name__ == '__main__':
     mode.add_argument('--export-pdf', metavar='BATCH_ID', type=int,
                       help='Export a completed isolated legacy batch to PDFs.')
     mode.add_argument('--monitor', action='store_true', help='Open the read-only isolated SQL batch Monitor.')
+    mode.add_argument('--batch-picker', action='store_true', help='Choose an eligible DataValidation job and batch.')
     mode.add_argument('--import-tiff-folder', metavar='FOLDER', help='Import and open TIFFs on the isolated fixture.')
     mode.add_argument('--import-tiff-files', metavar='FILE', nargs='+', help='Import selected TIFF documents on the isolated fixture.')
     mode.add_argument('--watch-zip-folder', metavar='FOLDER', help='Watch a local folder for TIFF ZIPs on the isolated fixture.')
@@ -69,6 +70,13 @@ if __name__ == '__main__':
             panel = MonitorPanel(root)
             panel.pack(fill='both', expand=True)
             panel.refresh()
+            root.mainloop()
+            raise SystemExit(0)
+        if args.batch_picker:
+            from datavalidation_app.batch_picker import BatchPicker
+
+            root = Tk()
+            BatchPicker(root, lambda workspace: open_picked_review(root, workspace)).pack(fill='both', expand=True)
             root.mainloop()
             raise SystemExit(0)
         if args.export_pdf is not None:

@@ -36,6 +36,16 @@ class LegacyWorkspace:
         self.review_version = None
 
     @classmethod
+    def review_queue(cls):
+        return cls(None).request('validation-queue')['batches']
+
+    @classmethod
+    def acquire_from_queue(cls, row):
+        workspace = cls(int(row['id']), process_name=row['process_name'], process_id=row['process_id'])
+        workspace.request('open', picker_version=row['row_version'])
+        return workspace
+
+    @classmethod
     def create(cls, *, scripted=False, hooks=False, picker=False, multi=False, fill=False, grouped=False,
                job_fields=False, field_scopes=False, text_fields=False, numeric_fields=False, numeric_codes=False,
                compact_dates=False, setright=False, optional_fields=False, dependent_list=False, demo_review=False,

@@ -14,6 +14,8 @@ Start with [the handoff](docs/HANDOFF.md), [the local fixture](docs/FIXTURE.md),
 
 ## Standalone DataValidation for Windows
 
+Run `python -m datavalidation_app --batch-picker` or choose **Choose job…** in an open legacy DataValidation window. Select a job on the left, then select an eligible batch on the right. Choose **Open batch** for new work or **Resume batch** for an interrupted review. The picker uses the local fixture reviewer and opens the selection in a separate review window. Use **Refresh** or **F5** to update the queue.
+
 Choose **Review preferences** to set **Fit page**, **Fit width**, or **Fit height** for scanned images and choose one to three thumbnail columns. Larger previews can be scrolled, and selecting a located OCR candidate brings its highlight into view. Preferences are saved locally for the next review window or app launch.
 
 In **Review preferences**, choose **Field font size (points)**: 10, 12, 14, 16 or 18 (default 12). It applies to review-field labels, text entries and dropdowns without clearing drafts. The local setting loads when you reopen the app. Existing settings files retain their other options. Run `python -m unittest datavalidation_app.test_review_preferences` and `python -m datavalidation_app.test_review_preferences_legacy` to verify persistence and isolated SQL/Jet review/export.

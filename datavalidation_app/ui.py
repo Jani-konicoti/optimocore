@@ -190,6 +190,9 @@ class ValidationApp:
         )
         self.open_button.pack(side="left")
         if legacy:
+            self.job_picker_window = None
+            self.job_picker_button = ttk.Button(batch_actions, text="Choose job…", command=self.open_job_picker)
+            self.job_picker_button.pack(side="left", padx=(8, 0))
             self.reopen_button = ttk.Button(
                 batch_actions, text="Reopen batch", state="disabled",
                 command=lambda: self.run(self.reopen_batch),
@@ -1629,6 +1632,20 @@ class ValidationApp:
         if self.batch_states[selection[0]] not in ("DONE", "EXPORTED"):
             if not self.acquire_review(self.workspace.open_batch, batch_id):
                 return
+        self.show_batch(batch_id)
+
+    def open_job_picker(self):
+        from datavalidation_app.batch_picker import BatchPicker
+
+        if self.job_picker_window is not None and self.job_picker_window.winfo_exists():
+            self.job_picker_window.lift()
+            self.job_picker_window.focus_set()
+            return
+        self.job_picker_window = tk.Toplevel(self.root)
+        BatchPicker(self.job_picker_window, lambda workspace: open_picked_review(self.root, workspace)).pack(
+            fill="both", expand=True)
+
+    def show_batch(self, batch_id):
         self.document_drafts.clear()
         self.clear_thumbnails()
         self.thumbnail_images.clear()
@@ -1786,6 +1803,18 @@ class ValidationApp:
         self.workspace.mark_reference_error(self.batch_id, self.position, value)
         self.refresh("Lookup error saved. Review the remaining fields before completing the batch.")
         self.apply_field_draft(drafts)
+
+
+def open_picked_review(parent, workspace):
+    window = tk.Toplevel(parent)
+    try:
+        app = ValidationApp(window, workspace, legacy=True)
+        app.show_batch(workspace.batch_id)
+    except WorkflowError:
+        window.destroy()
+        workspace.pause(workspace.batch_id)
+        raise
+    return app
 
     def export_pdfs(self):
         destination = export_batch(self.workspace)

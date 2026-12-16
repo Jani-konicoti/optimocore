@@ -1,5 +1,11 @@
 # Team handoff - 16 December 2026
 
+## DataValidation manual job and batch picker
+
+- Added `python -m datavalidation_app --batch-picker` and **Choose job…** in legacy review windows on base `aee18d2`. The Optimo picker follows the manual job-list and batch-grid workflow shown at 14:22 of recording 1. It lists jobs with eligible work, displays stored batch metadata, and offers **Open batch** or **Resume batch**. It opens each selected review in a separate window. Exact build and workflow anchors are in [DataValidation findings](DATAVALIDATION.md#manual-job-and-batch-picker).
+- The queue is scoped to disposable marked SQL/Jet batches and the configured local fixture reviewer. It checks profile validity, area, site/line, assignment, own-batch visibility, unlocked status, and the process's configured start/interruption states. Opening rechecks eligibility and the selected row version before acquiring the review lock. The screenshot's automatic-selection action remains a separate behavior to trace.
+- `python -m datavalidation_app.test_batch_picker_legacy` passed with ready batch **76905675** and interrupted batch **23018181**. It checked read-only browsing, manual job and batch selection, exclusion of locked/completed/other-assignee/other-site work, stale open rejection, and progress preserved through resume and completion. Source **1001** fingerprints matched. The DataValidation delivery-note regression passed on **44639289** and **39992405**. Monitor assignment passed on **71488649**. All **30** unit tests, picker launch, Python compilation, PowerShell parsing, and Git whitespace checks passed.
+
 ## DataValidation delivery-note job and configured error exit
 
 - Added `--legacy-fixture new-demo-review` on base `31cd7e6`. The disposable job combines two documents over three pages, seven fields, five required fields, two lists, and shared batch values. Valid reference lookup fills the box code. The job accepts an explicit four-digit lookup miss as Jet status `-1`. It publishes marked errors to its configured `EndErr` status after the other required reviews are complete. Correcting the reference with a valid lookup clears the marker and permits normal completion and PDF export.
