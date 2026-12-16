@@ -118,9 +118,33 @@ def exercise():
                 panel.page_size_selector.set('2')
                 panel.refresh()
                 assert panel.table.get_children() == tuple(ids[:2]), panel.note.cget('text')
+                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
+                panel.table.selection_set(ids[:2])
+                root.update()
+                documents, pages, images = map(sum, zip(counts[ids[0]], counts[ids[1]], strict=True))
+                totals = f'2 batches selected · {documents} documents · {pages} pages · {images} images'
+                assert panel.selection_totals.cget('text') == totals
+                assert panel.selection_totals.winfo_width() == panel.selection_totals.winfo_reqwidth()
+                for button in (panel.explore_button, panel.log_button, panel.job_button, panel.status_history_button,
+                               panel.batch_history_button, panel.priority_button, panel.status_button,
+                               panel.unlock_button, panel.assign_button, panel.route_button):
+                    assert button.instate(('disabled',))
+                with patch.object(panel.monitor, 'batch_snapshot') as snapshot:
+                    panel.explore_batch()
+                    snapshot.assert_not_called()
+                panel.refresh()
+                assert set(panel.table.selection()) == set(ids[:2])
+                assert panel.selection_totals.cget('text') == totals
                 check_grid_counts(panel, ids[:5], counts)
                 assert panel.page == 3 and panel.table.get_children() == (ids[4],)
+                assert not panel.table.selection()
+                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
                 panel.table.selection_set(ids[4])
+                root.update()
+                documents, pages, images = counts[ids[4]]
+                assert panel.selection_totals.cget('text') == (
+                    f'1 batch selected · {documents} documents · {pages} pages · {images} images')
+                assert panel.explore_button.instate(('!disabled',))
                 panel.job_filter.set('Unapplied edit')
 
                 directory = Path(folder)
@@ -152,15 +176,16 @@ def exercise():
                 panel.job_filter.set('No matching job')
                 panel.refresh()
                 assert not panel.table.get_children() and panel.batch_export_button.instate(('disabled',))
+                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
             finally:
                 root.destroy()
-        assert fingerprint(ids, inputs) == seeded, 'Export changed fixture SQL or files.'
+        assert fingerprint(ids, inputs) == seeded, 'Totals or export changed fixture SQL or files.'
     finally:
         run_script(setup, *arguments, '-Remove')
     assert fingerprint([], inputs) == baseline, 'Fixture cleanup changed persisted data.'
     check_published_split()
     assert fingerprint_source() == source, 'Source batch 1001 changed.'
-    print('Passed both sort directions, all three pages, applied filters, both date columns and source 1001 integrity.')
+    print('Passed selected totals, both sort directions, paging, applied filters, date columns and source 1001 integrity.')
 
 
 if __name__ == '__main__':

@@ -137,6 +137,8 @@ Click **Clear Filters** to reset Status, Client, Job, Batch ID, Site / line and 
 
 Use **Previous** and **Next** below the list to move through the filtered results. **Rows per page** offers 2, 10, 25, 50 or 100, with 25 as the default. Changing the size returns to the first page and keeps the active filters. Refresh and filter changes also return to the first page.
 
+Select batches on the current page to see their stored document, page, and image totals below the grid. Use Ctrl-click to select individual rows or Shift-click to select a range. Choose one batch to use its explorer, history, or batch actions.
+
 Use **Export CSV** to save all batches that match the applied filters, in the current **Batch ID** sort order. The file includes the grid's columns, including **Export date** when filtering for EXPORTED and **Insertion date** otherwise. Run `python -m datavalidation_app.test_monitor_batch_export_legacy` to verify the export on the local fixture.
 
 Monitor's **Documents**, **Pages** and **Images** columns show the separate stored SQL values `NDoc`, `NPag` and `NImg`, and are included in the filtered CSV. They are not inferred from one another or from thumbnail counts. A document split changes the published document total on pause or completion; it does not add scans or change page/image totals. Use the horizontal scrollbar if necessary to see all columns.

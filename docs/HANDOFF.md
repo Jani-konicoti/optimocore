@@ -1,4 +1,10 @@
-# Team handoff - 15 December 2026
+# Team handoff - 16 December 2026
+
+## Henri handoff - Read-only totals for selected Monitor batches
+
+- Pulled `main` at `33a3b86`. The team chose a read-only summary. Select one or more rows on the current page to see independent document, page, and image totals from the grid's stored SQL counts. The summary updates with selection and uses the loaded values. Refresh reloads the counts and retains selected rows that remain visible. Single-batch actions require exactly one selected row. Filtered CSV continues to export all matches.
+- `python -m datavalidation_app.test_monitor_batch_export_legacy` passed on the local SQL/Jet fixture. It compared single- and multi-row totals with independent SQL, checked selection retention and clearing, verified that multiple selection disables single-batch actions, and exercised the existing CSV filters and sort on five matches over three pages. SQL/file fingerprints matched across the read-only checks. Disposable batch **51762130** published a document split from **2/3/3** to **3/3/3**. Source **1001** fingerprints matched. The initial run stopped at the source read while SQL was starting. The retry passed after the fixture became available.
+- `python -m datavalidation_app.test_monitor_status_legacy` passed on **41903230**, covering single-batch status changes, stale and locked rejection, authorization, and unpublished-work recovery. All **30** SQL-free unit tests, Python compilation, and Git whitespace checks passed. Reproduce with the fixture test above and verify the summary while selecting and deselecting rows. See [Selected batch totals](MONITOR.md#selected-batch-totals) for the operator workflow. The preceding REA record remains the reference for the vendor recount.
 
 ## Rai to Henri - Original Monitor batch recount scope
 

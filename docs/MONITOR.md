@@ -8,6 +8,10 @@ The exact-build reference is retained complete record `ev_7a7e2f047c04b862b1af50
 
 `test_monitor_batch_export_legacy` compares each grid row across three pages in both sort directions and all CSV counts against a separate marked-fixture SQL connection in `Read-MonitorCounts.ps1`. Seeded count values deliberately differ. It preserves full read-only SQL/file fingerprints and removes its nine marked rows. On grouped clone **25797217**, a working split left stored counts `(2,3,3)` until pause, then published `(3,3,3)` and three Jet documents. TIFF hashes and page/image totals stayed unchanged; refreshed grid/CSV matched SQL without further writes. Source 1001 matched. Ignored result: `.local/evidence/monitor-counts.json`.
 
+## Selected batch totals
+
+Standalone Monitor sums the stored `NDoc`, `NPag`, and `NImg` values independently for the selected rows on the current page. The summary updates as selection changes and keeps the selection for rows still visible after a refresh. It uses the grid's loaded SQL values. Refresh the grid to pick up newer published counts. With no selected rows, the summary prompts for a selection. Explorer, history, and other single-batch actions require one selected row. Filtered CSV export still covers every matching row across all pages.
+
 ## Original batch recount command
 
 **Conteggia totali batch** processes the rows selected in `DataGridViewMain`. It recounts one selected batch at a time from that row's batch data file and can write the results back to that batch. A fully selected grid would run the operation for all its selected rows. The handler obtains its worklist from the selection, independently of the grid's filter and sort settings.
@@ -21,7 +25,7 @@ Complete REA managed-member record `ev_b447855f79532a33bdd362ea1918ed9a34ea1bfed
 | What does it read and persist? | Within the row loop it checks `BatchLocked` (`0x060004ce`) at IL 475, checks `Data.mdb`/`Data.4db` availability, and branches to `ConteggiaTotali` (`0x060004d9`, IL 1023/1745) or `ConteggiaTotaliStandard` (`0x060004da`, IL 1519/1891). Its update path constructs `UPDATE BATCHES` at IL 1088 with the selected `IDBATCH` predicate at IL 1344, then calls `EseguiSQL` (`0x0600049a`) at IL 1413. `EseguiSQL` calls `ExecuteNonQuery` at IL 253. |
 | What does the UI gate check? | The menu's `Visible` setter is called from `AbilitaFunzioni` (`0x0600045b`) at IL 2433. The reconstructed code associates visibility with `UtenteCorrente.Abilitazione == 9`. |
 
-The update includes `nrec`, `nimg`, `ndoc`, `npag` and `tipologia1`. This specific path supplies `TotaleFileInseriti` to both `nimg` and `npag` at IL 1119/1163. The standalone grid/CSV continues to read the three stored counts separately. The selection and empty-loop conclusions were checked against the REA CIL and the branch table in the hash-matched method bytes. The vendor executable was inspected statically. Native menu behavior, helper outcomes on every file variant and database effects still need isolated runtime evidence. The standalone application has no recount or selection-summary command from this investigation.
+The update includes `nrec`, `nimg`, `ndoc`, `npag` and `tipologia1`. This specific path supplies `TotaleFileInseriti` to both `nimg` and `npag` at IL 1119/1163. The selection and empty-loop conclusions were checked against the REA CIL and the branch table in the hash-matched method bytes. The vendor executable was inspected statically. Native menu behavior, helper outcomes on every file variant and database effects still need isolated runtime evidence.
 
 
 ## Publishing a Document subtype change

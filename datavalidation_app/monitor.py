@@ -476,7 +476,7 @@ class MonitorPanel(ttk.Frame):
         grid = ttk.Frame(self)
         grid.pack(fill='both', expand=True)
         self.table = ttk.Treeview(grid, columns=('id', 'name', 'client', 'job', 'status', 'documents', 'pages', 'images', 'priority', 'assignee', 'site_line', 'date'),
-                                  show='headings', selectmode='browse')
+                                  show='headings', selectmode='extended')
         for column, label, width in (('id', 'Batch ID', 100), ('name', 'Name', 290), ('client', 'Client', 190),
                                      ('job', 'Job', 200), ('status', 'SQL status', 140), ('documents', 'Documents', 90),
                                      ('pages', 'Pages', 80), ('images', 'Images', 80), ('priority', 'Priority', 82),
@@ -495,6 +495,8 @@ class MonitorPanel(ttk.Frame):
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
         self.table.bind('<Double-1>', lambda _: self.explore_batch())
         self.table.bind('<Return>', lambda _: self.explore_batch())
+        self.selection_totals = ttk.Label(self, text='Select batches to see totals')
+        self.selection_totals.pack(anchor='w', pady=(8, 0))
         footer = ttk.Frame(self)
         footer.pack(fill='x', pady=(12, 0))
         self.next_page = ttk.Button(footer, text='Next', state='disabled', command=lambda: self.refresh(self.page + 1))
@@ -512,14 +514,28 @@ class MonitorPanel(ttk.Frame):
         self.note = ttk.Label(footer, wraplength=300)
         self.note.pack(side='left')
 
+    def _selected_batch_id(self):
+        selection = self.table.selection()
+        return selection[0] if len(selection) == 1 else None
+
     def update_selection(self):
         selection = self.table.selection()
-        self.log_button.configure(state='normal' if selection else 'disabled')
-        self.explore_button.configure(state='normal' if selection else 'disabled')
-        self.job_button.configure(state='normal' if selection and FIXTURE_BATCH_ID.fullmatch(selection[0]) else 'disabled')
+        if selection:
+            rows = [self.visible_batches[batch_id] for batch_id in selection]
+            documents, pages, images = (sum(row[key] for row in rows) for key in ('documents', 'pages', 'images'))
+            batches = 'batch' if len(rows) == 1 else 'batches'
+            totals = f'{len(rows)} {batches} selected · {documents} documents · {pages} pages · {images} images'
+        else:
+            totals = 'Select batches to see totals'
+        self.selection_totals.configure(text=totals)
+
+        batch_id = self._selected_batch_id()
+        self.log_button.configure(state='normal' if batch_id else 'disabled')
+        self.explore_button.configure(state='normal' if batch_id else 'disabled')
+        self.job_button.configure(state='normal' if batch_id and FIXTURE_BATCH_ID.fullmatch(batch_id) else 'disabled')
         self.status_history_button.configure(state=self.job_button.cget('state'))
         self.batch_history_button.configure(state=self.job_button.cget('state'))
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(batch_id, {})
         self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.status_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.unlock_button.configure(state='normal' if batch.get('unlock_available') else 'disabled')
@@ -527,8 +543,7 @@ class MonitorPanel(ttk.Frame):
         self.route_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
 
     def change_priority(self):
-        selection = self.table.selection()
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(self._selected_batch_id(), {})
         if not batch.get('priority_available'):
             return
         dialog = PriorityDialog(self, batch)
@@ -549,8 +564,7 @@ class MonitorPanel(ttk.Frame):
             self.note.configure(text=message, foreground='#36504a')
 
     def change_status(self):
-        selection = self.table.selection()
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(self._selected_batch_id(), {})
         if not batch.get('priority_available'):
             return
         try:
@@ -572,8 +586,7 @@ class MonitorPanel(ttk.Frame):
             self.note.configure(text=message, foreground='#36504a')
 
     def unlock_batch(self):
-        selection = self.table.selection()
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(self._selected_batch_id(), {})
         if not batch.get('unlock_available'):
             return
         dialog = UnlockDialog(self, batch)
@@ -592,8 +605,7 @@ class MonitorPanel(ttk.Frame):
                                 foreground='#36504a')
 
     def assign_batch(self):
-        selection = self.table.selection()
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(self._selected_batch_id(), {})
         if not batch.get('priority_available'):
             return
         try:
@@ -614,8 +626,7 @@ class MonitorPanel(ttk.Frame):
                                 else f'Batch {batch["id"]} is unassigned.', foreground='#36504a')
 
     def route_batch(self):
-        selection = self.table.selection()
-        batch = self.visible_batches.get(selection[0], {}) if selection else {}
+        batch = self.visible_batches.get(self._selected_batch_id(), {})
         if not batch.get('priority_available'):
             return
         try:
@@ -636,18 +647,18 @@ class MonitorPanel(ttk.Frame):
     def explore_batch(self):
         from datavalidation_app.monitor_explorer import BatchExplorer
 
-        selection = self.table.selection()
-        if not selection:
+        batch_id = self._selected_batch_id()
+        if not batch_id:
             return
         try:
-            snapshot = self.monitor.batch_snapshot(selection[0])
+            snapshot = self.monitor.batch_snapshot(batch_id)
         except WorkflowError as error:
             self.note.configure(text=str(error), foreground='#94252f')
             return
         if self.explorer_window is not None and self.explorer_window.winfo_exists():
             self.explorer_window.destroy()
         self.explorer_window = tk.Toplevel(self)
-        self.explorer_window.title(f'Published batch explorer · {selection[0]}')
+        self.explorer_window.title(f'Published batch explorer · {batch_id}')
         self.explorer_window.geometry('1180x780')
         self.explorer_window.minsize(850, 580)
         self.table_explorer = BatchExplorer(self.explorer_window, self.monitor, snapshot)
@@ -656,27 +667,26 @@ class MonitorPanel(ttk.Frame):
     def inspect_job(self):
         from datavalidation_app.monitor_job import JobInspector
 
-        selection = self.table.selection()
-        if not selection:
+        batch_id = self._selected_batch_id()
+        if not batch_id:
             return
         try:
-            definition = self.monitor.job_definition(selection[0])
+            definition = self.monitor.job_definition(batch_id)
         except WorkflowError as error:
             self.note.configure(text=str(error), foreground='#94252f')
             return
         if self.job_window is not None and self.job_window.winfo_exists():
             self.job_window.destroy()
         self.job_window = tk.Toplevel(self)
-        self.job_window.title(f'Read-only job inspector · Batch {selection[0]}')
+        self.job_window.title(f'Read-only job inspector · Batch {batch_id}')
         self.job_window.geometry('860x640')
         self.job_window.minsize(680, 510)
         JobInspector(self.job_window, definition).pack(fill='both', expand=True)
 
     def show_status_history(self):
-        selection = self.table.selection()
-        if not selection:
+        batch_id = self._selected_batch_id()
+        if not batch_id:
             return
-        batch_id = selection[0]
         try:
             entries = self.monitor.status_history(batch_id)
         except WorkflowError as error:
@@ -690,10 +700,9 @@ class MonitorPanel(ttk.Frame):
         )
 
     def show_batch_history(self):
-        selection = self.table.selection()
-        if not selection:
+        batch_id = self._selected_batch_id()
+        if not batch_id:
             return
-        batch_id = selection[0]
         try:
             history = self.monitor.batch_history(batch_id)
         except WorkflowError as error:
@@ -843,8 +852,9 @@ class MonitorPanel(ttk.Frame):
                                           batch['sql_status'], batch.get('documents', ''), batch.get('pages', ''),
                                           batch.get('images', ''), batch.get('priority', ''),
                                           batch.get('assignee', ''), batch.get('site_line', ''), batch['batch_date']))
-            if selected and self.table.exists(selected[0]):
-                self.table.selection_set(selected[0])
+            retained_selection = [batch_id for batch_id in selected if batch_id in self.visible_batches]
+            if retained_selection:
+                self.table.selection_set(retained_selection)
             count = len(result['batches'])
             message = '1 batch on this page' if count == 1 else f'{count} batches on this page' if count else '0 batches'
             self.note.configure(text=message, foreground='#36504a')
@@ -880,11 +890,10 @@ class MonitorPanel(ttk.Frame):
             self.note.configure(text=str(error), foreground='#94252f')
 
     def open_export_log(self):
-        selection = self.table.selection()
-        if not selection:
-            self.note.configure(text='Select a batch to open its export log.', foreground='#94252f')
+        batch_id = self._selected_batch_id()
+        if not batch_id:
+            self.note.configure(text='Select one batch to open its export log.', foreground='#94252f')
             return
-        batch_id = selection[0]
         try:
             text = self.monitor.export_log(batch_id)
         except WorkflowError as error:
