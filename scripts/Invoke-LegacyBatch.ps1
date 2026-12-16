@@ -243,6 +243,18 @@ BEGIN
     INSERT dbo.ReaStandaloneLookupResults (Code,Description) VALUES
         ('1234',N'Standard reference'), ('1256',N'Alternate reference'), ('5678',N'Second document reference');
 END;
+IF @customer = 1 AND OBJECT_ID(N'dbo.ReaStandaloneCustomerLookup', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ReaStandaloneCustomerLookup
+        (LookupBarcode nvarchar(40) NOT NULL, CustomerCode nvarchar(24) NOT NULL, CustomerName nvarchar(80) NOT NULL,
+         ContactName nvarchar(60) NOT NULL, TaxId nvarchar(24) NOT NULL, StreetAddress nvarchar(80) NOT NULL,
+         City nvarchar(50) NOT NULL, Province nvarchar(30) NOT NULL, PostalCode nvarchar(12) NOT NULL,
+         InternalCustomerId nvarchar(24) NOT NULL, PRIMARY KEY (LookupBarcode, CustomerCode));
+    INSERT dbo.ReaStandaloneCustomerLookup VALUES
+        (N'00123456789',N'000042',N'Example Trading',N'Sample Contact',N'TEST-0001',N'10 Sample Street',N'Example City',N'EX',N'00100',N'FIX-0001'),
+        (N'00555000111',N'000050',N'Alpha Synthetic Ltd',N'Alpha Contact',N'TEST-0050',N'50 Fixture Road',N'North Example',N'NX',N'00500',N'FIX-0050'),
+        (N'00555000111',N'000051',N'Beta Synthetic Ltd',N'Beta Contact',N'TEST-0051',N'51 Fixture Road',N'South Example',N'SX',N'00510',N'FIX-0051');
+END;
 IF @withScript = 1 AND OBJECT_ID(N'dbo.ReaStandaloneBlockedReferenceCodes', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.ReaStandaloneBlockedReferenceCodes (Code char(4) NOT NULL PRIMARY KEY);
@@ -309,7 +321,9 @@ UNION ALL
 SELECT @app,IDDocument,Serial+2,N'BATCH_STAMP',N'Batch date',N'Synthetic shared compact date',N'D',N'DDMMYY',1,1,1,6,N'M',N'',N'',N'',0,1,N''
 FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
-SELECT @app,f.IDDocument,f.Serial+c.position,c.name,c.label,N'',c.type,c.picture,1,1,c.required,c.length,N'',N'',N'',N'',1,0,c.choices
+SELECT @app,f.IDDocument,f.Serial+c.position,c.name,c.label,N'',c.type,c.picture,1,1,c.required,c.length,N'',
+       CASE WHEN c.name=N'LOOKUP_BARCODE' THEN @customerRule ELSE N'' END,N'',
+       CASE WHEN c.name=N'LOOKUP_BARCODE' THEN @customerMapping ELSE N'' END,1,0,c.choices
 FROM dbo.Fields f
 CROSS JOIN (VALUES
     (1,N'BOX_NUMBER',N'Box number',N'S',N'',0,16,N''),
@@ -336,6 +350,7 @@ WHERE @customer=1 AND f.IDApplication=2 AND f.Name=N'REFERENCE';
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done;
         demo=[int][bool]$Workflow.demo; customer=[int][bool]$Workflow.customer
+        customerRule=$customerLookupRule; customerMapping=$customerLookupMapping
     }
     $fieldIds = @(Read-Rows $cmd)
     $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates + [int]$WithDependentList
@@ -875,6 +890,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     }
     Assert-WorkflowStatuses @($batch.StartStatus,$batch.Exe,$batch.EndInt,$batch.EndCor)
     $demo = $batch.IDApplication -eq [int]$id -and $batch.application_name -ceq 'Delivery note review fixture'
+    $customerReview = $batch.IDApplication -eq [int]$id -and $batch.application_name -ceq 'Customer correspondence fixture'
     if ($demo -and ([string]::IsNullOrWhiteSpace($batch.EndErr) -or $batch.EndErr -cne $batch.EndErr.Trim() -or
         $batch.EndErr -in @($batch.StartStatus,$batch.Exe,$batch.EndInt,$batch.EndCor,'EXPORTED'))) {
         throw [ArgumentException]::new('Configure a distinct error exit for the delivery note job.')
@@ -919,7 +935,19 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
         throw [ArgumentException]::new('The lookup is missing its supported field mapping.')
     }
+    $customerLookupField = $null
     foreach ($field in ($fields | Select-Object -Skip 1)) {
+        if ($customerReview -and $field.Name -ceq 'LOOKUP_BARCODE' -and $field.OnCheck) {
+            # Accept only the exact configured customer lookup; never evaluate supplied hook text.
+            $targets = @($customerLookupColumns.Keys | ForEach-Object { $name = $_; $fields | Where-Object Name -CEQ $name })
+            if ($customerLookupField -or $field.OnCheck -cne $customerLookupRule -or $field.PostProc -cne $customerLookupMapping -or
+                $field.PreProc -or $field.CharType -cne 'S' -or -not $field.DocField -or $targets.Count -ne $customerLookupColumns.Count -or
+                @($targets | Where-Object { $_.CharType -cne 'S' -or -not $_.DocField }).Count) {
+                throw [ArgumentException]::new('The customer lookup is missing its supported field mapping.')
+            }
+            $customerLookupField = $field
+        }
+        $lookupHook = $customerLookupField -and $field.IDField -eq $customerLookupField.IDField
         $manualNumber = $field.CharType -ceq 'N' -and $field.Source -ceq 'M'
         $manualDate = $field.CharType -ceq 'D' -and $field.Source -ceq 'M'
         # Recognize a self-assignment to PADL only. Never execute supplied hook text.
@@ -927,7 +955,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $field.FixedLength -gt 0 -and $field.Name -cmatch '\A[A-Z][A-Z0-9_]*\z' -and
             $field.PreProc -ceq ('{0}=PADL({0},{1},0)' -f $field.Name,$field.FixedLength)
         if ($batch.IDApplication -eq 2 -or ($field.Source -and -not ($manualNumber -or $manualDate)) -or $field.CompiledSize -or
-            $field.OnCheck -or ($field.PreProc -and -not $padNumber) -or ($field.PostProc -and -not $manualNumber) -or
+            ($field.OnCheck -and -not $lookupHook) -or ($field.PreProc -and -not $padNumber) -or
+            ($field.PostProc -and -not $manualNumber -and -not $lookupHook) -or
             ($fields[0].OnCheck -and -not $fill)) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
@@ -1102,6 +1131,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 text_max_length=$(if ($field.CharType -ceq 'S') { [int]$field.MaxLength });
                 number_format=$numberFormats[$field.IDField];
                 setright_targets=$setRightTargets[$field.IDField];
+                lookup_targets=$(if ($customerLookupField -and $field.IDField -eq $customerLookupField.IDField) {
+                    @($customerLookupColumns.Keys | ForEach-Object { $name = $_; [int]($fields | Where-Object Name -CEQ $name).IDField }) });
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
                 ocr_value=[string]$entries[0].OCRValue
                 ocr_status=$(if ($entries[0].OCRStatus -is [DBNull]) { $null } else { [int]$entries[0].OCRStatus })}
@@ -1398,6 +1429,36 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 }
                 $value = [string]$selected.code
             }
+            $customerRow = $null
+            if ($customerLookupField -and $target.id -eq $customerLookupField.IDField -and $value -cne '') {
+                if (-not (Test-PlainFixtureText $value $target.text_max_length)) {
+                    return @{error=('Enter a lookup barcode on one line (maximum {0} characters).' -f $target.text_max_length); field_message=$message}
+                }
+                $columns = ($customerLookupColumns.Values | ForEach-Object { "[$_]" }) -join ','
+                $lookupRows = @(Read-Rows (New-Command "SELECT $columns FROM dbo.ReaStandaloneCustomerLookup WHERE LookupBarcode=@barcode ORDER BY CustomerCode" @{barcode=$value}))
+                $choices = @(foreach ($match in $lookupRows) {
+                    $version = ($customerLookupColumns.Values | ForEach-Object { [string]$match.$_ }) -join [char]31
+                    @{code=[string]$match.CustomerCode; description=('{0}, {1} {2}' -f $match.CustomerName,$match.PostalCode,$match.City);
+                      version=$version; row=$match}
+                })
+                if (-not $choices.Count) {
+                    return @{error='No customer matches this lookup barcode. Entered values were kept.'; field_message=$message}
+                }
+                if ($Request.selection) {
+                    $chosen = $choices | Where-Object code -ceq ([string]$Request.selection)
+                    if (-not $chosen) {
+                        return @{error='That customer is no longer available for this barcode. Search again.'; field_message=$message}
+                    }
+                    if ($Request.selection_version -cne $chosen.version) {
+                        return @{error='That customer changed. Search again to review the new values.'; field_message=$message}
+                    }
+                } elseif ($choices.Count -gt 1) {
+                    return @{choices=@($choices | ForEach-Object { @{code=$_.code; description=$_.description; version=$_.version} })}
+                } else {
+                    $chosen = $choices[0]
+                }
+                $customerRow = $chosen.row
+            }
             $blankOptional = -not $target.required -and $value -ceq ''
             if ($blankOptional) {
                 # Keep the same Jet write path when clearing a saved optional value.
@@ -1475,6 +1536,16 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                 $child = $row.fields | Where-Object id -eq $dependentList.child_id
                 if ($child.value -cnotin $dependentList.choices[$value] -and $child.value -cne '') {
                     $updates += @{field=$child; value=''; status=1}
+                }
+            }
+            if ($customerRow) {
+                foreach ($mapped in $customerLookupColumns.GetEnumerator()) {
+                    $mappedField = $row.fields | Where-Object name -CEQ $mapped.Key
+                    $mappedValue = [string]$customerRow.($mapped.Value)
+                    if ($mappedValue -cne '' -and -not (Test-PlainFixtureText $mappedValue $mappedField.text_max_length)) {
+                        return @{error="The customer row has an invalid $($mappedField.label). No fields were saved."; field_message=$message}
+                    }
+                    $updates += @{field=$mappedField; value=$mappedValue; status=0}
                 }
             }
             if ($fillsRow) {
@@ -1599,6 +1670,12 @@ try {
     $pickerRule = 'SQLSERVER~~dbo.ReaStandaloneLookupResults~Code~LIKE'
     $fillRule = 'SQLSERVER~~dbo.ReaStandaloneFillResults~Code~LIKE'
     $fillMapping = 'BOX_CODE=GETTABLE(0,"BoxCode")'
+    # Exact-match OnCheck (any mode other than LIKE/LIKENOLIST) plus GETTABLE PostProc, as in CercaValoreSuDB/ValoreCalcolato.
+    $customerLookupRule = 'SQLSERVER~~dbo.ReaStandaloneCustomerLookup~LookupBarcode~='
+    $customerLookupColumns = [ordered]@{CUSTOMER_CODE='CustomerCode'; CUSTOMER_NAME='CustomerName'; CONTACT_NAME='ContactName';
+        TAX_ID='TaxId'; STREET_ADDRESS='StreetAddress'; CITY='City'; PROVINCE='Province'; POSTAL_CODE='PostalCode';
+        INTERNAL_CUSTOMER_ID='InternalCustomerId'}
+    $customerLookupMapping = (@($customerLookupColumns.GetEnumerator() | ForEach-Object { '{0}=GETTABLE(0,"{1}")' -f $_.Key,$_.Value }) -join '~')
     $operator = 'Optimo Legacy Fixture'
     $station = [Environment]::MachineName
     $connection = New-FixtureSqlConnection -Database CoreReaDvFixture

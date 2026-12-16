@@ -29,7 +29,8 @@ class LookupDialog(simpledialog.Dialog):
         self.prefix = prefix
         self.choices = choices
         self.fills_row = "box_code" in choices[0]
-        super().__init__(parent, title="Choose a reference")
+        self.customer = "version" in choices[0]
+        super().__init__(parent, title="Choose a customer" if self.customer else "Choose a reference")
 
     def body(self, parent):
         content = ttk.Frame(parent, padding=(12, 8))
@@ -55,7 +56,7 @@ class LookupDialog(simpledialog.Dialog):
             selectmode="browse",
             height=min(8, len(self.choices)),
         )
-        self.table.heading("code", text="Reference")
+        self.table.heading("code", text="Customer code" if self.customer else "Reference")
         self.table.heading("description", text="Description")
         self.table.column("code", width=95, stretch=False)
         if self.fills_row:
@@ -83,7 +84,7 @@ class LookupDialog(simpledialog.Dialog):
         controls = ttk.Frame(self, padding=(16, 0, 16, 12))
         controls.pack(fill="x")
         ttk.Button(controls, text="Cancel", command=self.cancel).pack(side="right")
-        label = "Save selected values" if self.fills_row else "Use selected"
+        label = "Save selected values" if self.fills_row or self.customer else "Use selected"
         ttk.Button(controls, text=label, command=self.ok).pack(
             side="right", padx=(0, 8)
         )
@@ -1435,6 +1436,7 @@ class ValidationApp:
         self.field_buttons.clear()
         self.refresh_dependent_choices = None
         self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
+        self.lookup_targets = {field["id"]: tuple(field["lookup_targets"]) for field in fields if field.get("lookup_targets")}
         self.lookup_field_id = (
             next((f["id"] for f in fields if f["name"] == "REFERENCE"), None)
             if self.lookup_fill
@@ -1517,7 +1519,8 @@ class ValidationApp:
             )
             status_label = ttk.Label(self.multi_editor, text=status)
             status_label.grid(row=control_row, column=entry_column + 1, sticky="w", padx=8)
-            action = "Find and fill" if field_id == self.lookup_field_id else "Confirm"
+            action = ("Find and fill" if field_id == self.lookup_field_id
+                      else "Find customer" if field_id in self.lookup_targets else "Confirm")
             button = ttk.Button(
                 self.multi_editor,
                 text=action,
@@ -1569,13 +1572,15 @@ class ValidationApp:
         if self.field_buttons[field_id].instate(("disabled",)):
             return
         fills_row = field_id == self.lookup_field_id
+        # A customer lookup overwrites its mapped fields; other unsaved drafts stay.
+        filled = self.lookup_targets.get(field_id, ())
         drafts = (
             {}
             if fills_row
             else {
                 key: value.get()
                 for key, value in self.field_inputs.items()
-                if key != field_id
+                if key != field_id and key not in filled
             }
         )
         value = self.field_inputs[field_id].get()
@@ -1590,6 +1595,8 @@ class ValidationApp:
         self.refresh(
             "Reference and box code saved to the working copy."
             if fills_row
+            else "Customer fields filled from the lookup and saved to the working copy."
+            if filled and value
             else "Field saved to the working copy. Pause or complete to publish."
         )
         self.show_field_message(field_message or "")
@@ -1835,6 +1842,7 @@ class ValidationApp:
                 value,
                 selection=selected,
                 selection_box=chosen.get("box_code"),
+                selection_version=chosen.get("version"),
                 **options,
             )
         return True, result

@@ -263,7 +263,7 @@ class LegacyWorkspace:
         self.snapshot = None
 
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
-                correction_reason=None, setright_drafts=None):
+                correction_reason=None, setright_drafts=None, selection_version=None):
         from datavalidation_app.ocr_import import reference_differs_from_ocr
         record = next((doc for doc in self.documents(batch_id) if doc['position'] == position), None)
         reference_check = None
@@ -272,7 +272,8 @@ class LegacyWorkspace:
             if field_id in (None, reference['id']) and reference['status'] == 0:
                 reference_check = {'value': reference['value'], 'mismatch': reference_differs_from_ocr(record)}
         result = self.request('confirm', position=position, value=value, selection=selection,
-                              selection_box=selection_box, field_id=field_id, reference_check=reference_check,
+                              selection_box=selection_box, selection_version=selection_version,
+                              field_id=field_id, reference_check=reference_check,
                               correction_reason=correction_reason, setright_drafts=setright_drafts)
         if 'choices' in result:
             return result['choices']
