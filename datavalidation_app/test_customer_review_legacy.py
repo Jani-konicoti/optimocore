@@ -14,6 +14,7 @@ from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.review_preferences import ReviewPreferences, ReviewPreferencesDialog, load_preferences
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
+from datavalidation_app.test_review_toolbar import check_toolbar_layout
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import open_picked_review
 
@@ -65,11 +66,50 @@ def exercise():
             return zoom
 
         initial_zoom = check_scan_status(1)
+        check_toolbar_layout(app)
+        assert app.previous.instate(('disabled',)) and app.next.instate(('!disabled',))
+        assert app.previous_scan_page.instate(('disabled',)) and app.next_scan_page.instate(('disabled',))
+        app.field_inputs[ids['CONTACT_NAME']].set('Toolbar draft')
+        with TemporaryDirectory() as settings, patch(
+            'datavalidation_app.review_preferences.PREFERENCES_PATH', Path(settings) / 'preferences.json'
+        ):
+            for fit in ('Fit width', 'Fit height', 'Fit page'):
+                app.fit_selector.set(fit)
+                app.fit_selector.event_generate('<<ComboboxSelected>>')
+                root.update()
+                assert load_preferences().image_fit == fit
+                assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Toolbar draft'
+                check_scan_status(1)
+                check_toolbar_layout(app)
+        app.ruler_button.invoke()
+        root.update()
+        assert app.preview.find_withtag('reading-ruler')
+        app.rotation_menu.invoke('Rotate right')
+        root.update()
+        assert app.scan_preview and app.field_inputs[ids['CONTACT_NAME']].get() == 'Toolbar draft'
+        assert 'Document 1/2' in app.scan_status.cget('text') and 'Image 1/2' in app.scan_status.cget('text')
+        app.rotation_menu.invoke('Reset rotation')
+        app.ruler_button.invoke()
+        root.update()
+        check_scan_status(1)
+        assert values(workspace.request('read')) == initial, 'Toolbar actions changed Jet fields.'
         app.root.geometry('1120x720')
         root.update()
+        check_toolbar_layout(app)
         assert check_scan_status(1) > initial_zoom
         app.root.geometry('900x620')
         root.update()
+        check_toolbar_layout(app)
+        from PIL import ImageGrab
+        evidence = Path(__file__).resolve().parents[1] / '.local/evidence'
+        evidence.mkdir(parents=True, exist_ok=True)
+        root.update()
+        capture = ImageGrab.grab(window=app.root.winfo_id())
+        band = app.review_toolbar
+        x, y = band.winfo_rootx() - app.root.winfo_rootx(), band.winfo_rooty() - app.root.winfo_rooty()
+        colors = capture.crop((x, y, x + band.winfo_width(), y + band.winfo_height())).getcolors(1_000_000)
+        assert colors and len(colors) > 8, 'Toolbar widgets are mapped but visually obscured.'
+        capture.save(evidence / 'review-toolbar-900x620.png')
 
         class MoveForm(ReviewPreferencesDialog):
             def body(self, master):
@@ -126,6 +166,9 @@ def exercise():
         root.update()
         assert app.position == 2 and viewport.yview()[0] == 0
         check_scan_status(2)
+        check_toolbar_layout(app)
+        assert app.next.instate(('disabled',)) and app.previous.instate(('!disabled',))
+        assert app.previous_scan_page.instate(('disabled',)) and app.next_scan_page.instate(('disabled',))
         assert app.field_inputs[ids['CONTACT_NAME']].get() == ''
         app.previous.invoke()
         assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Unsaved contact draft'

@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,7 +12,8 @@ from datavalidation_app.ocr_import import (
     reference_differs_from_ocr,
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
-from datavalidation_app.review_preferences import RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
+from datavalidation_app.review_toolbar import ReviewToolbar
+from datavalidation_app.review_preferences import IMAGE_FITS, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
 from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
 from datavalidation_app.monitor import MonitorPanel, ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
@@ -316,18 +318,50 @@ class ValidationApp:
         toolbar.pack(fill="x", pady=(0, 8))
         self.title = ttk.Label(toolbar, text="Document review", style="Section.TLabel")
         self.title.pack(side="left")
-        self.next = ttk.Button(
-            toolbar, text="Next", command=lambda: self.run(lambda: self.move(1))
-        )
-        self.next.pack(side="right")
-        self.previous = ttk.Button(
-            toolbar, text="Previous", command=lambda: self.run(lambda: self.move(-1))
-        )
-        self.previous.pack(side="right", padx=(0, 6))
         self.preferences_button = ttk.Button(
             toolbar, text="Review preferences", command=lambda: self.run(self.edit_review_preferences)
         )
-        self.preferences_button.pack(side="right", padx=(0, 6))
+        self.preferences_button.pack(side="right")
+        self.review_toolbar = ReviewToolbar(review)
+        self.review_toolbar.pack(fill="x", pady=(0, 4))
+        document_tools = self.review_toolbar.group()
+        self.previous = ttk.Button(document_tools, text="Prev doc", width=8,
+                                   command=lambda: self.run(lambda: self.move(-1)))
+        self.previous.pack(side="left")
+        self.next = ttk.Button(document_tools, text="Next doc", width=8,
+                               command=lambda: self.run(lambda: self.move(1)))
+        self.next.pack(side="left", padx=(2, 0))
+        page_tools = self.review_toolbar.group()
+        self.previous_scan_page = ttk.Button(page_tools, text="Prev page", width=9,
+                                             state="disabled",
+                                             command=lambda: self.move_scan_page(-1))
+        self.previous_scan_page.pack(side="left")
+        self.next_scan_page = ttk.Button(page_tools, text="Next page", width=9,
+                                         state="disabled",
+                                         command=lambda: self.move_scan_page(1))
+        self.next_scan_page.pack(side="left", padx=(2, 0))
+        fit_tools = self.review_toolbar.group()
+        self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=10)
+        self.fit_selector.set(self.review_preferences.image_fit)
+        self.fit_selector.pack(side="left")
+        self.fit_selector.bind("<<ComboboxSelected>>", lambda _: self.run(self.choose_image_fit))
+        rotation_tools = self.review_toolbar.group()
+        self.rotate_button = ttk.Menubutton(rotation_tools, text="Rotate", state="disabled")
+        self.rotation_menu = tk.Menu(self.rotate_button, tearoff=False)
+        for label, turns in (("Rotate left", -1), ("Rotate right", 1), ("Rotate 180\u00b0", 2)):
+            self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
+        self.rotation_menu.add_separator()
+        self.rotation_menu.add_command(label="Reset rotation", command=lambda: self.rotate_preview(0))
+        if self.legacy:
+            self.rotation_menu.add_separator()
+            self.rotation_menu.add_command(label="Save page rotation", state="disabled",
+                                           command=lambda: self.run(self.save_page_rotation))
+        self.rotate_button.configure(menu=self.rotation_menu)
+        self.rotate_button.pack(side="left")
+        ruler_tools = self.review_toolbar.group()
+        self.ruler_button = ttk.Checkbutton(ruler_tools, text="Ruler", variable=self.ruler_visible,
+                                           command=self.toggle_reading_ruler)
+        self.ruler_button.pack(side="left")
         if self.customer_review:
             workspace_panel = ttk.Panedwindow(review, orient="horizontal")
             workspace_panel.pack(fill="both", expand=True)
@@ -384,25 +418,9 @@ class ValidationApp:
         self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
         self.scan_viewport = ttk.Frame(self.scan_tab)
         self.scan_viewport.pack(fill="both", expand=True)
-        scan_tools = ttk.Frame(self.scan_viewport)
-        scan_tools.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
-        self.ruler_button = ttk.Checkbutton(
-            scan_tools, text="Reading ruler", variable=self.ruler_visible, command=self.toggle_reading_ruler
-        )
-        self.ruler_button.pack(side="left")
-        self.rotate_button = ttk.Menubutton(scan_tools, text="Rotate preview", state="disabled")
-        self.rotation_menu = tk.Menu(self.rotate_button, tearoff=False)
-        for label, turns in (("Rotate left", -1), ("Rotate right", 1), ("Rotate 180°", 2)):
-            self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
-        self.rotation_menu.add_separator()
-        self.rotation_menu.add_command(label="Reset rotation", command=lambda: self.rotate_preview(0))
-        if self.legacy:
-            self.rotation_menu.add_separator()
-            self.rotation_menu.add_command(label="Save page rotation", state="disabled",
-                                           command=lambda: self.run(self.save_page_rotation))
-        self.rotate_button.configure(menu=self.rotation_menu)
-        self.rotate_button.pack(side="right")
-        self.ruler_hint = ttk.Label(scan_tools, text="Click, drag, or use ↑ / ↓ to move the ruler.")
+        self.ruler_hint = ttk.Label(self.scan_viewport, text="Click/drag or use Up/Down to move the ruler.")
+        self.ruler_hint.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.ruler_hint.grid_remove()
         self.preview = tk.Canvas(
             self.scan_viewport, height=270, background="#e5ebea", highlightthickness=0
         )
@@ -429,16 +447,6 @@ class ValidationApp:
         )
         if self.legacy:
             self.split_button.pack(side="left", padx=12)
-        self.next_scan_page = ttk.Button(
-            self.page_controls, text="Next page", command=lambda: self.move_scan_page(1)
-        )
-        self.next_scan_page.pack(side="right")
-        self.previous_scan_page = ttk.Button(
-            self.page_controls,
-            text="Previous page",
-            command=lambda: self.move_scan_page(-1),
-        )
-        self.previous_scan_page.pack(side="right", padx=(0, 6))
 
         if self.customer_review:
             editor = self.field_viewport.editor
@@ -543,6 +551,18 @@ class ValidationApp:
         preferences = ReviewPreferencesDialog(
             self.root, self.review_preferences, show_field_position=self.customer_review
         ).result
+        self.apply_review_preferences(preferences)
+
+    def choose_image_fit(self):
+        fit = self.fit_selector.get()
+        try:
+            if fit not in IMAGE_FITS:
+                raise WorkflowError("Choose a supported image fit.")
+            self.apply_review_preferences(replace(self.review_preferences, image_fit=fit))
+        finally:
+            self.fit_selector.set(self.review_preferences.image_fit)
+
+    def apply_review_preferences(self, preferences):
         previous = self.review_preferences
         if preferences is None or preferences == previous:
             return
@@ -551,6 +571,7 @@ class ValidationApp:
         except OSError as error:
             raise WorkflowError("Could not save review preferences.") from error
         self.review_preferences = preferences
+        self.fit_selector.set(preferences.image_fit)
         self.apply_field_font()
         if self.customer_review and preferences.field_position != previous.field_position:
             self.apply_field_position()
@@ -1044,10 +1065,10 @@ class ValidationApp:
 
     def toggle_reading_ruler(self):
         if self.ruler_visible.get():
-            self.ruler_hint.pack(side="left", padx=8)
+            self.ruler_hint.grid()
             self.preview.focus_set()
         else:
-            self.ruler_hint.pack_forget()
+            self.ruler_hint.grid_remove()
         self.draw_reading_ruler()
 
     def move_reading_ruler(self, event):
@@ -1153,8 +1174,8 @@ class ValidationApp:
     def update_scan_page_controls(self):
         if self.page_count <= 1:
             self.page_controls.pack_forget()
-            return
-        self.page_controls.pack(side="bottom", before=self.scan_viewport, fill="x", pady=(6, 0))
+        else:
+            self.page_controls.pack(side="bottom", before=self.scan_viewport, fill="x", pady=(6, 0))
         self.page_label.configure(
             text=f"Page {self.page_index + 1} of {self.page_count}"
         )
@@ -1647,6 +1668,11 @@ class ValidationApp:
         saved = self.saved_rotations.get(rotation_key(*page), 0) if page else 0
         turns = self.preview_rotations.get(page, saved)
         self.rotate_button.configure(state="normal" if self.scan is not None else "disabled")
+        self.fit_selector.configure(state="readonly" if self.scan is not None else "disabled")
+        self.ruler_button.configure(state="normal" if self.scan is not None else "disabled")
+        if self.scan is None:
+            self.previous_scan_page.configure(state="disabled")
+            self.next_scan_page.configure(state="disabled")
         self.rotation_menu.entryconfigure("Reset rotation", state="normal" if turns else "disabled")
         if self.legacy:
             self.rotation_menu.entryconfigure("Save page rotation",

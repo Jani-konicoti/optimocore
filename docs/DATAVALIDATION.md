@@ -1,5 +1,16 @@
 # DataValidation.exe findings
 
+## Compact review toolbar
+
+Document navigation, document-page navigation, fit, rotation and ruler actions now sit in a wrapping toolbar above the form/scan workspace. Text labels distinguish document movement from page movement. Whole groups wrap rather than clipping at narrow widths. Single-page and first/last boundary buttons are visible but disabled. No new first/last actions, keyboard shortcuts or vendor script paths were introduced. Split remains a separate structural action below the scan.
+
+The fit selector reuses the existing JSON preference save/apply path, preserving draft controls and other settings. A save failure restores the selector to the applied preference and leaves drafts intact. Rotation, saved rotation and ruler use their existing handlers; Enter confirmation and preview Up/Down bindings remain unchanged. No-image views disable fit, rotation, ruler and page navigation. The existing Document/Image/TIFF frame/Zoom strip updates through those same view actions.
+
+The incoming handoff cited the 13:08 reference. This implementation inspected the retained Video 1 frame at **13:00** (`4Service 1-780.jpg`), which shows the original grouped tools beside its review form; it does not claim that frame is exactly 13:08 or that Tk text buttons reproduce every original icon. DataValidation SHA-256 was rechecked as `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, with indexed MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. No new REA extraction or vendor runtime execution occurred for this rearrangement. First/last navigation still requires an exact-build trace before implementation.
+
+Final customer review **70719613** passed at 900x620 and 1120x720, including form scrolling/side change, toolbar boundaries, fit choices, ruler and rotation, drafts, live strip, pause/resume, and export. The window-targeted capture is ignored at `.local/evidence/review-toolbar-900x620.png`. A render assertion guards against a visually obscured toolbar. Multi-frame **64144471** retained Image 1/2 while advancing TIFF Page 1/2 to 2/2; grouped **16805629** advanced Image 1/3 to 2/3 while Page stayed 1/1 and completed PDF export/retry. All source 1001 fingerprints matched. One SQL-free toolbar test also checks geometry/no overlap, keyboard ruler input, draft navigation, and preference save failure; the complete SQL-free suite has 31 passing tests.
+
+
 ## Customer correspondence review screen
 
 Recording 1 at 13:08 shows a long field form beside a scan. The standalone customer correspondence job uses a scrollable form beside a separate scan pane with the existing page navigation and fit controls. Keyboard focus brings fields into view, and changing documents returns the form to the top. The disposable job includes two synthetic TIFFs and 15 configured fields, including separate full and lookup barcodes, receipt date, document type, and customer code, name, contact, tax ID, and address. The two barcode values are entered from the scan. Required fields and valid options come from the SQL job definition. The confirmation actions write the working Jet copy, and Pause or Complete publishes it. The test covers the layout, document-specific drafts and saved values, pause/resume, and PDF export.

@@ -79,11 +79,18 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         app.open_button.invoke()
         assert app.active and app.value.get() == 'ABCD' and app.scan is not None
         if verify_pages:
+            from datavalidation_app.test_review_toolbar import check_toolbar_layout
+            root.geometry('900x620')
+            root.deiconify()
+            root.update()
+            check_toolbar_layout(app)
             assert app.page_label.cget('text') == 'Page 1 of 2'
             assert ('Image 1/3  ·  Page 1/1' if verify_grouped else 'Image 1/2  ·  Page 1/2') in app.scan_status.cget('text')
             assert app.previous_scan_page.instate(('disabled',))
             app.value.set('1234')
             app.next_scan_page.invoke()
+            root.update()
+            check_toolbar_layout(app)
             assert app.page_label.cget('text') == 'Page 2 of 2'
             assert ('Image 2/3  ·  Page 1/1' if verify_grouped else 'Image 1/2  ·  Page 2/2') in app.scan_status.cget('text')
             assert app.scan.getpixel((0, 0)) == second_page and app.next_scan_page.instate(('disabled',))
