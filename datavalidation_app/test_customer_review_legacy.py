@@ -1,7 +1,9 @@
 """Exercise the customer correspondence review form on disposable SQL/Jet data."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from tkinter import Tk
+from unittest.mock import patch
 
 from PIL import Image
 from pypdf import PdfReader
@@ -9,6 +11,7 @@ from pypdf import PdfReader
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
 from datavalidation_app.pdf_export import export_batch
+from datavalidation_app.review_preferences import ReviewPreferences, ReviewPreferencesDialog, load_preferences
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_text_fields_legacy import expect_rejected
@@ -33,7 +36,8 @@ def exercise():
 
     def open_from_picker():
         row, = [row for row in LegacyWorkspace.review_queue() if row['id'] == str(batch_id)]
-        app = open_picked_review(root, LegacyWorkspace.acquire_from_queue(row))
+        with patch('datavalidation_app.ui.load_preferences', return_value=ReviewPreferences()):
+            app = open_picked_review(root, LegacyWorkspace.acquire_from_queue(row))
         app.root.geometry('900x620')
         root.update()
         return app
@@ -47,6 +51,23 @@ def exercise():
         assert viewport.winfo_viewable() and app.preview.winfo_viewable() and app.scan_preview
         assert viewport.winfo_rootx() + viewport.winfo_width() < app.preview.winfo_rootx()
         assert viewport.yview()[1] < 1 and app.preview.winfo_width() >= 250
+
+        class MoveForm(ReviewPreferencesDialog):
+            def body(self, master):
+                control = super().body(master)
+                self.field_position.set('Right')
+                self.after(50, self.ok)
+                return control
+
+        app.field_inputs[ids['CONTACT_NAME']].set('Temporary draft')
+        with TemporaryDirectory() as settings, patch(
+            'datavalidation_app.review_preferences.PREFERENCES_PATH', Path(settings) / 'preferences.json'
+        ), patch('datavalidation_app.ui.ReviewPreferencesDialog', MoveForm):
+            app.edit_review_preferences()
+            assert load_preferences().field_position == 'Right'
+        root.update()
+        assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Temporary draft'
+        assert app.preview.winfo_rootx() + app.preview.winfo_width() < viewport.winfo_rootx()
 
         last_button = app.field_buttons[ids['INTERNAL_CUSTOMER_ID']]
         last_button.event_generate('<FocusIn>')

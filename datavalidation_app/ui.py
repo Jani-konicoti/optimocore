@@ -331,11 +331,14 @@ class ValidationApp:
             workspace_panel = ttk.Panedwindow(review, orient="horizontal")
             workspace_panel.pack(fill="both", expand=True)
             form = ttk.Frame(workspace_panel, padding=(0, 0, 12, 0))
+            self.review_split = workspace_panel
+            self.review_form = form
             self.field_viewport = ReviewFormViewport(form)
             self.field_viewport.pack(fill="both", expand=True)
             workspace_panel.add(form, weight=0)
             self.review_tabs = ttk.Notebook(workspace_panel)
             workspace_panel.add(self.review_tabs, weight=1)
+            self.apply_field_position()
         else:
             self.review_tabs = ttk.Notebook(review)
             self.review_tabs.pack(fill="both", expand=True)
@@ -534,7 +537,9 @@ class ValidationApp:
             apply(editor)
 
     def edit_review_preferences(self):
-        preferences = ReviewPreferencesDialog(self.root, self.review_preferences).result
+        preferences = ReviewPreferencesDialog(
+            self.root, self.review_preferences, show_field_position=self.customer_review
+        ).result
         previous = self.review_preferences
         if preferences is None or preferences == previous:
             return
@@ -544,6 +549,8 @@ class ValidationApp:
             raise WorkflowError("Could not save review preferences.") from error
         self.review_preferences = preferences
         self.apply_field_font()
+        if self.customer_review and preferences.field_position != previous.field_position:
+            self.apply_field_position()
         if preferences.thumbnail_columns != previous.thumbnail_columns:
             self.clear_thumbnails()
             for column in range(max(previous.thumbnail_columns, preferences.thumbnail_columns)):
@@ -553,6 +560,11 @@ class ValidationApp:
         self.preview.xview_moveto(0)
         self.preview.yview_moveto(0)
         self.draw_document()
+
+    def apply_field_position(self):
+        right = self.review_preferences.field_position == "Right"
+        self.review_split.insert(0, self.review_tabs if right else self.review_form)
+        self.review_form.configure(padding=(12, 0, 0, 0) if right else (0, 0, 12, 0))
 
     def update_open_button(self, _=None):
         selection = self.queue.selection()

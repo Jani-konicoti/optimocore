@@ -688,7 +688,10 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
 }
 
 function Invoke-Batch($Request) {
-    if ($Request.action -eq 'validation-queue') { return @{batches=@(Read-ValidationQueue)} }
+    if ($Request.action -eq 'validation-profiles') { return @{profiles=@(Read-ValidationProfiles $Request.review_login)} }
+    if ($Request.action -eq 'validation-queue') {
+        return @{batches=@(Read-ValidationQueue -ProfileId (Get-ValidationProfileId $Request.picker_profile_id) -Login $Request.review_login)}
+    }
     if ($Request.action -eq 'monitor-zip-intake') { return Read-ZipIntakeStatus }
     if ($Request.action -eq 'record-zip-intake') {
         if ($Request.state -cnotin 'Waiting','Failed') { throw [ArgumentException]::new('Invalid ZIP intake state.') }
@@ -1302,8 +1305,9 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         }
         { $_ -in 'open','reopen' } {
             if ($null -ne $Request.picker_version) {
+                $profileId = Get-ValidationProfileId $Request.picker_profile_id
                 if ($_ -ne 'open' -or $Request.picker_version -cne $batch.review_version -or -not $processId -or
-                    -not (Read-ValidationQueue $id | Where-Object process_id -eq $processId)) {
+                    -not (Read-ValidationQueue $id $profileId $Request.review_login | Where-Object process_id -eq $processId)) {
                     throw [ArgumentException]::new('This batch changed or is no longer eligible. Refresh the batch picker.')
                 }
             }
@@ -1315,7 +1319,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             }
             if ($batch.DestUser -or $batch.DestLine -or $null -ne $Request.picker_version) {
                 $login = $Request.review_login
-                if ($null -eq $login -or $null -ne $Request.picker_version) {
+                if ($null -eq $login) {
                     $credentials = Get-Content -LiteralPath (Join-Path $local 'fixture/credentials.json') -Raw | ConvertFrom-Json
                     $login = @{username=$credentials.app_user; password=$credentials.app_password}
                 }
@@ -1640,9 +1644,9 @@ try {
     if ([Environment]::Is64BitProcess) { throw 'Jet requires 32-bit PowerShell.' }
     $request = $RequestJson | ConvertFrom-Json
     $id = [string]$request.id
-    $withoutBatch = $request.action -in 'validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
+    $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

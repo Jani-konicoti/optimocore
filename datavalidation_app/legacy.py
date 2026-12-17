@@ -36,13 +36,18 @@ class LegacyWorkspace:
         self.review_version = None
 
     @classmethod
-    def review_queue(cls):
-        return cls(None).request('validation-queue')['batches']
+    def review_profiles(cls, review_login=None):
+        return cls(None).request('validation-profiles', review_login=review_login)['profiles']
 
     @classmethod
-    def acquire_from_queue(cls, row):
+    def review_queue(cls, profile_id=None, review_login=None):
+        return cls(None).request('validation-queue', picker_profile_id=profile_id, review_login=review_login)['batches']
+
+    @classmethod
+    def acquire_from_queue(cls, row, profile_id=None, review_login=None):
         workspace = cls(int(row['id']), process_name=row['process_name'], process_id=row['process_id'])
-        workspace.request('open', picker_version=row['row_version'])
+        workspace.request('open', picker_version=row['row_version'], picker_profile_id=profile_id,
+                          review_login=review_login)
         return workspace
 
     @classmethod

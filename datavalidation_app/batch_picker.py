@@ -4,6 +4,7 @@ from collections import defaultdict
 from tkinter import ttk
 
 from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.monitor import ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
 
 
@@ -21,6 +22,8 @@ class BatchPicker(ttk.Frame):
         self.jobs_by_row = {}
         self.batches_by_row = {}
         self.displayed_job = ()
+        self.profile_ids = {}
+        self.review_login = None
         window.title('Optimo · Choose a review batch')
         window.geometry('1160x560')
         window.minsize(880, 410)
@@ -28,8 +31,15 @@ class BatchPicker(ttk.Frame):
         window.bind('<Escape>', lambda _: window.destroy())
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
-        ttk.Label(self, text='Choose a review batch', font=('Segoe UI', 20, 'bold')).grid(
-            row=0, column=0, sticky='w', pady=(0, 14))
+        header = ttk.Frame(self)
+        header.grid(row=0, column=0, sticky='ew', pady=(0, 14))
+        ttk.Label(header, text='Choose a review batch', font=('Segoe UI', 20, 'bold')).pack(side='left')
+        self.sign_in_button = ttk.Button(header, text='Switch reviewer…', command=self.sign_in)
+        self.sign_in_button.pack(side='right', padx=(8, 0))
+        self.profile = ttk.Combobox(header, state='readonly', width=26)
+        self.profile.pack(side='right')
+        ttk.Label(header, text='Review profile').pack(side='right', padx=(0, 8))
+        self.profile.bind('<<ComboboxSelected>>', lambda _: self.refresh())
 
         panes = ttk.Panedwindow(self, orient='horizontal')
         panes.grid(row=1, column=0, sticky='nsew')
@@ -62,6 +72,8 @@ class BatchPicker(ttk.Frame):
         self.note.pack(side='left', padx=12)
         self.open_button = ttk.Button(footer, text='Open batch', command=self.open_selection, state='disabled')
         self.open_button.pack(side='right')
+        self.next_button = ttk.Button(footer, text='Choose next batch', command=self.open_next, state='disabled')
+        self.next_button.pack(side='right', padx=(0, 8))
         ttk.Button(footer, text='Close', command=window.destroy).pack(side='right', padx=(0, 8))
         self.refresh()
         self.jobs.focus_set()
@@ -80,12 +92,18 @@ class BatchPicker(ttk.Frame):
 
     def refresh(self):
         old_job = self.jobs.selection()
+        old_profile = self.profile.get()
         self.jobs.delete(*self.jobs.get_children())
         self.jobs_by_row.clear()
         groups = defaultdict(list)
         try:
-            for row in LegacyWorkspace.review_queue():
-                groups[(row['job'], row['process_name'])].append(row)
+            profiles = LegacyWorkspace.review_profiles(self.review_login)
+            self.profile_ids = {f"{profile['name']} ({profile['id']})": profile['id'] for profile in profiles}
+            self.profile.configure(values=tuple(self.profile_ids))
+            self.profile.set(old_profile if old_profile in self.profile_ids else next(iter(self.profile_ids), ''))
+            if self.profile.get():
+                for row in LegacyWorkspace.review_queue(self.profile_ids[self.profile.get()], self.review_login):
+                    groups[(row['job'], row['process_name'])].append(row)
         except WorkflowError as error:
             self.show_job()
             self.note.configure(text=str(error), foreground='#94252f')
@@ -98,6 +116,22 @@ class BatchPicker(ttk.Frame):
         if old_job and old_job[0] in self.jobs_by_row:
             self.jobs.selection_set(old_job)
         self.show_job()
+
+    def sign_in(self):
+        dialog = ReviewLoginDialog(self.winfo_toplevel(), {'id': 'picker'})
+        if dialog.result is None:
+            return
+        username, password = dialog.result
+        dialog.result = None
+        login = {'username': username, 'password': password}
+        try:
+            if not LegacyWorkspace.review_profiles(login):
+                raise WorkflowError('Sign-in failed or no active review profiles are available.')
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        self.review_login = login
+        self.refresh()
 
     def show_job(self, event=None):
         job = self.jobs.selection()
@@ -121,6 +155,7 @@ class BatchPicker(ttk.Frame):
         row = self.batches_by_row.get(selected[0]) if selected else None
         self.open_button.configure(text='Resume batch' if row and row['interrupted'] else 'Open batch',
                                    state='normal' if row else 'disabled')
+        self.next_button.configure(state='normal' if self.batches_by_row else 'disabled')
 
     def open_clicked_row(self, event):
         if self.batches.identify_row(event.y) in self.batches.selection():
@@ -130,8 +165,21 @@ class BatchPicker(ttk.Frame):
         selected = self.batches.selection()
         if not selected:
             return
+        self.open_row(self.batches_by_row[selected[0]])
+
+    def open_next(self):
+        if not self.jobs.selection():
+            return
+        self.refresh()
+        if not self.batches_by_row:
+            return
+        # The original automatic path orders both eligible statuses by Priority and IDBatch ascending.
+        row = min(self.batches_by_row.values(), key=lambda batch: (batch['priority'], batch['id']))
+        self.open_row(row)
+
+    def open_row(self, row):
         try:
-            self.on_open(LegacyWorkspace.acquire_from_queue(self.batches_by_row[selected[0]]))
+            self.on_open(LegacyWorkspace.acquire_from_queue(row, self.profile_ids[self.profile.get()], self.review_login))
         except WorkflowError as error:
             self.refresh()
             self.note.configure(text=str(error), foreground='#94252f')
