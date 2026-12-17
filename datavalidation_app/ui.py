@@ -162,6 +162,7 @@ class ValidationApp:
         self.ocr_rerun_pending = None
         self.scan_pages = []
         self.page_index = self.page_count = 0
+        self.current_image_pages = 0
         self.document_drafts = {}
         self.thumbnail_buttons = {}
         self.thumbnail_images = {}
@@ -482,6 +483,8 @@ class ValidationApp:
         self.note.pack(anchor="w", pady=(8, 0))
         self.field_message = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
 
+        self.scan_status = ttk.Label(frame, padding=(0, 4, 0, 0))
+        self.scan_status.pack(side="bottom", fill="x", before=content)
         footer = ttk.Frame(frame)
         footer.pack(side="bottom", fill="x", before=content)
         ttk.Separator(frame).pack(side="bottom", fill="x", pady=(0, 12), before=content)
@@ -1108,6 +1111,7 @@ class ValidationApp:
         with Image.open(path) as image:
             image.seek(frame)
             self.scan = image.convert("RGB")
+            self.current_image_pages = getattr(image, "n_frames", 1)
         self.page_index = index
         self.preview.xview_moveto(0)
         self.preview.yview_moveto(0)
@@ -1506,7 +1510,7 @@ class ValidationApp:
                     label += f" ({number['fixed_length']} digits{suffix})"
             ttk.Label(self.multi_editor, text=label).grid(
                 row=label_row, column=0, columnspan=3 if self.customer_review else 1,
-                sticky="w", padx=(0, 8), pady=(6, 1) if self.customer_review else 3
+                sticky="w", padx=(0, 8), pady=(3, 0) if self.customer_review else 3
             )
             if field.get("options") or field.get("dependent_list"):
                 options = field.get("options") or ()
@@ -1521,7 +1525,8 @@ class ValidationApp:
                     self.multi_editor, textvariable=value, width=12,
                     state="normal" if editable else "readonly",
                 )
-            entry.grid(row=control_row, column=entry_column, sticky="ew", pady=3)
+            control_padding = (0, 2) if self.customer_review else 3
+            entry.grid(row=control_row, column=entry_column, sticky="ew", pady=control_padding)
             entry.bind(
                 "<Return>",
                 lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
@@ -1539,7 +1544,7 @@ class ValidationApp:
                 command=lambda key=field_id: self.run(lambda: self.confirm_field(key)),
             )
             button.configure(state="normal" if editable else "disabled")
-            button.grid(row=control_row, column=entry_column + 2, pady=3)
+            button.grid(row=control_row, column=entry_column + 2, pady=control_padding)
             if self.customer_review:
                 entry.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
                 button.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
@@ -1622,6 +1627,18 @@ class ValidationApp:
         else:
             self.field_message.pack_forget()
 
+    def update_scan_status(self, page, zoom=None):
+        document = f"{self.position}/{len(self.records)}" if self.position is not None and self.records else "—"
+        image = frame = "—"
+        if page is not None:
+            path, index = page
+            paths = tuple(dict.fromkeys(path for record in self.records for path in self.record_scan_paths(record)))
+            if path in paths:
+                image = f"{paths.index(path) + 1}/{len(paths)}"
+            frame = f"{index + 1}/{self.current_image_pages}"
+        percent = f"{zoom:.0%}" if zoom is not None else "—"
+        self.scan_status.configure(text=f"Document {document}  ·  Image {image}  ·  Page {frame}  ·  Zoom {percent}")
+
     def draw_document(self):
         self.preview.delete("all")
         self.scan_preview = None
@@ -1636,6 +1653,7 @@ class ValidationApp:
                                               state="normal" if self.active and turns != saved else "disabled")
         if self.scan is None or w <= 32 or h <= 24:
             self.preview.configure(scrollregion=(0, 0, w, h))
+            self.update_scan_status(page)
         if not self.records or self.position is None:
             self.preview.create_text(
                 w / 2,
@@ -1651,6 +1669,7 @@ class ValidationApp:
             fit = self.review_preferences.image_fit
             fitted.thumbnail((image_width if fit == "Fit height" else w - 32,
                               image_height if fit == "Fit width" else h - 24))
+            self.update_scan_status(page, min(fitted.width / image_width, fitted.height / image_height))
             content_width = max(w, fitted.width + 32)
             content_height = max(h, fitted.height + 24)
             x, y = (content_width - fitted.width) // 2, (content_height - fitted.height) // 2
@@ -1909,6 +1928,12 @@ class ValidationApp:
         self.refresh("Lookup error saved. Review the remaining fields before completing the batch.")
         self.apply_field_draft(drafts)
 
+    def export_pdfs(self):
+        destination = export_batch(self.workspace)
+        self.refresh(
+            f"Batch exported. PDFs and export log are in the local legacy-pdf/{destination.name} folder."
+        )
+
 
 def open_picked_review(parent, workspace):
     window = tk.Toplevel(parent)
@@ -1920,9 +1945,3 @@ def open_picked_review(parent, workspace):
         workspace.pause(workspace.batch_id)
         raise
     return app
-
-    def export_pdfs(self):
-        destination = export_batch(self.workspace)
-        self.refresh(
-            f"Batch exported. PDFs and export log are in the local legacy-pdf/{destination.name} folder."
-        )

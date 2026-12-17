@@ -51,6 +51,25 @@ def exercise():
         assert viewport.winfo_viewable() and app.preview.winfo_viewable() and app.scan_preview
         assert viewport.winfo_rootx() + viewport.winfo_width() < app.preview.winfo_rootx()
         assert viewport.yview()[1] < 1 and app.preview.winfo_width() >= 250
+        first_row = app.field_buttons[ids['REFERENCE']]
+        second_row = app.field_buttons[ids['BOX_NUMBER']]
+        box_label, = app.multi_editor.grid_slaves(row=3)
+        _, _, _, first_control_height = app.multi_editor.grid_bbox(0, 2, 2, 2)
+        assert second_row.winfo_y() - first_row.winfo_y() <= first_control_height + box_label.winfo_reqheight() + 4
+
+        def check_scan_status(document):
+            zoom = min(app.scan_preview.width() / app.scan.width, app.scan_preview.height() / app.scan.height)
+            assert app.scan_status.cget('text') == (
+                f'Document {document}/2  ·  Image {document}/2  ·  Page 1/1  ·  Zoom {zoom:.0%}')
+            assert app.scan_status.winfo_viewable()
+            return zoom
+
+        initial_zoom = check_scan_status(1)
+        app.root.geometry('1120x720')
+        root.update()
+        assert check_scan_status(1) > initial_zoom
+        app.root.geometry('900x620')
+        root.update()
 
         class MoveForm(ReviewPreferencesDialog):
             def body(self, master):
@@ -106,6 +125,7 @@ def exercise():
         app.next.invoke()
         root.update()
         assert app.position == 2 and viewport.yview()[0] == 0
+        check_scan_status(2)
         assert app.field_inputs[ids['CONTACT_NAME']].get() == ''
         app.previous.invoke()
         assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Unsaved contact draft'

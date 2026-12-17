@@ -1,5 +1,11 @@
 # Team handoff - 17 December 2026
 
+## DataValidation compact review and scan status
+
+- Started at `f11d22c`. Reduced the vertical spacing in the scrollable customer correspondence form using the existing Optimo UI. The new status strip shows the document position, the distinct scan's position in batch review order, the TIFF frame, and zoom calculated from the rendered scan. The reference screenshot at 13:08 informed the layout. The strip updates as the operator changes documents or pages and resizes the preview.
+- The new assertions in `python -m datavalidation_app.test_customer_review_legacy` passed on **15927641** through pause/resume and export. `python -m datavalidation_app.test_legacy --pages` passed on **32947254**, including frame changes within one TIFF. The first layout check used a fixed pixel threshold and failed at this workstation's DPI. The passing check compares spacing with the actual Tk widget dimensions. The grouped regression exposed an existing unreachable **Export PDFs** handler, which was restored to `ValidationApp`.
+- `python -m datavalidation_app.test_legacy --grouped` passed on **50537986** after the fix. It checked navigation across TIFFs, thumbnail order, and the Export PDFs button through retry and final publication. Source **1001** fingerprints matched. All **30** unit tests and Git whitespace checks passed. The synthetic UI capture is retained under ignored `.local/evidence/customer-review-compact.png`.
+
 ## DataValidation automatic selection, reviewer profiles, and form position
 
 - Started at `8ef3fe8`. The picker now supports **Switch reviewer…** for local fixture sign-in, **Review profile** for the authenticated reviewer's active profiles, and **Choose next batch** for the selected job. Listing and acquisition use the selected profile, and acquisition repeats eligibility and row-version checks. The exact-build static REA record `ev_2765eab74318a3bbd0367deaf7ddfd2f3047efb1a4e9fbe8f9f547444f2c469a` on the indexed SHA-256/MVID anchors `CercaBatchDaLavorare` (`0x060002e0`) at IL 1268 and 1764. Its queries order by ascending priority and batch ID. The picker uses that order for automatic selection across eligible ready and interrupted batches.

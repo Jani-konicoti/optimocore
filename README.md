@@ -18,6 +18,8 @@ Run `python -m datavalidation_app --batch-picker` or choose **Choose job…** in
 
 Run `python -m datavalidation_app --legacy-fixture new-customer-review` and choose **Open batch** to try the customer correspondence review. Read the synthetic scan and use the scrollable form to confirm the barcodes, receipt date, document type, and customer details. **Review preferences** saves which side displays the form. Use **Next** and **Previous** to review the two documents. **Pause batch** publishes the confirmed values for later review. Run `python -m datavalidation_app.test_customer_review_legacy` to verify the workflow.
 
+The review status strip shows the current document, image, TIFF page, and displayed zoom. **Image** counts distinct scans in the current batch review order. **Page** counts frames within the current TIFF. Zoom reflects the rendered scan size and updates when the preview changes size.
+
 Choose **Review preferences** to set **Fit page**, **Fit width**, or **Fit height** for scanned images and choose one to three thumbnail columns. Larger previews can be scrolled, and selecting a located OCR candidate brings its highlight into view. Preferences are saved locally for the next review window or app launch.
 
 In **Review preferences**, choose **Field font size (points)**: 10, 12, 14, 16 or 18 (default 12). It applies to review-field labels, text entries and dropdowns without clearing drafts. The local setting loads when you reopen the app. Existing settings files retain their other options. Run `python -m unittest datavalidation_app.test_review_preferences` and `python -m datavalidation_app.test_review_preferences_legacy` to verify persistence and isolated SQL/Jet review/export.
