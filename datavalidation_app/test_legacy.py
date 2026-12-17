@@ -112,6 +112,18 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
             assert app.review_tabs.select() == str(app.scan_tab)
             assert app.thumbnail_selection.get() == '1:1'
             assert app.scan.getpixel((0, 0)) == second_page and app.value.get() == '1234'
+            app.last_document.invoke()
+            root.update()
+            assert app.position == 2 and app.page_index == 0 and app.thumbnail_selection.get() == '2:0'
+            assert app.last_document.instate(('disabled',)) and app.first_document.instate(('!disabled',))
+            last_image = '3/3' if verify_grouped else '2/2'
+            assert f'Document 2/2  ·  Image {last_image}  ·  Page 1/1' in app.scan_status.cget('text')
+            app.first_document.invoke()
+            root.update()
+            assert app.position == 1 and app.page_index == 0 and app.thumbnail_selection.get() == '1:0'
+            assert app.first_document.instate(('disabled',)) and app.last_document.instate(('!disabled',))
+            assert ('Image 1/3  ·  Page 1/1' if verify_grouped else 'Image 1/2  ·  Page 1/2') in app.scan_status.cget('text')
+            assert app.value.get() == '1234'
             app.review_tabs.select(app.thumbnail_tab)
             app.thumbnail_buttons[2, 0].invoke()
             assert app.position == 2 and app.page_index == 0 and app.value.get() == 'WXYZ'
@@ -401,8 +413,16 @@ def exercise_split(workspace):
         assert [(doc['value'], doc['status']) for doc in app.records] == [('1234', 0), ('1234', 1), ('WXYZ', 1)]
         assert app.position == 2 and app.page_index == 0 and app.scan.getpixel((0, 0)) == color
         assert app.value.get() == '4321' and app.finish_button.instate(('disabled',))
-        app.next.invoke()
+        app.last_document.invoke()
+        assert app.position == 3 and app.thumbnail_selection.get() == '3:0'
+        assert app.last_document.instate(('disabled',))
         assert app.value.get() == '5678'
+        app.first_document.invoke()
+        assert app.position == 1 and app.thumbnail_selection.get() == '1:0'
+        assert app.first_document.instate(('disabled',))
+        assert app.value.get() == '4321'
+        app.last_document.invoke()
+        assert app.position == 3 and app.value.get() == '5678'
         app.confirm_button.invoke()
         app.previous.invoke()
         assert app.value.get() == '4321'

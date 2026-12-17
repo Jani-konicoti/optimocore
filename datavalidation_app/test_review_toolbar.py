@@ -13,7 +13,8 @@ from datavalidation_app.ui import ValidationApp
 
 
 def check_toolbar_layout(app):
-    controls = (app.previous, app.next, app.previous_scan_page, app.next_scan_page,
+    controls = (app.first_document, app.previous, app.next, app.last_document,
+                app.previous_scan_page, app.next_scan_page,
                 app.fit_selector, app.rotate_button, app.ruler_button)
     band = app.review_toolbar
     left, top = band.winfo_rootx(), band.winfo_rooty()
@@ -44,6 +45,11 @@ class ReviewToolbarTest(unittest.TestCase):
                     app = ValidationApp(root, Workspace(folder / 'workspace.sqlite'))
                     root.geometry('900x620')
                     root.update()
+                    self.assertTrue(app.first_document.instate(('disabled',)))
+                    self.assertTrue(app.last_document.instate(('disabled',)))
+                    app.first_document.invoke()
+                    app.last_document.invoke()
+                    self.assertIsNone(app.position)
                     self.assertTrue(app.rotate_button.instate(('disabled',)))
                     self.assertTrue(app.fit_selector.instate(('disabled',)))
                     self.assertTrue(app.previous_scan_page.instate(('disabled',)))
@@ -51,6 +57,8 @@ class ReviewToolbarTest(unittest.TestCase):
                     app.open_batch()
                     root.update()
                     check_toolbar_layout(app)
+                    self.assertTrue(app.first_document.instate(('disabled',)))
+                    self.assertTrue(app.last_document.instate(('!disabled',)))
                     self.assertTrue(app.previous.instate(('disabled',)))
                     self.assertTrue(app.next.instate(('!disabled',)))
                     self.assertTrue(app.previous_scan_page.instate(('disabled',)))
@@ -74,11 +82,30 @@ class ReviewToolbarTest(unittest.TestCase):
                         root.geometry(geometry)
                         root.update()
                         check_toolbar_layout(app)
-                    app.next.invoke()
+                    band = app.review_toolbar
+                    width_before_ruler = sum(group.winfo_reqwidth() for group in band.groups[:-1])
+                    band.pack_configure(padx=(0, max(0, band.winfo_width() - width_before_ruler)))
                     root.update()
+                    check_toolbar_layout(app)
+                    self.assertGreater(band.groups[-1].winfo_y(), band.groups[0].winfo_y())
+                    band.pack_configure(padx=0)
+                    root.update()
+                    app.entry.focus_force()
+                    root.update()
+                    for modifiers, key in (('', 'F5'), ('', 'F8'),
+                                           ('Control-Shift-', 'F6'), ('Control-Shift-', 'F7')):
+                        app.entry.event_generate(f'<{modifiers}KeyPress-{key}>')
+                        app.entry.event_generate(f'<{modifiers}KeyRelease-{key}>')
+                    root.update()
+                    self.assertEqual(app.position, 1)
+                    self.assertEqual(app.value.get(), '4321')
+                    app.last_document.invoke()
+                    root.update()
+                    self.assertTrue(app.first_document.instate(('!disabled',)))
+                    self.assertTrue(app.last_document.instate(('disabled',)))
                     self.assertTrue(app.next.instate(('disabled',)))
                     self.assertIn('Document 2/2', app.scan_status.cget('text'))
-                    app.previous.invoke()
+                    app.first_document.invoke()
                     root.update()
                     self.assertEqual(app.value.get(), '4321')
                     self.assertIn('Document 1/2', app.scan_status.cget('text'))
@@ -97,6 +124,10 @@ class ReviewToolbarTest(unittest.TestCase):
                     app.rotation_menu.invoke('Reset rotation')
                     root.update()
                     check_toolbar_layout(app)
+                    app.records = app.records[:1]
+                    app.render_record()
+                    self.assertTrue(app.first_document.instate(('disabled',)))
+                    self.assertTrue(app.last_document.instate(('disabled',)))
                 finally:
                     root.destroy()
 

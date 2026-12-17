@@ -325,12 +325,22 @@ class ValidationApp:
         self.review_toolbar = ReviewToolbar(review)
         self.review_toolbar.pack(fill="x", pady=(0, 4))
         document_tools = self.review_toolbar.group()
+        self.first_document = ttk.Button(
+            document_tools, text="First doc", width=8,
+            command=lambda: self.run(lambda: self.show_document(self.records[0]["position"])),
+        )
+        self.first_document.pack(side="left")
         self.previous = ttk.Button(document_tools, text="Prev doc", width=8,
                                    command=lambda: self.run(lambda: self.move(-1)))
-        self.previous.pack(side="left")
+        self.previous.pack(side="left", padx=(2, 0))
         self.next = ttk.Button(document_tools, text="Next doc", width=8,
                                command=lambda: self.run(lambda: self.move(1)))
         self.next.pack(side="left", padx=(2, 0))
+        self.last_document = ttk.Button(
+            document_tools, text="Last doc", width=8,
+            command=lambda: self.run(lambda: self.show_document(self.records[-1]["position"])),
+        )
+        self.last_document.pack(side="left", padx=(2, 0))
         page_tools = self.review_toolbar.group()
         self.previous_scan_page = ttk.Button(page_tools, text="Prev page", width=9,
                                              state="disabled",
@@ -885,14 +895,12 @@ class ValidationApp:
             self.ocr_history_button.pack(anchor="w", pady=(8, 0), before=self.note)
         else:
             self.ocr_history_button.pack_forget()
-        self.previous.configure(
-            state="normal" if record and self.position > 1 else "disabled"
-        )
-        self.next.configure(
-            state=(
-                "normal" if record and self.position < len(self.records) else "disabled"
-            )
-        )
+        backward = "normal" if record and self.position != self.records[0]["position"] else "disabled"
+        forward = "normal" if record and self.position != self.records[-1]["position"] else "disabled"
+        self.first_document.configure(state=backward)
+        self.previous.configure(state=backward)
+        self.next.configure(state=forward)
+        self.last_document.configure(state=forward)
         note = preview_error or message
         color = "#94252f" if preview_error else "#245946"
         if not note and self.has_ocr_mismatch(record):
