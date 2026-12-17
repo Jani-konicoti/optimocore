@@ -1,4 +1,10 @@
-# Team handoff - 16 December 2026
+# Team handoff - 17 December 2026
+
+## Current Henri to Ilir handoff - Lookup barcode confirmation and clearing
+
+- Pulled `main` at **28556a8**. Ilir's customer autofill was already present. The extended `python -m datavalidation_app.test_customer_lookup_legacy` passed on **81070975**. It verified that a missed replacement retains the accepted barcode and customer values. Confirming a blank barcode saves only that blank and keeps all nine mapped values, including a confirmed manual city correction, through pause and resume. The other document and source **1001** matched.
+- `python -m datavalidation_app.test_customer_review_legacy` passed on **41501813** through PDF export. All **30** unit tests passed. The original compiled verifier again rejected a nonmatching replacement and preserved the mapped control. The bounded `-SkipChooser` run passed with full fixture SQL and source **1001** fingerprints unchanged. The optional-blank probe and a repeat of the interactive chooser timed out on this workstation. Vendor blank-save behavior remains unverified. Use `scripts/Test-ReferenceCustomerLookup.ps1 -SkipChooser` in 32-bit Windows PowerShell with `-STA` for the original no-match check.
+- Keep the tested standalone behavior on deliberate clearing. If operators later need a reset, use a separately named action with an explicit scope and preserve manual corrections. The current data does not track which values remain lookup-owned after review, so equal values alone do not establish provenance.
 
 ## Current Rai to Henri handoff - Customer lookup after a previous match
 

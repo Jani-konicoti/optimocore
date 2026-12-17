@@ -1,4 +1,6 @@
 # Run in 32-bit Windows PowerShell with -STA against the marked local fixture.
+param([switch]$SkipChooser)
+
 $ErrorActionPreference = 'Stop'
 if ([IntPtr]::Size -ne 4 -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     throw 'Run this probe in 32-bit Windows PowerShell with -STA.'
@@ -7,7 +9,12 @@ if ([IntPtr]::Size -ne 4 -or [Threading.Thread]::CurrentThread.GetApartmentState
 $root = Split-Path -Parent $PSScriptRoot
 $original = Join-Path $root '.local/input/4s core/Core/DataValidation.exe'
 $expectedHash = 'bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0'
-if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $expectedHash) {
+function Read-ProbeHash([string]$Path) {
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($algorithm.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '') }
+    finally { $algorithm.Dispose() }
+}
+if ((Read-ProbeHash $original) -ne $expectedHash) {
     throw 'Unexpected DataValidation.exe hash.'
 }
 $probePath = Join-Path $root ('.local/evidence/customer-lookup-runtime-' + [Guid]::NewGuid().ToString('N'))
@@ -17,7 +24,22 @@ $probeExe = Join-Path $probePath 'DataValidation.exe'
 foreach ($dependency in (Get-ChildItem -LiteralPath (Split-Path -Parent $original) -File -Filter '*.dll')) {
     [IO.File]::WriteAllBytes((Join-Path $probePath $dependency.Name), [IO.File]::ReadAllBytes($dependency.FullName))
 }
-if ((Get-FileHash -LiteralPath $probeExe -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Copy hash mismatch.' }
+$fallbackHashes = @{
+    'FourService.DataEntryComboBox.dll' = 'd392a2143934cbb3b308a754c7b20d3e343df5a524fbe5ecb7b9c7cd87cb4ee3'
+    'FourService.Script.dll' = '39044f37b74457e2b571863de8e170f9a0437c36f6d1f8a6d2a586b0acbab92d'
+    'FourService.Script.Engine.dll' = '334710a12d471688ef59e00684151e833f31522d3fd529fb2b971e2ea4321ed9'
+    'FourServiceLibraries.dll' = 'b32ca81e620fa04df81e356b56a64c6b7c1ee649bcdf952cccd0a833ca52aecb'
+}
+foreach ($name in $fallbackHashes.Keys) {
+    $dependencyCopy = Join-Path $probePath $name
+    if (Test-Path -LiteralPath $dependencyCopy) { continue }
+    $dependencySource = Join-Path (Join-Path $root '.local/runtime/document-test-original') $name
+    if ((Read-ProbeHash $dependencySource) -ne $fallbackHashes[$name]) {
+        throw "Unexpected hash for $name."
+    }
+    [IO.File]::Copy($dependencySource, $dependencyCopy)
+}
+if ((Read-ProbeHash $probeExe) -ne $expectedHash) { throw 'Copy hash mismatch.' }
 $assembly = [Reflection.Assembly]::LoadFrom($probeExe)
 if ($assembly.ManifestModule.ModuleVersionId -ne [Guid]'d74808a9-03f2-4e3f-b101-c198aff91fa6') {
     throw 'Unexpected DataValidation.exe MVID.'
@@ -122,6 +144,7 @@ try {
         throw 'Unexpected no-match verifier state.'
     }
     Write-Output 'No match was rejected, the previous result table cleared, and the mapped control retained its value.'
+    if ($SkipChooser) { return }
 
     # Use the app parameter with an EXACT rule and cancel the one-row dialog.
     $fields.Rows[0]['PostProc'] = ''

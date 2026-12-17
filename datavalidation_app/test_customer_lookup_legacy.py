@@ -121,6 +121,17 @@ def exercise():
         assert values(app.workspace.request('read')) == saved
         assert all(app.field_inputs[ids[name]].get() == value for name, value in BETA.items())
 
+        # Clearing a confirmed lookup barcode preserves both copied and manually corrected fields.
+        correction = 'Manually corrected city'
+        app.field_inputs[ids['CITY']].set(correction)
+        app.field_buttons[ids['CITY']].invoke()
+        assert values(app.workspace.request('read'))[1]['CITY'] == (correction, 0)
+        saved[1]['CITY'] = (correction, 0)
+        search('')
+        saved[1]['LOOKUP_BARCODE'] = ('', 0)
+        doc2 = {**doc2, 'LOOKUP_BARCODE': ('', 0), 'CITY': (correction, 0)}
+        assert values(app.workspace.request('read')) == saved
+
         app.pause_button.invoke()
         published = values(workspace.request('published'))
         assert published == saved
@@ -138,7 +149,7 @@ def exercise():
         ui.LookupDialog = real_dialog
         root.destroy()
         assert fingerprint_source() == source, 'Source batch 1001 changed.'
-    print(f'PASS: customer lookup zero/one/many, cancel, stale, drafts and pause/resume for {batch_id}.')
+    print(f'PASS: customer lookup zero/one/many, cancel, stale, confirmed clear and pause/resume for {batch_id}.')
 
 
 if __name__ == '__main__':
