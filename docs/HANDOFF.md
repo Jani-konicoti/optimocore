@@ -1,5 +1,11 @@
 # Team handoff - 17 December 2026
 
+## Current handoff to Ilir - DataValidation review controls
+
+- This checkpoint includes reviewer sign-in, profile-scoped batch access, automatic batch selection and saved form side (`f11d22c`), plus the compact customer form, live scan status strip and restored **Export PDFs** button (`d4490c4`). Both commits were verified on disposable SQL/Jet data with source **1001** intact.
+- Run `python -m datavalidation_app --legacy-fixture new-customer-review` and choose **Open batch**. Scroll the compact form while keeping the scan visible. Choose **Next** and resize the window. Verify that **Document** and **Image** advance and that **Zoom** follows the rendered size. Run `python -m datavalidation_app.test_customer_review_legacy` for the full review and export check. Run `python -m datavalidation_app.test_legacy --pages` to verify that TIFF frame changes advance **Page** while **Image** stays the same, and repeat with `--grouped` to check navigation across distinct TIFFs and PDF export.
+- **Next UI change.** Group the existing document navigation, TIFF page navigation, image fit, rotation, and ruler controls in a compact review toolbar inspired by the 13:08 screenshot. Reuse the existing actions and keyboard bindings. Inspect the exact build before adding first/last navigation controls. Test at 900×620, including button availability at boundaries, draft preservation, and status-strip updates on grouped and multi-frame disposable scans. Keep source **1001** intact.
+
 ## DataValidation compact review and scan status
 
 - Started at `f11d22c`. Reduced the vertical spacing in the scrollable customer correspondence form using the existing Optimo UI. The new status strip shows the document position, the distinct scan's position in batch review order, the TIFF frame, and zoom calculated from the rendered scan. The reference screenshot at 13:08 informed the layout. The strip updates as the operator changes documents or pages and resizes the preview.
