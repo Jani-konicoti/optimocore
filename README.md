@@ -18,6 +18,8 @@ Run `python -m datavalidation_app --batch-picker` or choose **Choose job…** in
 
 Run `python -m datavalidation_app --legacy-fixture new-customer-review` and choose **Open batch** to try the customer correspondence review. Read the synthetic scan and use the scrollable form to confirm the barcodes, receipt date, document type, and customer details. **Review preferences** saves which side displays the form. Use **Next doc** and **Prev doc** to review the two documents. **Pause batch** publishes the confirmed values for later review. Run `python -m datavalidation_app.test_customer_review_legacy` to verify the workflow.
 
+Drag the divider between the customer review form and scan to resize the form. DataValidation saves the width locally when you release the divider and restores it the next time you open customer review. The width follows the form when you switch sides.
+
 The review status strip shows the current document, image, TIFF page, and displayed zoom. **Image** counts distinct scans in the current batch review order. **Page** counts frames within the current TIFF. Zoom reflects the rendered scan size and updates when the preview changes size.
 
 The compact review toolbar groups **First doc**, **Prev doc**, **Next doc**, **Last doc**, **Prev page / Next page**, image fit, **Rotate**, and **Ruler**. It wraps whole control groups when space is limited. **First doc** and **Last doc** jump to the ends of the batch's document order and open the destination's first scan page. Page controls move through the current document's TIFF frames and scan files. Boundary controls stay visible and disabled, including page controls on a single-page document. **Split before this page** remains separate below the scan.

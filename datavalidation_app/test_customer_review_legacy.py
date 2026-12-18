@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from tkinter import Tk
+from tkinter import Tk, Toplevel
 from unittest.mock import patch
 
 from PIL import Image
@@ -16,7 +16,7 @@ from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_review_toolbar import check_toolbar_layout
 from datavalidation_app.test_text_fields_legacy import expect_rejected
-from datavalidation_app.ui import open_picked_review
+from datavalidation_app.ui import ValidationApp, open_picked_review
 
 
 def exercise():
@@ -122,8 +122,31 @@ def exercise():
         with TemporaryDirectory() as settings, patch(
             'datavalidation_app.review_preferences.PREFERENCES_PATH', Path(settings) / 'preferences.json'
         ), patch('datavalidation_app.ui.ReviewPreferencesDialog', MoveForm):
+            split = app.review_split
+            sash = split.sashpos(0)
+            x = next(x for x in range(sash - 2, sash + 6) if str(split.identify(x, 30)) == '0')
+            split.event_generate('<ButtonPress-1>', x=x, y=30)
+            split.event_generate('<B1-Motion>', x=x + 35, y=30)
+            split.event_generate('<ButtonRelease-1>', x=x + 35, y=30)
+            root.update()
+            saved_width = load_preferences().form_width
+            assert saved_width is not None and saved_width > sash
+            assert split.sashpos(0) == saved_width
             app.edit_review_preferences()
             assert load_preferences().field_position == 'Right'
+            assert load_preferences().form_width == saved_width
+            root.update()
+            assert split.winfo_width() - split.sashpos(0) == saved_width, (split.winfo_width(), split.sashpos(0), saved_width)
+
+            reopened_window = Toplevel(root)
+            try:
+                reopened = ValidationApp(reopened_window, LegacyWorkspace(batch_id), legacy=True)
+                reopened_window.geometry('900x620')
+                root.update()
+                reopened_split = reopened.review_split
+                assert reopened_split.winfo_width() - reopened_split.sashpos(0) == saved_width
+            finally:
+                reopened_window.destroy()
         root.update()
         assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Temporary draft'
         assert app.preview.winfo_rootx() + app.preview.winfo_width() < viewport.winfo_rootx()

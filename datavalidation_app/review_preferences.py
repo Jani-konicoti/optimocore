@@ -11,6 +11,7 @@ PREFERENCES_PATH = Path(__file__).resolve().parents[1] / '.local' / 'review-pref
 IMAGE_FITS = ('Fit page', 'Fit width', 'Fit height')
 FIELD_FONT_SIZES = (10, 12, 14, 16, 18)
 FIELD_POSITIONS = ('Left', 'Right')
+MIN_FORM_WIDTH = 290
 THUMBNAIL_COLUMNS = (1, 2, 3)
 RULER_HEIGHTS = (4, 8, 12, 16)
 RULER_COLORS = {'Yellow': '#ffff00', 'Cyan': '#12d9e5', 'Green': '#36d55c', 'Magenta': '#f263d2'}
@@ -24,6 +25,7 @@ class ReviewPreferences:
     ruler_color: str = 'Yellow'
     field_font_size: int = 12
     field_position: str = FIELD_POSITIONS[0]
+    form_width: int | None = None
 
 
 def load_preferences():
@@ -40,6 +42,7 @@ def load_preferences():
     color = values.get('ruler_color')
     font_size = values.get('field_font_size')
     position = values.get('field_position')
+    width = values.get('form_width')
     return ReviewPreferences(
         fit if fit in IMAGE_FITS else defaults.image_fit,
         columns if type(columns) is int and columns in THUMBNAIL_COLUMNS else defaults.thumbnail_columns,
@@ -47,6 +50,7 @@ def load_preferences():
         color if isinstance(color, str) and color in RULER_COLORS else defaults.ruler_color,
         font_size if type(font_size) is int and font_size in FIELD_FONT_SIZES else defaults.field_font_size,
         position if position in FIELD_POSITIONS else defaults.field_position,
+        width if type(width) is int and width >= MIN_FORM_WIDTH else defaults.form_width,
     )
 
 
@@ -101,4 +105,5 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
     def apply(self):
         self.result = ReviewPreferences(self.image_fit.get(), int(self.thumbnail_columns.get()),
                                         int(self.ruler_height.get()), self.ruler_color.get(), int(self.field_font_size.get()),
-                                        self.field_position.get() if self.show_field_position else self.preferences.field_position)
+                                        self.field_position.get() if self.show_field_position else self.preferences.field_position,
+                                        self.preferences.form_width)

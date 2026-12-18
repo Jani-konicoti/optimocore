@@ -13,7 +13,9 @@ from datavalidation_app.ocr_import import (
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_toolbar import ReviewToolbar
-from datavalidation_app.review_preferences import IMAGE_FITS, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences
+from datavalidation_app.review_preferences import (
+    IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences,
+)
 from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
 from datavalidation_app.monitor import MonitorPanel, ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
@@ -378,12 +380,17 @@ class ValidationApp:
             form = ttk.Frame(workspace_panel, padding=(0, 0, 12, 0))
             self.review_split = workspace_panel
             self.review_form = form
+            self.divider_start = None
             self.field_viewport = ReviewFormViewport(form)
             self.field_viewport.pack(fill="both", expand=True)
             workspace_panel.add(form, weight=0)
             self.review_tabs = ttk.Notebook(workspace_panel)
             workspace_panel.add(self.review_tabs, weight=1)
             self.apply_field_position()
+            workspace_panel.bind("<Configure>", self.restore_form_width)
+            form.bind("<Configure>", self.restore_form_width)
+            workspace_panel.bind("<ButtonPress-1>", self.begin_divider_drag)
+            workspace_panel.bind("<ButtonRelease-1>", lambda _: self.run(self.save_form_width))
         else:
             self.review_tabs = ttk.Notebook(review)
             self.review_tabs.pack(fill="both", expand=True)
@@ -599,6 +606,45 @@ class ValidationApp:
         right = self.review_preferences.field_position == "Right"
         self.review_split.insert(0, self.review_tabs if right else self.review_form)
         self.review_form.configure(padding=(12, 0, 0, 0) if right else (0, 0, 12, 0))
+        if self.review_preferences.form_width is not None:
+            self.review_split.update_idletasks()
+            self.restore_form_width()
+
+    def divider_position(self, width):
+        return self.review_split.winfo_width() - width if self.review_preferences.field_position == "Right" else width
+
+    def bounded_form_width(self, width):
+        # Reserve 270 pixels for the preview, plus space for the divider.
+        max_width = max(MIN_FORM_WIDTH, self.review_split.winfo_width() - 276)
+        return min(max(width, MIN_FORM_WIDTH), max_width)
+
+    def restore_form_width(self, _event=None):
+        if self.divider_start is not None:
+            return
+        width = self.review_preferences.form_width
+        if width is not None and self.review_split.winfo_width() >= MIN_FORM_WIDTH + 276:
+            position = self.divider_position(self.bounded_form_width(width))
+            if self.review_split.sashpos(0) != position:
+                self.review_split.sashpos(0, position)
+
+    def begin_divider_drag(self, event):
+        self.divider_start = self.review_split.sashpos(0) if str(self.review_split.identify(event.x, event.y)) == "0" else None
+
+    def save_form_width(self):
+        start = self.divider_start
+        self.divider_start = None
+        position = self.review_split.sashpos(0)
+        if start is None or position == start:
+            return
+        width = self.review_split.winfo_width() - position if self.review_preferences.field_position == "Right" else position
+        width = self.bounded_form_width(width)
+        try:
+            save_preferences(replace(load_preferences(), form_width=width))
+        except OSError as error:
+            self.review_split.sashpos(0, start)
+            raise WorkflowError("Could not save the review divider position.") from error
+        self.review_preferences = replace(self.review_preferences, form_width=width)
+        self.restore_form_width()
 
     def update_open_button(self, _=None):
         selection = self.queue.selection()

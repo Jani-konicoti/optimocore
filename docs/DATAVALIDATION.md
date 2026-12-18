@@ -30,6 +30,8 @@ Final customer review **70719613** passed at 900x620 and 1120x720, including for
 
 ## Customer correspondence review screen
 
+The customer review divider saves the form width in local review preferences when the operator releases it. The width follows the form when it moves to the opposite side of the scan. Narrow windows clamp the displayed width to keep room for both panes without overwriting the saved preference. The earlier original-build trace identifies `set_SplitterPosition` at IL 769 in `frmMain_FormClosing` (`0x060002ea`). The standalone implementation saves on divider release.
+
 Recording 1 at 13:08 shows a long field form beside a scan. The standalone customer correspondence job uses a scrollable form beside a separate scan pane with the existing page navigation and fit controls. Keyboard focus brings fields into view, and changing documents returns the form to the top. The disposable job includes two synthetic TIFFs and 15 configured fields, including separate full and lookup barcodes, receipt date, document type, and customer code, name, contact, tax ID, and address. The two barcode values are entered from the scan. Required fields and valid options come from the SQL job definition. The confirmation actions write the working Jet copy, and Pause or Complete publishes it. The test covers the layout, document-specific drafts and saved values, pause/resume, and PDF export.
 
 ### Customer lookup barcode

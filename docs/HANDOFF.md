@@ -1,5 +1,10 @@
 # Team handoff - 18 December 2026
 
+## DataValidation saved customer review divider
+
+- Started at `763b12b`. Drag the divider between the customer form and scan. Releasing it saves the width in local review preferences. The form keeps its width when it moves to the other side or opens in a fresh window. The preview retains a minimum usable width. The original-build settings trace shows `set_SplitterPosition` at IL 769 in `frmMain_FormClosing` (`0x060002ea`).
+- `python -m datavalidation_app.test_customer_review_legacy` passed on **97171606**. The test dragged the Tk divider at 900×620, checked the saved value, switched sides with a draft present, reopened a fresh window, and completed pause/resume and PDF export. Source **1001** fingerprints matched. Early runs exposed a Tk layout timing issue when moving the pane to the other side. Settling the pane layout before restoring the width resolved it.
+
 ## Henri verification - Navigation defaults and fixture replay
 
 - Started clean at **5d92c98**, which was already on `origin/main`. Replayed the customer review (**40157040**), multi-frame TIFF (**32803600**), grouped scans (**12638991**) and split (**64668028**) workflows. Endpoint navigation, draft preservation, grouped and split ordering, and the applicable exports passed. Source **1001** fingerprints matched across the replay. All **31** unit tests passed.
