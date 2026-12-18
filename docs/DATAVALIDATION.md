@@ -13,6 +13,8 @@ REA verified `Core/DataValidation.exe` 3.4.9.76, SHA-256 `bd73afb20d1fe70a393d52
 
 The selected form's complete member evidence has no `ShortcutKeys` assignment. The only incoming references to the two batch endpoint handlers are the four Click delegate bindings above. The form and viewer key handlers have no references to those endpoint buttons or menu items. This establishes the shipped form's static bindings and default map. Decompiler control flow supports the record assignment and cancellation paths. Original UI behavior and deployed shortcut overrides remain unverified.
 
+The 18 December compiled-method check ran `InitkeysDictionary` on a constructed original WinForms form in memory. The returned codes were **11117 / 11118** for first/last record within the current document and **116 / 119** for the viewer's F5/F8 actions. Run `scripts/Test-ReferenceNavigationKeys.ps1` in 32-bit Windows PowerShell with `-STA` to reproduce it. The per-application override path instantiates the parameter reader with `IDApplicazione` and calls `GetParameterByValue` at IL 357 in `0x060002b4`. The local SQL fixture had zero parameter rows, so no deployed override was available to verify.
+
 The standalone review uses one review row per document group. **First doc** and **Last doc** select the endpoints of that ordered list, including after a split, and open the destination's first scan page through the existing document navigation path. That path preserves unsaved drafts and updates the document row, thumbnails and status strip. The endpoint controls are button actions. Each disables at its boundary, and both disable in an empty or single-document view.
 
 ## Compact review toolbar

@@ -1,4 +1,10 @@
-# Team handoff - 17 December 2026
+# Team handoff - 18 December 2026
+
+## Henri verification - Navigation defaults and fixture replay
+
+- Started clean at **5d92c98**, which was already on `origin/main`. Replayed the customer review (**40157040**), multi-frame TIFF (**32803600**), grouped scans (**12638991**) and split (**64668028**) workflows. Endpoint navigation, draft preservation, grouped and split ordering, and the applicable exports passed. Source **1001** fingerprints matched across the replay. All **31** unit tests passed.
+- Added the read-only `scripts/Test-ReferenceNavigationKeys.ps1` probe. The hash- and MVID-checked original initializer returned **11117 / 11118** for Ctrl+Shift+F6/F7 and **116 / 119** for F5/F8. The first ad hoc probe could not load `Get-FileHash` in the 32-bit child. The scripted probe uses .NET hashing and passed with fixture SQL and source fingerprints unchanged. The existing `scripts/Test-DocumentNavigation.ps1` also passed original compiled image-to-record lookup and copy-back/reopen on scratch Jet data.
+- `MappaturaTasti` (`0x060002b4`) passes the application ID into the parameter reader and calls `GetParameterByValue` at IL 357. This checkout had zero fixture parameter rows and no deployed configuration export. The configured native `document-test` launcher executable and activation test report were absent. The compiled checks establish defaults and isolated method behavior. Full native clicks and deployed overrides still need an isolated native review session and the relevant app's redacted parameters. Keep the standalone batch endpoint buttons without a dedicated shortcut until an applicable binding is evidenced.
 
 ## Current Rai to Henri handoff - First and last review documents
 
