@@ -17,6 +17,8 @@ The 18 December compiled-method check ran `InitkeysDictionary` on a constructed 
 
 The standalone review uses one review row per document group. **First doc** and **Last doc** select the endpoints of that ordered list, including after a split, and open the destination's first scan page through the existing document navigation path. That path preserves unsaved drafts and updates the document row, thumbnails and status strip. The endpoint controls are button actions. Each disables at its boundary, and both disable in an empty or single-document view.
 
+**First frame** and **Last frame** are separate viewer actions. They use the physical frame numbers of the displayed TIFF among the frames assigned to the current document. They preserve the saved document and page order, and update the thumbnail selection and status strip. The scan viewer binds F5/F8 to those same actions while it has focus. Run `python -m datavalidation_app.test_tiff_frame_navigation_legacy` to exercise two multi-frame scans in a single document.
+
 ## Compact review toolbar
 
 Document navigation, document-page navigation, fit, rotation and ruler actions sit in a wrapping toolbar above the form/scan workspace. Text labels distinguish document movement from page movement. Whole groups wrap at narrow widths. Boundary buttons are visible and disabled. Split remains a separate structural action below the scan.

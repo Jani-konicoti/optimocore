@@ -14,7 +14,7 @@ from datavalidation_app.ui import ValidationApp
 
 def check_toolbar_layout(app):
     controls = (app.first_document, app.previous, app.next, app.last_document,
-                app.previous_scan_page, app.next_scan_page,
+                app.previous_scan_page, app.next_scan_page, app.first_tiff_frame, app.last_tiff_frame,
                 app.fit_selector, app.rotate_button, app.ruler_button)
     band = app.review_toolbar
     left, top = band.winfo_rootx(), band.winfo_rooty()
@@ -54,6 +54,8 @@ class ReviewToolbarTest(unittest.TestCase):
                     self.assertTrue(app.fit_selector.instate(('disabled',)))
                     self.assertTrue(app.previous_scan_page.instate(('disabled',)))
                     self.assertTrue(app.next_scan_page.instate(('disabled',)))
+                    self.assertTrue(app.first_tiff_frame.instate(('disabled',)))
+                    self.assertTrue(app.last_tiff_frame.instate(('disabled',)))
                     app.open_batch()
                     root.update()
                     check_toolbar_layout(app)

@@ -352,6 +352,13 @@ class ValidationApp:
                                          state="disabled",
                                          command=lambda: self.move_scan_page(1))
         self.next_scan_page.pack(side="left", padx=(2, 0))
+        frame_tools = self.review_toolbar.group()
+        self.first_tiff_frame = ttk.Button(frame_tools, text="First frame", state="disabled",
+                                          command=self.jump_tiff_frame)
+        self.first_tiff_frame.pack(side="left")
+        self.last_tiff_frame = ttk.Button(frame_tools, text="Last frame", state="disabled",
+                                         command=lambda: self.jump_tiff_frame(last=True))
+        self.last_tiff_frame.pack(side="left", padx=(2, 0))
         fit_tools = self.review_toolbar.group()
         self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=10)
         self.fit_selector.set(self.review_preferences.image_fit)
@@ -450,10 +457,12 @@ class ValidationApp:
         xscroll.grid(row=2, column=0, sticky="ew")
         yscroll.grid(row=1, column=1, sticky="ns")
         self.preview.bind("<Configure>", lambda _: self.draw_document())
-        self.preview.bind("<Button-1>", self.move_reading_ruler)
+        self.preview.bind("<Button-1>", self.focus_scan_preview)
         self.preview.bind("<B1-Motion>", self.move_reading_ruler)
         self.preview.bind("<Up>", lambda _: self.nudge_reading_ruler(-1))
         self.preview.bind("<Down>", lambda _: self.nudge_reading_ruler(1))
+        self.preview.bind("<F5>", lambda _: self.jump_tiff_frame())
+        self.preview.bind("<F8>", lambda _: self.jump_tiff_frame(last=True))
         self.page_controls = ttk.Frame(self.scan_tab)
         self.page_label = ttk.Label(self.page_controls)
         self.page_label.pack(side="left")
@@ -1125,6 +1134,10 @@ class ValidationApp:
             self.ruler_hint.grid_remove()
         self.draw_reading_ruler()
 
+    def focus_scan_preview(self, event):
+        self.preview.focus_set()
+        self.move_reading_ruler(event)
+
     def move_reading_ruler(self, event):
         bounds = self.preview.bbox("scan-image")
         if self.ruler_visible.get() and bounds:
@@ -1239,12 +1252,29 @@ class ValidationApp:
         self.next_scan_page.configure(
             state="normal" if self.page_index + 1 < self.page_count else "disabled"
         )
+        first, last = self.tiff_frame_endpoints()
+        self.first_tiff_frame.configure(state="normal" if first != self.page_index else "disabled")
+        self.last_tiff_frame.configure(state="normal" if last != self.page_index else "disabled")
         self.split_button.configure(
             state="normal" if self.active and self.page_index > 0 else "disabled"
         )
 
     def move_scan_page(self, delta):
         self.show_scan_page(self.page_index + delta)
+
+    def tiff_frame_endpoints(self):
+        if self.scan is None:
+            return self.page_index, self.page_index
+        path = self.scan_pages[self.page_index][0]
+        frames = [(frame, index) for index, (image, frame) in enumerate(self.scan_pages) if image == path]
+        return min(frames)[1], max(frames)[1]
+
+    def jump_tiff_frame(self, *, last=False):
+        first, end = self.tiff_frame_endpoints()
+        destination = end if last else first
+        if destination != self.page_index:
+            self.show_scan_page(destination)
+        return "break"
 
     def show_scan_page(self, index):
         if not 0 <= index < self.page_count:
@@ -1727,6 +1757,8 @@ class ValidationApp:
         if self.scan is None:
             self.previous_scan_page.configure(state="disabled")
             self.next_scan_page.configure(state="disabled")
+            self.first_tiff_frame.configure(state="disabled")
+            self.last_tiff_frame.configure(state="disabled")
         self.rotation_menu.entryconfigure("Reset rotation", state="normal" if turns else "disabled")
         if self.legacy:
             self.rotation_menu.entryconfigure("Save page rotation",

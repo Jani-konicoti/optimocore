@@ -1,5 +1,11 @@
 # Team handoff - 18 December 2026
 
+## DataValidation first and last TIFF frames
+
+- Started at `6836965`. The review toolbar adds **First frame** and **Last frame**. F5/F8 invoke the same actions with focus in the scan viewer, following the verified original key defaults. The controls use physical frame numbers for the selected TIFF among frames assigned to the current document. They preserve drafts and update the thumbnail selection and status strip. At the applicable endpoint or on a single-frame scan, the control disables.
+- `python -m datavalidation_app.test_tiff_frame_navigation_legacy` passed on **54658446** with two multi-frame TIFFs in one document. It tested 900×620 layout, viewer keys, scope, boundaries, drafts, status and thumbnail selection, and SQL/file invariance during browsing. `python -m datavalidation_app.test_legacy --pages` passed on **19118935**. All **31** unit tests, Python compilation, and Git whitespace checks passed.
+- `python -m datavalidation_app.test_legacy --grouped` passed on **24051058** through reordered pages and PDF export. Customer review passed on **72951332**, including the rendered toolbar at 900×620. Source **1001** fingerprints matched across all four workflows.
+
 ## DataValidation saved customer review divider
 
 - Started at `763b12b`. Drag the divider between the customer form and scan. Releasing it saves the width in local review preferences. The form keeps its width when it moves to the other side or opens in a fresh window. The preview retains a minimum usable width. The original-build settings trace shows `set_SplitterPosition` at IL 769 in `frmMain_FormClosing` (`0x060002ea`).
