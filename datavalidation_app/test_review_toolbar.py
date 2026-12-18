@@ -3,10 +3,11 @@
 import tempfile
 import unittest
 from pathlib import Path
-from tkinter import Tk
+from tkinter import BooleanVar, Tk, ttk
 from unittest.mock import patch
 
 from datavalidation_app.review_preferences import load_preferences
+from datavalidation_app.review_toolbar import Image, ReviewToolbar
 from datavalidation_app.store import Workspace
 from datavalidation_app.store import WorkflowError
 from datavalidation_app.ui import ValidationApp
@@ -14,8 +15,10 @@ from datavalidation_app.ui import ValidationApp
 
 def check_toolbar_layout(app):
     controls = (app.first_document, app.previous, app.next, app.last_document,
+                app.previous_scan, app.next_scan,
                 app.previous_scan_page, app.next_scan_page, app.first_tiff_frame, app.last_tiff_frame,
-                app.fit_selector, app.rotate_button, app.ruler_button)
+                app.fit_selector, app.fit_width, app.fit_height, app.zoom_in, app.zoom_out,
+                app.rotate_button, app.ruler_button)
     band = app.review_toolbar
     left, top = band.winfo_rootx(), band.winfo_rooty()
     right, bottom = left + band.winfo_width(), top + band.winfo_height()
@@ -36,6 +39,45 @@ def check_toolbar_layout(app):
 
 
 class ReviewToolbarTest(unittest.TestCase):
+    def test_tooltip_hover_focus_and_dismissal(self):
+        root = Tk()
+        try:
+            toolbar = ReviewToolbar(root)
+            toolbar.pack(fill='x')
+            group = toolbar.group()
+            button = ttk.Button(group, text='First document', state='disabled')
+            button.pack(side='left')
+            ruler_state = BooleanVar(root)
+            ruler = ttk.Checkbutton(group, text='Reading ruler', variable=ruler_state)
+            ruler.pack(side='left')
+            toolbar.label_tool(button, 'First document', icon='first-document')
+            toolbar.label_tool(ruler, 'Reading ruler', icon='ruler')
+            root.update()
+            if Image is not None:
+                self.assertEqual(str(button.cget('compound')), 'image')
+                self.assertIn('disabled', tuple(map(str, button.cget('image'))))
+
+            def tooltip_text():
+                done = BooleanVar(root)
+                root.after(375, done.set, True)
+                root.wait_variable(done)
+                return toolbar.tooltip.winfo_children()[0].cget('text')
+
+            button.event_generate('<Enter>')
+            button.event_generate('<Leave>')
+            self.assertIsNone(toolbar.tooltip_timer)
+            button.event_generate('<Enter>')
+            self.assertEqual(tooltip_text(), 'First document')
+            button.event_generate('<Leave>')
+            self.assertIsNone(toolbar.tooltip)
+            ruler.focus_force()
+            self.assertEqual(tooltip_text(), 'Reading ruler')
+            self.assertEqual(root.focus_get(), ruler)
+            ruler.event_generate('<Escape>')
+            self.assertIsNone(toolbar.tooltip)
+        finally:
+            root.destroy()
+
     def test_layout_fit_drafts_and_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)

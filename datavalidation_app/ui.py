@@ -108,15 +108,24 @@ class LookupDialog(simpledialog.Dialog):
         self.result = self.table.selection()[0]
 
 
+REVIEW_CHROME = "#e8eef3"
+REVIEW_PAPER = "#fafcfe"
+REVIEW_SCAN_BED = "#647586"
+REVIEW_PENDING = "#fff0bf"
+ZOOM_STEP = 1.25
+MAX_PREVIEW_PIXELS = 16_000_000
+
+
 class ReviewFormViewport(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent)
-        self.canvas = tk.Canvas(self, width=340, highlightthickness=0, yscrollincrement=20)
+        self.canvas = tk.Canvas(self, width=380, background=REVIEW_PAPER,
+                                highlightthickness=0, yscrollincrement=20)
         scroll = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.editor = ttk.Frame(self.canvas, padding=(0, 4, 8, 4))
+        self.editor = ttk.Frame(self.canvas, style="ReviewPaper.TFrame", padding=(8, 4))
         content = self.canvas.create_window(0, 0, anchor="nw", window=self.editor)
         self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(content, width=event.width))
         self.editor.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
@@ -158,6 +167,8 @@ class ValidationApp:
         self.records = []
         self.scan = None
         self.scan_preview = None
+        self.manual_zoom = None
+        self.rendered_zoom = None
         self.preview_rotations = {}
         self.saved_rotations = {}
         self.scan_document = None
@@ -181,8 +192,18 @@ class ValidationApp:
         root.geometry("1120x720")
         root.minsize(900, 620)
 
-        ttk.Style().configure("Title.TLabel", font=("Segoe UI", 21, "bold"))
-        ttk.Style().configure("Section.TLabel", font=("Segoe UI", 13, "bold"))
+        style = ttk.Style(root)
+        style.configure("Title.TLabel", font=("Segoe UI", 21, "bold"))
+        style.configure("Section.TLabel", font=("Segoe UI", 13, "bold"))
+        style.configure("ReviewChrome.TFrame", background=REVIEW_CHROME)
+        style.configure("ReviewTitle.TLabel", background=REVIEW_CHROME,
+                        foreground="#183c44", font=("Segoe UI", 10, "bold"))
+        style.configure("ReviewStrip.TLabel", background=REVIEW_CHROME, foreground="#243a4e")
+        style.configure("ReviewPaper.TFrame", background=REVIEW_PAPER)
+        style.configure("ReviewField.TLabel", background=REVIEW_PAPER, foreground="#1e3043")
+        style.configure("ReviewState.TLabel", background=REVIEW_PAPER,
+                        foreground="#495d70", font=("Segoe UI", 9))
+        style.configure("ReviewAction.TButton", padding=(4, 0), font=("Segoe UI", 9))
         parent = root
         if legacy:
             self.tabs = ttk.Notebook(root)
@@ -192,12 +213,14 @@ class ValidationApp:
             self.monitor = MonitorPanel(self.tabs)
             self.tabs.add(self.monitor, text="Monitor")
             self.tabs.bind("<<NotebookTabChanged>>", self.refresh_monitor)
-        frame = ttk.Frame(parent, padding=(24, 18))
+        frame_style = "ReviewChrome.TFrame" if self.customer_review else "TFrame"
+        frame = ttk.Frame(parent, padding=(8, 5) if self.customer_review else (24, 18),
+                          style=frame_style)
         frame.pack(fill="both", expand=True)
         if self.customer_review:
-            header = ttk.Frame(frame)
+            header = ttk.Frame(frame, style=frame_style)
             header.pack(fill="x")
-            ttk.Label(header, text="Data Validation", style="Title.TLabel").pack(side="left")
+            ttk.Label(header, text="Customer correspondence", style="ReviewTitle.TLabel").pack(side="left")
         else:
             ttk.Label(frame, text="Data Validation", style="Title.TLabel").pack(anchor="w")
         description = (
@@ -205,11 +228,12 @@ class ValidationApp:
             if legacy
             else "Local workspace · Synthetic documents"
         )
-        ttk.Label(frame, text=description).pack(anchor="w", pady=(3, 16))
+        if not self.customer_review:
+            ttk.Label(frame, text=description).pack(anchor="w", pady=(3, 16))
         ttk.Separator(frame).pack(fill="x")
 
         content = ttk.Panedwindow(frame, orient="horizontal")
-        content.pack(fill="both", expand=True, pady=14)
+        content.pack(fill="both", expand=True, pady=4 if self.customer_review else 14)
         queue = ttk.Frame(content, padding=(0, 4, 16, 0))
         if not self.customer_review:
             content.add(queue, weight=1)
@@ -232,7 +256,7 @@ class ValidationApp:
         self.queue.bind("<Double-1>", lambda _: self.run(self.open_batch))
         self.queue.bind("<Return>", lambda _: self.run(self.open_batch))
         if self.customer_review:
-            batch_actions = ttk.Frame(header)
+            batch_actions = ttk.Frame(header, style=frame_style)
             batch_actions.pack(side="right")
         else:
             batch_actions = ttk.Frame(queue)
@@ -314,58 +338,80 @@ class ValidationApp:
                 queue, text="No documents match this filter."
             )
 
-        review = ttk.Frame(content, padding=(16, 4, 2, 0))
+        review = ttk.Frame(content, padding=0 if self.customer_review else (16, 4, 2, 0),
+                           style=frame_style)
         content.add(review, weight=3)
-        toolbar = ttk.Frame(review)
-        toolbar.pack(fill="x", pady=(0, 8))
-        self.title = ttk.Label(toolbar, text="Document review", style="Section.TLabel")
-        self.title.pack(side="left")
+        if self.customer_review:
+            toolbar = header
+        else:
+            toolbar = ttk.Frame(review)
+            toolbar.pack(fill="x", pady=(0, 8))
+        self.title = ttk.Label(toolbar, text="Document review",
+                               style="ReviewTitle.TLabel" if self.customer_review else "Section.TLabel")
+        self.title.pack(side="left", padx=(12, 0) if self.customer_review else 0)
         self.preferences_button = ttk.Button(
             toolbar, text="Review preferences", command=lambda: self.run(self.edit_review_preferences)
         )
-        self.preferences_button.pack(side="right")
+        self.preferences_button.pack(side="right", padx=(0, 8) if self.customer_review else 0)
         self.review_toolbar = ReviewToolbar(review)
         self.review_toolbar.pack(fill="x", pady=(0, 4))
         document_tools = self.review_toolbar.group()
         self.first_document = ttk.Button(
-            document_tools, text="First doc", width=8,
+            document_tools, text="First document",
             command=lambda: self.run(lambda: self.show_document(self.records[0]["position"])),
         )
         self.first_document.pack(side="left")
-        self.previous = ttk.Button(document_tools, text="Prev doc", width=8,
+        self.previous = ttk.Button(document_tools, text="Previous document",
                                    command=lambda: self.run(lambda: self.move(-1)))
         self.previous.pack(side="left", padx=(2, 0))
-        self.next = ttk.Button(document_tools, text="Next doc", width=8,
+        self.next = ttk.Button(document_tools, text="Next document",
                                command=lambda: self.run(lambda: self.move(1)))
         self.next.pack(side="left", padx=(2, 0))
         self.last_document = ttk.Button(
-            document_tools, text="Last doc", width=8,
+            document_tools, text="Last document",
             command=lambda: self.run(lambda: self.show_document(self.records[-1]["position"])),
         )
         self.last_document.pack(side="left", padx=(2, 0))
+        scan_tools = self.review_toolbar.group()
+        self.previous_scan = ttk.Button(scan_tools, text="Previous scan file", state="disabled",
+                                        command=lambda: self.run(lambda: self.move_scan_file(-1)))
+        self.previous_scan.pack(side="left")
+        self.next_scan = ttk.Button(scan_tools, text="Next scan file", state="disabled",
+                                    command=lambda: self.run(lambda: self.move_scan_file(1)))
+        self.next_scan.pack(side="left", padx=(2, 0))
         page_tools = self.review_toolbar.group()
-        self.previous_scan_page = ttk.Button(page_tools, text="Prev page", width=9,
+        self.previous_scan_page = ttk.Button(page_tools, text="Previous TIFF page",
                                              state="disabled",
                                              command=lambda: self.move_scan_page(-1))
         self.previous_scan_page.pack(side="left")
-        self.next_scan_page = ttk.Button(page_tools, text="Next page", width=9,
+        self.next_scan_page = ttk.Button(page_tools, text="Next TIFF page",
                                          state="disabled",
                                          command=lambda: self.move_scan_page(1))
         self.next_scan_page.pack(side="left", padx=(2, 0))
         frame_tools = self.review_toolbar.group()
-        self.first_tiff_frame = ttk.Button(frame_tools, text="First frame", state="disabled",
+        self.first_tiff_frame = ttk.Button(frame_tools, text="First TIFF frame", state="disabled",
                                           command=self.jump_tiff_frame)
         self.first_tiff_frame.pack(side="left")
-        self.last_tiff_frame = ttk.Button(frame_tools, text="Last frame", state="disabled",
+        self.last_tiff_frame = ttk.Button(frame_tools, text="Last TIFF frame", state="disabled",
                                          command=lambda: self.jump_tiff_frame(last=True))
         self.last_tiff_frame.pack(side="left", padx=(2, 0))
         fit_tools = self.review_toolbar.group()
-        self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=10)
+        self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=12)
         self.fit_selector.set(self.review_preferences.image_fit)
         self.fit_selector.pack(side="left")
         self.fit_selector.bind("<<ComboboxSelected>>", lambda _: self.run(self.choose_image_fit))
+        self.fit_width = ttk.Button(fit_tools, text="Fit width", state="disabled",
+                                    command=lambda: self.run(lambda: self.choose_image_fit("Fit width")))
+        self.fit_height = ttk.Button(fit_tools, text="Fit height", state="disabled",
+                                     command=lambda: self.run(lambda: self.choose_image_fit("Fit height")))
+        self.zoom_in = ttk.Button(fit_tools, text="Zoom in", state="disabled",
+                                  command=lambda: self.change_zoom(ZOOM_STEP))
+        self.zoom_out = ttk.Button(fit_tools, text="Zoom out", state="disabled",
+                                   command=lambda: self.change_zoom(1 / ZOOM_STEP))
+        for control in (self.fit_width, self.fit_height, self.zoom_in, self.zoom_out):
+            control.pack(side="left", padx=(2, 0))
         rotation_tools = self.review_toolbar.group()
-        self.rotate_button = ttk.Menubutton(rotation_tools, text="Rotate", state="disabled")
+        self.rotate_button = ttk.Menubutton(rotation_tools, text="Rotate scan", state="disabled")
         self.rotation_menu = tk.Menu(self.rotate_button, tearoff=False)
         for label, turns in (("Rotate left", -1), ("Rotate right", 1), ("Rotate 180\u00b0", 2)):
             self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
@@ -378,13 +424,25 @@ class ValidationApp:
         self.rotate_button.configure(menu=self.rotation_menu)
         self.rotate_button.pack(side="left")
         ruler_tools = self.review_toolbar.group()
-        self.ruler_button = ttk.Checkbutton(ruler_tools, text="Ruler", variable=self.ruler_visible,
+        self.ruler_button = ttk.Checkbutton(ruler_tools, text="Reading ruler", variable=self.ruler_visible,
                                            command=self.toggle_reading_ruler)
         self.ruler_button.pack(side="left")
+        for control, icon in (
+            (self.first_document, "first-document"), (self.previous, "previous-document"),
+            (self.next, "next-document"), (self.last_document, "last-document"),
+            (self.previous_scan, "previous-scan"), (self.next_scan, "next-scan"),
+            (self.previous_scan_page, "previous-page"), (self.next_scan_page, "next-page"),
+            (self.first_tiff_frame, "first-frame"), (self.last_tiff_frame, "last-frame"),
+            (self.fit_width, "fit-width"), (self.fit_height, "fit-height"),
+            (self.zoom_in, "zoom-in"), (self.zoom_out, "zoom-out"),
+            (self.rotate_button, "rotate"), (self.ruler_button, "ruler"),
+        ):
+            self.review_toolbar.label_tool(control, control.cget("text"), icon=icon)
+        self.review_toolbar.label_tool(self.fit_selector, "Scan fit")
         if self.customer_review:
             workspace_panel = ttk.Panedwindow(review, orient="horizontal")
             workspace_panel.pack(fill="both", expand=True)
-            form = ttk.Frame(workspace_panel, padding=(0, 0, 12, 0))
+            form = ttk.Frame(workspace_panel, style="ReviewPaper.TFrame")
             self.review_split = workspace_panel
             self.review_form = form
             self.divider_start = None
@@ -446,7 +504,8 @@ class ValidationApp:
         self.ruler_hint.grid(row=0, column=0, columnspan=2, sticky="w")
         self.ruler_hint.grid_remove()
         self.preview = tk.Canvas(
-            self.scan_viewport, height=270, background="#e5ebea", highlightthickness=0
+            self.scan_viewport, height=270,
+            background=REVIEW_SCAN_BED if self.customer_review else "#e5ebea", highlightthickness=0,
         )
         xscroll = ttk.Scrollbar(self.scan_viewport, orient="horizontal", command=self.preview.xview)
         yscroll = ttk.Scrollbar(self.scan_viewport, orient="vertical", command=self.preview.yview)
@@ -482,9 +541,10 @@ class ValidationApp:
             editor = ttk.Frame(review, padding=(0, 14, 0, 0))
             editor.pack(side="bottom", fill="x", before=self.review_tabs)
             feedback = editor
-        self.single_editor = ttk.Frame(editor)
+        editor_style = "ReviewPaper.TFrame" if self.customer_review else "TFrame"
+        self.single_editor = ttk.Frame(editor, style=editor_style)
         self.single_editor.pack(fill="x")
-        self.multi_editor = ttk.Frame(editor)
+        self.multi_editor = ttk.Frame(editor, style=editor_style)
         ttk.Label(
             self.single_editor, text="Reference number", style="Section.TLabel"
         ).pack(anchor="w")
@@ -517,12 +577,14 @@ class ValidationApp:
         self.note.pack(anchor="w", pady=(8, 0))
         self.field_message = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
 
-        self.scan_status = ttk.Label(frame, padding=(0, 4, 0, 0))
+        strip_style = "ReviewStrip.TLabel" if self.customer_review else "TLabel"
+        self.scan_status = ttk.Label(frame, padding=(0, 4, 0, 0), style=strip_style)
         self.scan_status.pack(side="bottom", fill="x", before=content)
-        footer = ttk.Frame(frame)
+        footer = ttk.Frame(frame, style=frame_style)
         footer.pack(side="bottom", fill="x", before=content)
-        ttk.Separator(frame).pack(side="bottom", fill="x", pady=(0, 12), before=content)
-        self.summary = ttk.Label(footer)
+        ttk.Separator(frame).pack(side="bottom", fill="x",
+                                 pady=(0, 4 if self.customer_review else 12), before=content)
+        self.summary = ttk.Label(footer, style=strip_style)
         self.summary.pack(side="left")
         self.finish_button = ttk.Button(
             footer, text="Complete batch", command=lambda: self.run(self.finish)
@@ -566,7 +628,10 @@ class ValidationApp:
         font = ("Segoe UI", self.review_preferences.field_font_size)
 
         def apply(widget):
-            if isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox)):
+            if isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewField.TLabel":
+                widget.configure(font=("Segoe UI", max(9, font[1] - 2)))
+            elif (isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox, tk.Entry))
+                  and not (isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewState.TLabel")):
                 widget.configure(font=font)
             for child in widget.winfo_children():
                 apply(child)
@@ -579,14 +644,23 @@ class ValidationApp:
         ).result
         self.apply_review_preferences(preferences)
 
-    def choose_image_fit(self):
-        fit = self.fit_selector.get()
+    def choose_image_fit(self, fit=None):
+        if fit is None:
+            fit = self.fit_selector.get()
         try:
             if fit not in IMAGE_FITS:
                 raise WorkflowError("Choose a supported image fit.")
+            if fit == self.review_preferences.image_fit and self.manual_zoom is not None:
+                self.manual_zoom = None
+                self.draw_document()
+                self.preview.xview_moveto(0)
+                self.preview.yview_moveto(0)
             self.apply_review_preferences(replace(self.review_preferences, image_fit=fit))
         finally:
-            self.fit_selector.set(self.review_preferences.image_fit)
+            self.fit_selector.set(self.image_fit_label())
+
+    def image_fit_label(self):
+        return "Manual zoom" if self.manual_zoom is not None else self.review_preferences.image_fit
 
     def apply_review_preferences(self, preferences):
         previous = self.review_preferences
@@ -597,7 +671,9 @@ class ValidationApp:
         except OSError as error:
             raise WorkflowError("Could not save review preferences.") from error
         self.review_preferences = preferences
-        self.fit_selector.set(preferences.image_fit)
+        if preferences.image_fit != previous.image_fit:
+            self.manual_zoom = None
+        self.fit_selector.set(self.image_fit_label())
         self.apply_field_font()
         if self.customer_review and preferences.field_position != previous.field_position:
             self.apply_field_position()
@@ -614,7 +690,6 @@ class ValidationApp:
     def apply_field_position(self):
         right = self.review_preferences.field_position == "Right"
         self.review_split.insert(0, self.review_tabs if right else self.review_form)
-        self.review_form.configure(padding=(12, 0, 0, 0) if right else (0, 0, 12, 0))
         if self.review_preferences.form_width is not None:
             self.review_split.update_idletasks()
             self.restore_form_width()
@@ -900,7 +975,7 @@ class ValidationApp:
             and reference_differs_from_ocr(record)
         )
 
-    def render_record(self, message=""):
+    def render_record(self, message="", *, scan_file=None):
         record = next((d for d in self.records if d["position"] == self.position), None)
         self.scan = None
         self.ocr_highlight = None
@@ -914,8 +989,11 @@ class ValidationApp:
         self.scan_pages = self.record_scan_pages(record) if record else []
         self.page_count = len(self.scan_pages)
         if self.scan_pages:
+            page_index = min(self.page_index, self.page_count - 1)
+            if scan_file is not None:
+                page_index = self.first_frame_of_scan(scan_file, default=page_index)
             try:
-                self.load_scan_page(min(self.page_index, self.page_count - 1))
+                self.load_scan_page(page_index)
             except (OSError, EOFError):
                 if record.get("image"):
                     preview_error = "Cannot display this TIFF. Check that Pillow and the fixture image are available."
@@ -1192,6 +1270,26 @@ class ValidationApp:
     def record_scan_pages(self, record):
         return document_scan_pages(record, paths=self.record_scan_paths(record))
 
+    def batch_scan_files(self):
+        files = {}
+        for record in self.records:
+            for path in self.record_scan_paths(record):
+                files.setdefault(path, record["position"])
+        return files
+
+    def current_scan_file_index(self, paths):
+        if self.scan is None:
+            return None
+        path = self.scan_pages[self.page_index][0]
+        return paths.index(path) if path in paths else None
+
+    def first_frame_of_scan(self, path, *, default=None):
+        return min(
+            (index for index, (image, frame) in enumerate(self.scan_pages) if image == path),
+            key=lambda index: self.scan_pages[index][1],
+            default=default,
+        )
+
     def load_scan_page(self, index):
         if Image is None:
             raise OSError("Pillow is unavailable.")
@@ -1246,28 +1344,54 @@ class ValidationApp:
         self.page_label.configure(
             text=f"Page {self.page_index + 1} of {self.page_count}"
         )
-        self.previous_scan_page.configure(
-            state="normal" if self.page_index > 0 else "disabled"
-        )
-        self.next_scan_page.configure(
-            state="normal" if self.page_index + 1 < self.page_count else "disabled"
-        )
         first, last = self.tiff_frame_endpoints()
+        self.previous_scan_page.configure(state="normal" if first != self.page_index else "disabled")
+        self.next_scan_page.configure(state="normal" if last != self.page_index else "disabled")
         self.first_tiff_frame.configure(state="normal" if first != self.page_index else "disabled")
         self.last_tiff_frame.configure(state="normal" if last != self.page_index else "disabled")
+        paths = tuple(self.batch_scan_files())
+        current = self.current_scan_file_index(paths)
+        self.previous_scan.configure(state="normal" if current is not None and current > 0 else "disabled")
+        self.next_scan.configure(
+            state="normal" if current is not None and current + 1 < len(paths) else "disabled"
+        )
         self.split_button.configure(
             state="normal" if self.active and self.page_index > 0 else "disabled"
         )
 
     def move_scan_page(self, delta):
-        self.show_scan_page(self.page_index + delta)
+        indices = self.current_tiff_indices()
+        destination = indices.index(self.page_index) + delta
+        if 0 <= destination < len(indices):
+            self.show_scan_page(indices[destination])
+
+    def move_scan_file(self, delta):
+        files = self.batch_scan_files()
+        paths = tuple(files)
+        current = self.current_scan_file_index(paths)
+        if current is None or not 0 <= current + delta < len(paths):
+            return
+        path = paths[current + delta]
+        position = files[path]
+        if position != self.position:
+            self.show_document(position, scan_file=path)
+        else:
+            index = self.first_frame_of_scan(path)
+            if index is not None:
+                self.show_scan_page(index)
+
+    def current_tiff_indices(self):
+        if self.scan is None:
+            return [self.page_index]
+        path = self.scan_pages[self.page_index][0]
+        return sorted(
+            (index for index, (image, frame) in enumerate(self.scan_pages) if image == path),
+            key=lambda index: self.scan_pages[index][1],
+        )
 
     def tiff_frame_endpoints(self):
-        if self.scan is None:
-            return self.page_index, self.page_index
-        path = self.scan_pages[self.page_index][0]
-        frames = [(frame, index) for index, (image, frame) in enumerate(self.scan_pages) if image == path]
-        return min(frames)[1], max(frames)[1]
+        indices = self.current_tiff_indices()
+        return indices[0], indices[-1]
 
     def jump_tiff_frame(self, *, last=False):
         first, end = self.tiff_frame_endpoints()
@@ -1551,6 +1675,8 @@ class ValidationApp:
             self.update_thumbnail_selection()
 
     def render_field_rows(self, fields, editable):
+        if self.customer_review:
+            self.multi_editor.unbind("<Configure>")
         for widget in self.multi_editor.winfo_children():
             widget.destroy()
         self.field_inputs.clear()
@@ -1578,15 +1704,20 @@ class ValidationApp:
             self.multi_editor.pack(fill="x", before=self.note)
             self.multi_editor.columnconfigure(1, weight=1)
         heading = "Review fields" if any(field.get("batch_field") for field in fields) else "Document fields"
-        ttk.Label(
-            self.multi_editor, text=heading, style="Section.TLabel"
-        ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        if not self.customer_review or any(field.get("batch_field") for field in fields):
+            ttk.Label(
+                self.multi_editor, text=heading,
+                style="ReviewField.TLabel" if self.customer_review else "Section.TLabel",
+            ).grid(row=0, column=0, columnspan=2 if self.customer_review else 4, sticky="w")
         if self.can_mark_reference_error and editable:
             self.reference_error_button = ttk.Button(
                 self.multi_editor, text="Mark lookup error", command=lambda: self.run(self.mark_reference_error)
             )
-            self.reference_error_button.grid(row=0, column=3, sticky="e", pady=(0, 6))
+            self.reference_error_button.grid(row=0, column=1 if self.customer_review else 3,
+                                             sticky="e", pady=(0, 6))
         list_entries = {}
+        compact_labels = []
+        compact_actions = []
         dependent = None
         for row, field in enumerate(fields, start=1):
             label_row = 2 * row - 1 if self.customer_review else row
@@ -1596,10 +1727,10 @@ class ValidationApp:
             value = tk.StringVar(value=field["value"])
             label = field["label"] or field["name"]
             optional = not field.get("required", True)
-            if optional:
+            if optional and not self.customer_review:
                 label += " (optional)"
-            elif self.customer_review:
-                label += " (required)"
+            elif not optional and self.customer_review:
+                label += " *"
             if field.get("batch_field"):
                 label += " (shared batch)"
             if field.get("date_format"):
@@ -1613,9 +1744,14 @@ class ValidationApp:
                 elif number.get("fixed_length"):
                     suffix = " · zero-padded" if number["zero_pad"] else ""
                     label += f" ({number['fixed_length']} digits{suffix})"
-            ttk.Label(self.multi_editor, text=label).grid(
-                row=label_row, column=0, columnspan=3 if self.customer_review else 1,
-                sticky="w", padx=(0, 8), pady=(3, 0) if self.customer_review else 3
+            label_widget = ttk.Label(self.multi_editor, text=label,
+                                     style="ReviewField.TLabel" if self.customer_review else "TLabel")
+            label_widget.grid(
+                row=label_row, column=0, sticky="ew", padx=(0, 4),
+                pady=0 if self.customer_review else 3,
+            )
+            status = "Blank" if optional and field["value"] == "" else (
+                {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
             )
             if field.get("options") or field.get("dependent_list"):
                 options = field.get("options") or ()
@@ -1625,6 +1761,16 @@ class ValidationApp:
                     width=12, state="readonly" if editable else "disabled",
                 )
                 list_entries[field_id] = entry
+            elif self.customer_review:
+                entry = tk.Entry(
+                    self.multi_editor, textvariable=value, width=1,
+                    state="normal" if editable else "readonly",
+                    background=REVIEW_PENDING if editable and status == "Pending" else "#ffffff",
+                    readonlybackground="#eef2f6", foreground="#1e3043",
+                    selectbackground="#25767e", selectforeground="#ffffff",
+                    relief="flat", borderwidth=0, highlightthickness=1,
+                    highlightbackground="#9aabb9", highlightcolor="#25767e",
+                )
             else:
                 entry = ttk.Entry(
                     self.multi_editor, textvariable=value, width=12,
@@ -1636,21 +1782,28 @@ class ValidationApp:
                 "<Return>",
                 lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
             )
-            status = "Blank" if optional and field["value"] == "" else (
-                {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
+            status_label = ttk.Label(
+                self.multi_editor, text=status,
+                style="ReviewState.TLabel" if self.customer_review else "TLabel",
             )
-            status_label = ttk.Label(self.multi_editor, text=status)
-            status_label.grid(row=control_row, column=entry_column + 1, sticky="w", padx=8)
+            if self.customer_review:
+                status_label.grid(row=label_row, column=1, sticky="e", padx=(4, 0))
+                compact_labels.append(label_widget)
+            else:
+                status_label.grid(row=control_row, column=2, sticky="w", padx=8)
             action = ("Find and fill" if field_id == self.lookup_field_id
                       else "Find customer" if field_id in self.lookup_targets else "Confirm")
             button = ttk.Button(
                 self.multi_editor,
                 text=action,
+                style="ReviewAction.TButton" if self.customer_review else "TButton",
                 command=lambda key=field_id: self.run(lambda: self.confirm_field(key)),
             )
             button.configure(state="normal" if editable else "disabled")
-            button.grid(row=control_row, column=entry_column + 2, pady=control_padding)
+            button.grid(row=control_row, column=1 if self.customer_review else 3,
+                        sticky="e", padx=(4, 0) if self.customer_review else 0, pady=control_padding)
             if self.customer_review:
+                compact_actions.extend((status_label, button))
                 entry.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
                 button.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
             self.field_inputs[field_id] = value
@@ -1659,6 +1812,14 @@ class ValidationApp:
                 dependent = field, status_label
         self.apply_field_font()
         if self.customer_review:
+            def wrap_labels(event):
+                action_width = max(widget.winfo_reqwidth() for widget in compact_actions)
+                width = max(80, event.width - action_width - 8)
+                for label_widget in compact_labels:
+                    if int(label_widget.cget("wraplength") or 0) != width:
+                        label_widget.configure(wraplength=width)
+
+            self.multi_editor.bind("<Configure>", wrap_labels)
             for widget in (self.multi_editor, *self.multi_editor.winfo_children()):
                 widget.bind("<MouseWheel>", self.field_viewport.scroll)
         if dependent:
@@ -1737,16 +1898,30 @@ class ValidationApp:
         image = frame = "—"
         if page is not None:
             path, index = page
-            paths = tuple(dict.fromkeys(path for record in self.records for path in self.record_scan_paths(record)))
+            paths = tuple(self.batch_scan_files())
             if path in paths:
                 image = f"{paths.index(path) + 1}/{len(paths)}"
             frame = f"{index + 1}/{self.current_image_pages}"
         percent = f"{zoom:.0%}" if zoom is not None else "—"
         self.scan_status.configure(text=f"Document {document}  ·  Image {image}  ·  Page {frame}  ·  Zoom {percent}")
 
+    def change_zoom(self, factor):
+        if self.rendered_zoom is None:
+            return
+        left, right = self.preview.xview()
+        top, bottom = self.preview.yview()
+        self.manual_zoom = self.rendered_zoom * factor
+        self.fit_selector.set(self.image_fit_label())
+        self.draw_document()
+        new_left, new_right = self.preview.xview()
+        new_top, new_bottom = self.preview.yview()
+        self.preview.xview_moveto((left + right - (new_right - new_left)) / 2)
+        self.preview.yview_moveto((top + bottom - (new_bottom - new_top)) / 2)
+
     def draw_document(self):
         self.preview.delete("all")
         self.scan_preview = None
+        self.rendered_zoom = None
         w, h = self.preview.winfo_width(), self.preview.winfo_height()
         page = self.scan_pages[self.page_index] if self.scan is not None else None
         saved = self.saved_rotations.get(rotation_key(*page), 0) if page else 0
@@ -1754,16 +1929,14 @@ class ValidationApp:
         self.rotate_button.configure(state="normal" if self.scan is not None else "disabled")
         self.fit_selector.configure(state="readonly" if self.scan is not None else "disabled")
         self.ruler_button.configure(state="normal" if self.scan is not None else "disabled")
-        if self.scan is None:
-            self.previous_scan_page.configure(state="disabled")
-            self.next_scan_page.configure(state="disabled")
-            self.first_tiff_frame.configure(state="disabled")
-            self.last_tiff_frame.configure(state="disabled")
+        available = self.scan is not None and w > 32 and h > 24
+        for control in (self.fit_width, self.fit_height, self.zoom_in, self.zoom_out):
+            control.configure(state="normal" if available else "disabled")
         self.rotation_menu.entryconfigure("Reset rotation", state="normal" if turns else "disabled")
         if self.legacy:
             self.rotation_menu.entryconfigure("Save page rotation",
                                               state="normal" if self.active and turns != saved else "disabled")
-        if self.scan is None or w <= 32 or h <= 24:
+        if not available:
             self.preview.configure(scrollregion=(0, 0, w, h))
             self.update_scan_status(page)
         if not self.records or self.position is None:
@@ -1775,12 +1948,24 @@ class ValidationApp:
                 font=("Segoe UI", 12),
             )
             return
-        if self.scan is not None and w > 32 and h > 24:
+        if available:
             fitted = rotate_image(self.scan, turns) if turns else self.scan.copy()
             image_width, image_height = fitted.size
             fit = self.review_preferences.image_fit
-            fitted.thumbnail((image_width if fit == "Fit height" else w - 32,
-                              image_height if fit == "Fit width" else h - 24))
+            fit_zoom = min(
+                1,
+                (w - 32) / image_width if fit != "Fit height" else 1,
+                (h - 24) / image_height if fit != "Fit width" else 1,
+            )
+            max_zoom = min(4, (MAX_PREVIEW_PIXELS / (image_width * image_height)) ** 0.5)
+            min_zoom = min(0.05, fit_zoom, max_zoom)
+            zoom = min(max_zoom, max(min_zoom, self.manual_zoom or fit_zoom))
+            self.rendered_zoom = zoom
+            self.zoom_in.configure(state="normal" if zoom < max_zoom else "disabled")
+            self.zoom_out.configure(state="normal" if zoom > min_zoom else "disabled")
+            size = (max(1, round(image_width * zoom)), max(1, round(image_height * zoom)))
+            if fitted.size != size:
+                fitted = fitted.resize(size, Image.Resampling.LANCZOS)
             self.update_scan_status(page, min(fitted.width / image_width, fitted.height / image_height))
             content_width = max(w, fitted.width + 32)
             content_height = max(h, fitted.height + 24)
@@ -1926,7 +2111,7 @@ class ValidationApp:
             acquire(batch_id, review_login={'username': username, 'password': password})
         return True
 
-    def show_document(self, position):
+    def show_document(self, position, *, scan_file=None):
         shared_draft = {}
         if self.active:
             self.workspace.select_document(self.batch_id, position)
@@ -1942,7 +2127,7 @@ class ValidationApp:
                 shared_draft = {key: value for key, value in draft.items() if key not in document_draft}
         self.position = position
         self.select_document_row()
-        self.render_record()
+        self.render_record(scan_file=scan_file)
         if self.active:
             record = next(
                 document

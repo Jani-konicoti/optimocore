@@ -52,11 +52,12 @@ def exercise():
         assert viewport.winfo_viewable() and app.preview.winfo_viewable() and app.scan_preview
         assert viewport.winfo_rootx() + viewport.winfo_width() < app.preview.winfo_rootx()
         assert viewport.yview()[1] < 1 and app.preview.winfo_width() >= 250
-        first_row = app.field_buttons[ids['REFERENCE']]
-        second_row = app.field_buttons[ids['BOX_NUMBER']]
-        box_label, = app.multi_editor.grid_slaves(row=3)
-        _, _, _, first_control_height = app.multi_editor.grid_bbox(0, 2, 2, 2)
-        assert second_row.winfo_y() - first_row.winfo_y() <= first_control_height + box_label.winfo_reqheight() + 4
+        reference = next(widget for widget in app.multi_editor.grid_slaves(row=2)
+                         if widget.grid_info()['column'] == 0)
+        assert reference.winfo_width() >= viewport.winfo_width() * 0.6
+        assert reference.cget('background') == '#fff0bf'
+        assert sum(button.winfo_y() + button.winfo_height() <= viewport.winfo_height()
+                   for button in app.field_buttons.values()) >= 9
 
         def check_scan_status(document):
             zoom = min(app.scan_preview.width() / app.scan.width, app.scan_preview.height() / app.scan.height)
@@ -97,6 +98,8 @@ def exercise():
         root.update()
         check_toolbar_layout(app)
         assert check_scan_status(1) > initial_zoom
+        assert sum(button.winfo_y() + button.winfo_height() <= viewport.winfo_height()
+                   for button in app.field_buttons.values()) >= 11
         app.root.geometry('900x620')
         root.update()
         check_toolbar_layout(app)

@@ -96,14 +96,14 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
                 assert app.page_index == 1 and app.last_tiff_frame.instate(('disabled',))
                 app.first_tiff_frame.invoke()
                 assert app.page_index == 0 and app.value.get() == '1234'
-            app.next_scan_page.invoke()
+            (app.next_scan if verify_grouped else app.next_scan_page).invoke()
             root.update()
             check_toolbar_layout(app)
             assert app.page_label.cget('text') == 'Page 2 of 2'
             assert ('Image 2/3  ·  Page 1/1' if verify_grouped else 'Image 1/2  ·  Page 2/2') in app.scan_status.cget('text')
             assert app.scan.getpixel((0, 0)) == second_page and app.next_scan_page.instate(('disabled',))
             assert app.position == 1 and app.value.get() == '1234'
-            app.previous_scan_page.invoke()
+            (app.previous_scan if verify_grouped else app.previous_scan_page).invoke()
             assert app.page_index == 0 and app.value.get() == '1234'
             app.review_tabs.select(app.thumbnail_tab)
             root.update()
