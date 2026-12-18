@@ -233,8 +233,10 @@ class ValidationApp:
         ttk.Separator(frame).pack(fill="x")
 
         content = ttk.Panedwindow(frame, orient="horizontal")
+        self.review_content = content
         content.pack(fill="both", expand=True, pady=4 if self.customer_review else 14)
         queue = ttk.Frame(content, padding=(0, 4, 16, 0))
+        self.queue_panel = queue
         if not self.customer_review:
             content.add(queue, weight=1)
         ttk.Label(queue, text="Batch queue", style="Section.TLabel").pack(
@@ -284,8 +286,6 @@ class ValidationApp:
         )
         self.import_files_button.pack(side="left", padx=(8, 0))
         self.import_pending = None
-        self.import_status = ttk.Label(queue, text="One TIFF per document; multi-page TIFFs stay together.", wraplength=380)
-        self.import_status.pack(anchor="w", pady=(0, 8))
         self.windows_ocr = tk.BooleanVar(master=root)
         self.ocr_checkbox = ttk.Checkbutton(
             import_controls, text="Windows OCR", variable=self.windows_ocr
@@ -439,8 +439,16 @@ class ValidationApp:
         ):
             self.review_toolbar.label_tool(control, control.cget("text"), icon=icon)
         self.review_toolbar.label_tool(self.fit_selector, "Scan fit")
+        # Both views own the entire review area. Keep the form and scan together
+        # inside Scan, so hiding them never rebuilds inputs or loses drafts.
+        self.review_tabs = ttk.Notebook(review)
+        self.review_tabs.pack(fill="both", expand=True)
+        self.scan_tab = ttk.Frame(self.review_tabs)
+        self.thumbnail_tab = ttk.Frame(self.review_tabs)
+        self.review_tabs.add(self.scan_tab, text="Scan")
+        self.review_tabs.add(self.thumbnail_tab, text="Thumbnails")
         if self.customer_review:
-            workspace_panel = ttk.Panedwindow(review, orient="horizontal")
+            workspace_panel = ttk.Panedwindow(self.scan_tab, orient="horizontal")
             workspace_panel.pack(fill="both", expand=True)
             form = ttk.Frame(workspace_panel, style="ReviewPaper.TFrame")
             self.review_split = workspace_panel
@@ -449,21 +457,16 @@ class ValidationApp:
             self.field_viewport = ReviewFormViewport(form)
             self.field_viewport.pack(fill="both", expand=True)
             workspace_panel.add(form, weight=0)
-            self.review_tabs = ttk.Notebook(workspace_panel)
-            workspace_panel.add(self.review_tabs, weight=1)
+            self.review_scan_panel = ttk.Frame(workspace_panel)
+            workspace_panel.add(self.review_scan_panel, weight=1)
             self.apply_field_position()
             workspace_panel.bind("<Configure>", self.restore_form_width)
             form.bind("<Configure>", self.restore_form_width)
             workspace_panel.bind("<ButtonPress-1>", self.begin_divider_drag)
             workspace_panel.bind("<ButtonRelease-1>", lambda _: self.run(self.save_form_width))
         else:
-            self.review_tabs = ttk.Notebook(review)
-            self.review_tabs.pack(fill="both", expand=True)
-        self.scan_tab = ttk.Frame(self.review_tabs)
-        self.thumbnail_tab = ttk.Frame(self.review_tabs)
-        self.review_tabs.add(self.scan_tab, text="Scan")
-        self.review_tabs.add(self.thumbnail_tab, text="Thumbnails")
-        self.review_tabs.bind("<<NotebookTabChanged>>", self.show_thumbnails)
+            self.review_scan_panel = self.scan_tab
+        self.review_tabs.bind("<<NotebookTabChanged>>", self.change_review_view)
         self.thumbnail_drag_hint = ttk.Label(
             self.thumbnail_tab, text="Drag a page onto another thumbnail to move it."
         )
@@ -498,7 +501,7 @@ class ValidationApp:
             self.thumbnail_grid, text="Open a batch to see its thumbnails."
         )
         self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
-        self.scan_viewport = ttk.Frame(self.scan_tab)
+        self.scan_viewport = ttk.Frame(self.review_scan_panel)
         self.scan_viewport.pack(fill="both", expand=True)
         self.ruler_hint = ttk.Label(self.scan_viewport, text="Click/drag or use Up/Down to move the ruler.")
         self.ruler_hint.grid(row=0, column=0, columnspan=2, sticky="w")
@@ -522,7 +525,7 @@ class ValidationApp:
         self.preview.bind("<Down>", lambda _: self.nudge_reading_ruler(1))
         self.preview.bind("<F5>", lambda _: self.jump_tiff_frame())
         self.preview.bind("<F8>", lambda _: self.jump_tiff_frame(last=True))
-        self.page_controls = ttk.Frame(self.scan_tab)
+        self.page_controls = ttk.Frame(self.review_scan_panel)
         self.page_label = ttk.Label(self.page_controls)
         self.page_label.pack(side="left")
         self.split_button = ttk.Button(
@@ -535,12 +538,13 @@ class ValidationApp:
 
         if self.customer_review:
             editor = self.field_viewport.editor
-            feedback = ttk.Frame(form)
-            feedback.pack(fill="x", pady=(4, 0))
         else:
-            editor = ttk.Frame(review, padding=(0, 14, 0, 0))
-            editor.pack(side="bottom", fill="x", before=self.review_tabs)
-            feedback = editor
+            editor = ttk.Frame(self.scan_tab, padding=(0, 14, 0, 0))
+            editor.pack(side="bottom", fill="x", before=self.scan_viewport)
+        # Feedback stays visible in either view, including a failed pause/export.
+        feedback = ttk.Frame(review)
+        feedback.pack(side="bottom", fill="x", before=self.review_tabs)
+        self.import_status = ttk.Label(feedback, wraplength=700)
         editor_style = "ReviewPaper.TFrame" if self.customer_review else "TFrame"
         self.single_editor = ttk.Frame(editor, style=editor_style)
         self.single_editor.pack(fill="x")
@@ -573,9 +577,8 @@ class ValidationApp:
         self.ocr_history_button = ttk.Button(
             feedback, text="Correction history", command=self.show_ocr_correction_history
         )
-        self.note = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
-        self.note.pack(anchor="w", pady=(8, 0))
-        self.field_message = ttk.Label(feedback, wraplength=300 if self.customer_review else 430)
+        self.note = ttk.Label(feedback, wraplength=800)
+        self.field_message = ttk.Label(feedback, wraplength=800)
 
         strip_style = "ReviewStrip.TLabel" if self.customer_review else "TLabel"
         self.scan_status = ttk.Label(frame, padding=(0, 4, 0, 0), style=strip_style)
@@ -603,8 +606,76 @@ class ValidationApp:
                 footer, text="Rerun OCR", command=self.start_ocr_rerun
             )
             self.rerun_ocr_button.pack(side="right", padx=(0, 6))
+        self.create_review_menus()
         self.refresh(batches=initial_batches)
         self.apply_field_font()
+
+    def create_review_menus(self):
+        self.menu_actions = {}
+        self.menubar = tk.Menu(self.root)
+        self.file_menu = tk.Menu(self.menubar, tearoff=False, postcommand=self.sync_review_menus)
+        self.tools_menu = tk.Menu(self.menubar, tearoff=False, postcommand=self.sync_review_menus)
+        self.menubar.add_cascade(label="File", underline=0, menu=self.file_menu)
+        self.menubar.add_cascade(label="Tools", underline=0, menu=self.tools_menu)
+        self.root.configure(menu=self.menubar)
+
+        def action(menu, label, control):
+            # Retain the existing controls as the one action/state source. This
+            # also preserves callers that invoke them during fixture acceptance.
+            control.pack_forget()
+            index = menu.index("end")
+            index = 0 if index is None else index + 1
+            self.menu_actions[label] = (menu, index, control)
+            menu.add_command(label=label, command=lambda: self.invoke_review_menu(label))
+
+        action(self.file_menu, "Open batch", self.open_button)
+        if self.legacy:
+            action(self.file_menu, "Choose job…", self.job_picker_button)
+            action(self.file_menu, "Reopen batch", self.reopen_button)
+        self.file_menu.add_separator()
+        action(self.file_menu, "Pause batch", self.pause_button)
+        action(self.file_menu, "Complete batch", self.finish_button)
+        if self.legacy:
+            action(self.file_menu, "Export PDFs", self.export_button)
+        self.file_menu.add_separator()
+        for label, control in (("Import TIFF Folder", self.import_button),
+                               ("Import TIFF Files", self.import_files_button),
+                               ("Import TIFFs by Barcode", self.barcode_import_button)):
+            action(self.file_menu, label, control)
+        action(self.tools_menu, "Review preferences…", self.preferences_button)
+        self.tools_menu.add_checkbutton(label="Windows OCR for imports", variable=self.windows_ocr)
+        self.ocr_checkbox.pack_forget()
+        if self.legacy:
+            action(self.tools_menu, "Rerun OCR", self.rerun_ocr_button)
+            action(self.tools_menu, "Batch correction history", self.batch_history_button)
+
+    def sync_review_menus(self):
+        for label, (menu, index, control) in self.menu_actions.items():
+            # The open/complete captions change with resume, review and error exit.
+            caption = control.cget("text") if label in ("Open batch", "Complete batch") else label
+            menu.entryconfigure(index, label=caption,
+                                state="disabled" if control.instate(("disabled",)) else "normal")
+        self.tools_menu.entryconfigure("Windows OCR for imports",
+                                      state="disabled" if self.import_pending else "normal")
+
+    def invoke_review_menu(self, label):
+        menu, index, control = self.menu_actions[label]
+        self.sync_review_menus()
+        if str(menu.entrycget(index, "state")) != "disabled":
+            control.invoke()
+        self.sync_review_menus()
+
+    def change_review_view(self, _=None):
+        if not self.customer_review:
+            thumbnails = self.review_tabs.select() == str(self.thumbnail_tab)
+            queue_visible = str(self.queue_panel) in self.review_content.panes()
+            if thumbnails and queue_visible:
+                self.queue_width = self.review_content.sashpos(0)
+                self.review_content.forget(self.queue_panel)
+            elif not thumbnails and not queue_visible:
+                self.review_content.insert(0, self.queue_panel, weight=1)
+                self.review_content.sashpos(0, self.queue_width)
+        self.show_thumbnails()
 
     def refresh_monitor(self, _=None):
         if self.tabs.select() == str(self.monitor):
@@ -614,13 +685,20 @@ class ValidationApp:
         try:
             action()
         except WorkflowError as error:
-            self.note.configure(text=str(error), foreground="#94252f")
+            self.set_note(text=str(error), foreground="#94252f")
             self.show_field_message(error.field_message)
         except sqlite3.Error:
-            self.note.configure(
+            self.set_note(
                 text="Could not access local storage. Try the action again.",
                 foreground="#94252f",
             )
+
+    def set_note(self, **options):
+        self.note.configure(**options)
+        if self.note.cget("text"):
+            self.note.pack(anchor="w", pady=(4, 0))
+        else:
+            self.note.pack_forget()
 
     def apply_field_font(self):
         # Apply per widget, so another review window keeps its own saved preference
@@ -689,7 +767,7 @@ class ValidationApp:
 
     def apply_field_position(self):
         right = self.review_preferences.field_position == "Right"
-        self.review_split.insert(0, self.review_tabs if right else self.review_form)
+        self.review_split.insert(0, self.review_scan_panel if right else self.review_form)
         if self.review_preferences.form_width is not None:
             self.review_split.update_idletasks()
             self.restore_form_width()
@@ -776,6 +854,7 @@ class ValidationApp:
         self.barcode_import_button.state(("disabled",))
         self.ocr_checkbox.state(("disabled",))
         self.import_status.configure(text="Importing TIFFs" + (" and running Windows OCR" if self.windows_ocr.get() else "") + "... Please wait.")
+        self.import_status.pack(anchor="w", pady=(4, 0))
         worker = ThreadPoolExecutor(max_workers=1)
         self.import_pending = worker.submit(importer, source, windows_ocr=self.windows_ocr.get(), **options)
         worker.shutdown(wait=False)
@@ -794,6 +873,7 @@ class ValidationApp:
             workspace = pending.result()
         except Exception as error:
             self.import_status.configure(text=f"Import failed: {error}. Choose files or a folder to retry.")
+            self.import_status.pack(anchor="w", pady=(4, 0))
             return
         # Creation has succeeded. Keep its ID visible even if opening review fails.
         self.import_status.configure(text=f"Imported batch {workspace.batch_id}. Opening review...")
@@ -911,13 +991,10 @@ class ValidationApp:
             self.export_button.configure(state="normal" if can_export else "disabled")
             can_reopen = can_export and any(self.has_ocr_mismatch(record) for record in self.records)
             self.reopen_button.configure(state="normal" if can_reopen else "disabled")
-            if can_reopen:
-                self.reopen_button.pack(side="left", padx=(8, 0))
-            else:
-                self.reopen_button.pack_forget()
             can_rerun = batch and (self.active or not batch["locked"]) and not self.ocr_rerun_pending
             self.rerun_ocr_button.configure(state="normal" if can_rerun else "disabled")
         self.render_record(message)
+        self.sync_review_menus()
 
     @staticmethod
     def reference_missing(record):
@@ -1025,7 +1102,8 @@ class ValidationApp:
             self.field_viewport.canvas.yview_moveto(0)
         self.update_ocr_choices(record, editable)
         if record and record.get("ocr_corrections"):
-            self.ocr_history_button.pack(anchor="w", pady=(8, 0), before=self.note)
+            self.ocr_history_button.pack(anchor="w", pady=(8, 0),
+                                         before=self.note if self.note.winfo_manager() else None)
         else:
             self.ocr_history_button.pack_forget()
         backward = "normal" if record and self.position != self.records[0]["position"] else "disabled"
@@ -1043,7 +1121,7 @@ class ValidationApp:
             note = ("Reviewed with reference missing. The reference is left blank." if approved else
                     "Reference missing. Approve as missing to review it blank, or pause for resolution.")
             color = "#94252f" if not approved else "#245946"
-        self.note.configure(text=note, foreground=color)
+        self.set_note(text=note, foreground=color)
         self.show_field_message("")
         self.update_scan_page_controls()
         self.update_thumbnail_selection()
@@ -1333,7 +1411,7 @@ class ValidationApp:
         self.thumbnail_images.pop(page, None)
         self.clear_thumbnails()
         self.draw_document()
-        self.note.configure(text="Page rotation saved to the working copy. Pause or complete to publish.",
+        self.set_note(text="Page rotation saved to the working copy. Pause or complete to publish.",
                             foreground="#36504a")
 
     def update_scan_page_controls(self):
@@ -1573,7 +1651,7 @@ class ValidationApp:
         self.update_thumbnail_selection()
         self.clear_thumbnails()
         self.show_thumbnails()
-        self.note.configure(
+        self.set_note(
             text="Page order saved to the working copy. Pause or complete to publish.",
             foreground="#245946",
         )
@@ -1691,17 +1769,14 @@ class ValidationApp:
         )
         if len(fields) < 2:
             self.multi_editor.pack_forget()
-            if self.customer_review:
-                self.single_editor.pack(fill="x")
-            else:
-                self.single_editor.pack(fill="x", before=self.note)
+            self.single_editor.pack(fill="x")
             return
         self.single_editor.pack_forget()
         if self.customer_review:
             self.multi_editor.pack(fill="x")
             self.multi_editor.columnconfigure(0, weight=1)
         else:
-            self.multi_editor.pack(fill="x", before=self.note)
+            self.multi_editor.pack(fill="x")
             self.multi_editor.columnconfigure(1, weight=1)
         heading = "Review fields" if any(field.get("batch_field") for field in fields) else "Document fields"
         if not self.customer_review or any(field.get("batch_field") for field in fields):
@@ -2161,7 +2236,7 @@ class ValidationApp:
         if isinstance(result, list):
             selected = LookupDialog(self.root, value, result).result
             if selected is None:
-                self.note.configure(
+                self.set_note(
                     text="Lookup canceled. No changes saved.", foreground="#36504a"
                 )
                 return False, ""
@@ -2185,7 +2260,7 @@ class ValidationApp:
                 parent=self.root,
             )
             if reason is None:
-                self.note.configure(text="Correction canceled. Reference unchanged.", foreground="#36504a")
+                self.set_note(text="Correction canceled. Reference unchanged.", foreground="#36504a")
                 return False, ""
             return True, self.workspace.confirm(
                 self.batch_id, self.position, value, correction_reason=reason, **options

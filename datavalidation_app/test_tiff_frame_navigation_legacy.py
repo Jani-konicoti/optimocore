@@ -12,6 +12,7 @@ from datavalidation_app.review_preferences import load_preferences
 from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_review_toolbar import check_toolbar_layout
+from datavalidation_app.test_review_workspace import check_view_round_trip, invoke
 from datavalidation_app.ui import ValidationApp
 
 
@@ -78,6 +79,8 @@ def exercise():
         check_frame(1, 1, 30)
         app.last_tiff_frame.invoke()
         check_frame(1, 3, 90)
+        check_view_round_trip(app)
+        check_frame(1, 3, 90)
         assert app.last_tiff_frame.instate(('disabled',))
         app.next_scan_page.invoke()
         check_frame(1, 3, 90)
@@ -102,7 +105,10 @@ def exercise():
         app.previous_scan.invoke()
         check_frame(1, 1, 30)
         assert fingerprint([batch_id], ROOT / '.local/documents/1001') == baseline
-        app.pause_button.invoke()
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        invoke(app, 'Pause batch')
+        assert not app.active and app.note.winfo_viewable()
     finally:
         root.destroy()
         assert fingerprint_source() == source

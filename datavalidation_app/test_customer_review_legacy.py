@@ -10,11 +10,12 @@ from pypdf import PdfReader
 
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
-from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.review_preferences import ReviewPreferences, ReviewPreferencesDialog, load_preferences
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_review_toolbar import check_toolbar_layout
+from datavalidation_app.test_review_workspace import check_view_round_trip, invoke
+from datavalidation_app.store import WorkflowError
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp, open_picked_review
 
@@ -71,6 +72,15 @@ def exercise():
         assert app.previous.instate(('disabled',)) and app.next.instate(('!disabled',))
         assert app.previous_scan_page.instate(('disabled',)) and app.next_scan_page.instate(('disabled',))
         app.field_inputs[ids['CONTACT_NAME']].set('Toolbar draft')
+        check_view_round_trip(app)
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        from PIL import ImageGrab
+        evidence = Path(__file__).resolve().parents[1] / '.local/evidence'
+        evidence.mkdir(parents=True, exist_ok=True)
+        ImageGrab.grab(window=app.root.winfo_id()).save(evidence / 'review-thumbnails-900x620.png')
+        app.review_tabs.select(app.scan_tab)
+        root.update()
         with TemporaryDirectory() as settings, patch(
             'datavalidation_app.review_preferences.PREFERENCES_PATH', Path(settings) / 'preferences.json'
         ):
@@ -135,7 +145,7 @@ def exercise():
             saved_width = load_preferences().form_width
             assert saved_width is not None and saved_width > sash
             assert split.sashpos(0) == saved_width
-            app.edit_review_preferences()
+            invoke(app, 'Review preferences…')
             assert load_preferences().field_position == 'Right'
             assert load_preferences().form_width == saved_width
             root.update()
@@ -153,6 +163,7 @@ def exercise():
         root.update()
         assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Temporary draft'
         assert app.preview.winfo_rootx() + app.preview.winfo_width() < viewport.winfo_rootx()
+        check_view_round_trip(app)
 
         last_button = app.field_buttons[ids['INTERNAL_CUSTOMER_ID']]
         last_button.event_generate('<FocusIn>')
@@ -199,7 +210,9 @@ def exercise():
         app.previous.invoke()
         assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Unsaved contact draft'
         assert values(app.workspace.request('published')) == initial
-        app.pause_button.invoke()
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        invoke(app, 'Pause batch')
         saved = values(workspace.request('published'))
         assert saved[0] == {name: (value, 0) for name, value in first_values.items()}
         assert saved[1] == initial[1]
@@ -214,14 +227,32 @@ def exercise():
         for name, value in second_values.items():
             confirm(name, value)
         assert app.finish_button.instate(('!disabled',))
-        app.finish_button.invoke()
+        invoke(app, 'Complete batch')
         final = values(workspace.request('published'))
         assert final[0] == saved[0]
         assert final[1] == {**saved[1], **{name: (value, 0) for name, value in second_values.items()}}
         monitor = LegacyMonitor()
         row, = monitor.batches('DONE', batch_search=str(batch_id))['batches']
         assert row['documents'] == 2
-        destination = export_batch(app.workspace)
+        app.review_tabs.select(app.thumbnail_tab)
+        root.update()
+        request = app.workspace.request
+
+        def interrupted_export(action, **options):
+            if action == 'record-export':
+                raise WorkflowError('Simulated export status failure')
+            return request(action, **options)
+
+        with patch.object(app.workspace, 'request', side_effect=interrupted_export):
+            invoke(app, 'Export PDFs')
+        assert 'SQL did not mark the batch exported' in app.note.cget('text')
+        assert app.note.winfo_viewable() and app.review_tabs.select() == str(app.thumbnail_tab)
+        assert workspace.request('published')['batch']['state'] == 'DONE'
+        destination = Path(__file__).resolve().parents[1] / '.local/legacy-pdf' / str(batch_id)
+        output = {path.name: path.read_bytes() for path in destination.iterdir()}
+        invoke(app, 'Export PDFs')
+        assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
+        assert {path.name: path.read_bytes() for path in destination.iterdir()} == output
         assert [len(PdfReader(file).pages) for file in sorted(destination.glob('*.pdf'))] == [1, 1]
         assert workspace.request('published')['batch']['state'] == 'EXPORTED'
         assert all(path.read_bytes() == data for path, data in scans.items())

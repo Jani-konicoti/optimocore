@@ -12,6 +12,7 @@ from PIL import Image
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.store import WorkflowError, Workspace
 from datavalidation_app.ui import ValidationApp
+from datavalidation_app.test_review_workspace import invoke
 
 
 class FileImportTest(unittest.TestCase):
@@ -41,7 +42,7 @@ class FileImportTest(unittest.TestCase):
             try:
                 app = ValidationApp(root, Workspace(Path(directory) / 'workspace.sqlite'))
                 with patch('datavalidation_app.ui.filedialog.askopenfilenames', return_value=()):
-                    app.import_files_button.invoke()
+                    invoke(app, 'Import TIFF Files')
                 self.assertIsNone(app.import_pending)
                 pending = Future()
                 pending.set_exception(WorkflowError('Unreadable TIFF'))

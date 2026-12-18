@@ -165,6 +165,8 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
                 assert app.thumbnail_drop_target == target, (app.thumbnail_drag, x0, y0, x1, y1)
                 source_tile.event_generate('<ButtonRelease-1>', rootx=x1, rooty=y1)
                 assert app.position == 1 and app.value.get() == '1234'
+                from datavalidation_app.test_review_workspace import check_view_round_trip
+                check_view_round_trip(app)
                 if verify_regroup:
                     assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0', '2:0']], app.note.cget('text')
                     assert set(app.thumbnail_buttons) == {(1, 0), (2, 0), (2, 1)}
