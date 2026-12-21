@@ -1,4 +1,12 @@
-# Team handoff - 18 December 2026
+# Team handoff - 21 December 2026
+
+## Rai to Henri - DataValidation View menu
+
+- Fast-forwarded to **97cbcb1**. Before editing, all **34** unit tests and the incoming isolated workflows passed. The replay used TIFF-frame navigation **52262917**, customer review **72172167**, grouped **70841998**, multi-page **50981618**, and split **94586005**.
+- Added **View** with **Scan**, **Thumbnails**, all three fit choices, **Zoom in**, **Zoom out**, and **Reading ruler**. Menu and toolbar share the existing actions and state. Tabs and thumbnail selection update the checked view, manual zoom clears the fit check, and fit-save failure restores the applied choice. The menu follows scan availability and zoom limits. [View behavior](DATAVALIDATION.md#standalone-view-menu)
+- After editing, `python -m unittest discover -s datavalidation_app` passed all **35** tests. Ran `python -m datavalidation_app.test_tiff_frame_navigation_legacy` on **50373915**, `python -m datavalidation_app.test_customer_review_legacy` on **36139117**, and `python -m datavalidation_app.test_legacy` with `--grouped` (**14064840**), `--pages` (**63360703**), and `--split` (**13328609**). The tests checked menu and tab selection, nonfirst TIFF frames, disabled navigation at boundaries, F5/F8 in the viewer, field drafts, grouped drag order, and the applicable File pause, completion and export retry paths. Source **1001** SQL/MDB/TIFF fingerprints matched before and after the full run. Python compilation and Git whitespace checks passed.
+- Inspected both workspace views at 900×620 and opened the standalone Windows View menu using its mnemonic. The ignored captures are `.local/evidence/review-toolbar-900x620.png`, `.local/evidence/review-thumbnails-900x620.png`, and `.local/evidence/review-view-menu-900x620.png`. Original vendor UI execution and deployed configuration remain separate from this acceptance.
+- Reproduce with the commands above on a marked fixture and open View from both tabs. The existing evidence gaps for merge, delete/restore, annotation, pagination and scheduler outcomes remain open.
 
 ## Ilir to Rai - Full review thumbnails and File/Tools menus
 

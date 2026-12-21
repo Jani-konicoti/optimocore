@@ -396,8 +396,9 @@ class ValidationApp:
                                          command=lambda: self.jump_tiff_frame(last=True))
         self.last_tiff_frame.pack(side="left", padx=(2, 0))
         fit_tools = self.review_toolbar.group()
-        self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=12)
-        self.fit_selector.set(self.review_preferences.image_fit)
+        self.image_fit_choice = tk.StringVar(master=self.root, value=self.review_preferences.image_fit)
+        self.fit_selector = ttk.Combobox(fit_tools, values=IMAGE_FITS, state="readonly", width=12,
+                                         textvariable=self.image_fit_choice)
         self.fit_selector.pack(side="left")
         self.fit_selector.bind("<<ComboboxSelected>>", lambda _: self.run(self.choose_image_fit))
         self.fit_width = ttk.Button(fit_tools, text="Fit width", state="disabled",
@@ -614,10 +615,26 @@ class ValidationApp:
         self.menu_actions = {}
         self.menubar = tk.Menu(self.root)
         self.file_menu = tk.Menu(self.menubar, tearoff=False, postcommand=self.sync_review_menus)
+        self.view_menu = tk.Menu(self.menubar, tearoff=False, postcommand=self.sync_view_image_actions)
         self.tools_menu = tk.Menu(self.menubar, tearoff=False, postcommand=self.sync_review_menus)
         self.menubar.add_cascade(label="File", underline=0, menu=self.file_menu)
+        self.menubar.add_cascade(label="View", underline=0, menu=self.view_menu)
         self.menubar.add_cascade(label="Tools", underline=0, menu=self.tools_menu)
         self.root.configure(menu=self.menubar)
+
+        self.review_view = tk.StringVar(master=self.root, value=self.review_tabs.select())
+        for label, tab in (("Scan", self.scan_tab), ("Thumbnails", self.thumbnail_tab)):
+            self.view_menu.add_radiobutton(label=label, underline=0, variable=self.review_view, value=str(tab),
+                                           command=lambda tab=tab: self.review_tabs.select(tab))
+        self.view_menu.add_separator()
+        for fit in IMAGE_FITS:
+            self.view_menu.add_radiobutton(label=fit, variable=self.image_fit_choice, value=fit,
+                                           command=lambda fit=fit: self.run(lambda: self.choose_image_fit(fit)))
+        self.view_menu.add_separator()
+        self.view_menu.add_command(label="Zoom in", command=self.zoom_in.invoke)
+        self.view_menu.add_command(label="Zoom out", command=self.zoom_out.invoke)
+        self.view_menu.add_checkbutton(label="Reading ruler", variable=self.ruler_visible,
+                                       command=self.toggle_reading_ruler)
 
         def action(menu, label, control):
             # Retain the existing controls as the one action/state source. This
@@ -665,9 +682,19 @@ class ValidationApp:
             control.invoke()
         self.sync_review_menus()
 
+    def sync_view_image_actions(self):
+        fit_state = "disabled" if self.fit_selector.instate(("disabled",)) else "normal"
+        for fit in IMAGE_FITS:
+            self.view_menu.entryconfigure(fit, state=fit_state)
+        for label, control in (("Zoom in", self.zoom_in), ("Zoom out", self.zoom_out),
+                               ("Reading ruler", self.ruler_button)):
+            self.view_menu.entryconfigure(label, state="disabled" if control.instate(("disabled",)) else "normal")
+
     def change_review_view(self, _=None):
+        selected = self.review_tabs.select()
+        self.review_view.set(selected)
         if not self.customer_review:
-            thumbnails = self.review_tabs.select() == str(self.thumbnail_tab)
+            thumbnails = selected == str(self.thumbnail_tab)
             queue_visible = str(self.queue_panel) in self.review_content.panes()
             if thumbnails and queue_visible:
                 self.queue_width = self.review_content.sashpos(0)
@@ -2012,6 +2039,7 @@ class ValidationApp:
             self.rotation_menu.entryconfigure("Save page rotation",
                                               state="normal" if self.active and turns != saved else "disabled")
         if not available:
+            self.sync_view_image_actions()
             self.preview.configure(scrollregion=(0, 0, w, h))
             self.update_scan_status(page)
         if not self.records or self.position is None:
@@ -2038,6 +2066,7 @@ class ValidationApp:
             self.rendered_zoom = zoom
             self.zoom_in.configure(state="normal" if zoom < max_zoom else "disabled")
             self.zoom_out.configure(state="normal" if zoom > min_zoom else "disabled")
+            self.sync_view_image_actions()
             size = (max(1, round(image_width * zoom)), max(1, round(image_height * zoom)))
             if fitted.size != size:
                 fitted = fitted.resize(size, Image.Resampling.LANCZOS)

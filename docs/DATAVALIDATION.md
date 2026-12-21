@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Standalone View menu
+
+**View** exposes the existing Scan and Thumbnails tabs, the three saved fit choices, temporary zoom, and the reading ruler. The active tab drives the menu selection, including when a thumbnail opens a page in Scan. The fit selector and menu share the displayed mode. A temporary zoom leaves the fit choices unselected, and choosing a fit again returns to automatic sizing. A failed preference save restores the displayed fit. The ruler shares the toolbar checkbox state and uses the same keyboard and drawing handler.
+
+The menu retains the selected document, TIFF frame, thumbnail order and unsaved field inputs when switching views. It mirrors the toolbar's image availability and zoom limits. The View menu is a standalone addition based on the existing actions and the recorded review workflow.
+
 ## Full review thumbnails and workflow menus — 18 December 2026
 
 The standalone **Scan** tab now owns the form and image pane; its **Thumbnails** sibling occupies the whole review workspace. In the ordinary queue layout the queue is temporarily removed while Thumbnails is selected and restored with its divider position on return. The customer form keeps the same widgets, field variables, side and saved width. Switching views does not navigate, reload fields or publish data. Choosing a tile still opens that tile's page; drag order uses the existing working Jet path.

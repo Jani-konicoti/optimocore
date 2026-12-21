@@ -6,8 +6,16 @@ from tkinter import Tk
 import unittest
 from unittest.mock import patch
 
+from PIL import Image
+
+from datavalidation_app.review_preferences import IMAGE_FITS, load_preferences
 from datavalidation_app.store import WorkflowError, Workspace
 from datavalidation_app.ui import ValidationApp
+
+
+def view_option_selected(app, label):
+    menu = app.view_menu
+    return app.root.getvar(menu.entrycget(label, 'variable')) == menu.entrycget(label, 'value')
 
 
 def check_view_round_trip(app):
@@ -22,8 +30,9 @@ def check_view_round_trip(app):
         width = app.review_split.sashpos(0)
     else:
         width = app.review_content.sashpos(0)
-    app.review_tabs.select(app.thumbnail_tab)
+    app.view_menu.invoke('Thumbnails')
     root.update()
+    assert view_option_selected(app, 'Thumbnails')
     assert app.thumbnail_tab.winfo_viewable()
     assert not app.preview.winfo_viewable()
     assert not app.single_editor.winfo_viewable() and not app.multi_editor.winfo_viewable()
@@ -34,8 +43,9 @@ def check_view_round_trip(app):
         assert not app.review_form.winfo_viewable()
     else:
         assert str(app.queue_panel) not in app.review_content.panes()
-    app.review_tabs.select(app.scan_tab)
+    app.view_menu.invoke('Scan')
     root.update()
+    assert view_option_selected(app, 'Scan')
     assert app.preview.winfo_viewable()
     assert (app.position, app.page_index, tuple(app.scan_pages), app.thumbnail_selection.get()) == page
     assert dict(app.field_inputs) == inputs
@@ -54,6 +64,81 @@ def invoke(app, label):
 
 
 class ReviewWorkspaceTest(unittest.TestCase):
+    def test_view_menu_tracks_tabs_fit_zoom_and_ruler(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            Image.new('RGB', (288, 224), 'white').save(folder / 'reference.tif')
+            with patch('datavalidation_app.ui.FIXTURE_IMAGES', folder), patch(
+                'datavalidation_app.review_preferences.PREFERENCES_PATH', folder / 'preferences.json'
+            ):
+                root = Tk()
+                try:
+                    app = ValidationApp(root, Workspace(folder / 'review.sqlite'))
+                    root.geometry('900x620')
+                    root.update()
+                    menu = app.view_menu
+                    self.assertEqual(str(app.menubar.entrycget('View', 'underline')), '0')
+                    image_actions = (*IMAGE_FITS, 'Zoom in', 'Zoom out', 'Reading ruler')
+                    for label in image_actions:
+                        self.assertEqual(str(menu.entrycget(label, 'state')), 'disabled')
+                        menu.invoke(label)
+                    self.assertFalse(app.ruler_visible.get())
+                    self.assertTrue(view_option_selected(app, 'Fit page'))
+                    self.assertTrue(view_option_selected(app, 'Scan'))
+                    invoke(app, 'Open batch')
+                    app.value.set('2468')
+                    app.review_tabs.select(app.thumbnail_tab)
+                    root.update()
+                    self.assertTrue(view_option_selected(app, 'Thumbnails'))
+                    menu.invoke('Scan')
+                    root.update()
+                    self.assertTrue(view_option_selected(app, 'Scan'))
+                    self.assertTrue(app.preview.winfo_viewable())
+
+                    menu.invoke('Fit width')
+                    self.assertTrue(view_option_selected(app, 'Fit width'))
+                    self.assertEqual(app.fit_selector.get(), 'Fit width')
+                    self.assertEqual(load_preferences().image_fit, 'Fit width')
+                    app.fit_height.invoke()
+                    self.assertTrue(view_option_selected(app, 'Fit height'))
+                    with patch('datavalidation_app.ui.save_preferences', side_effect=OSError('read-only settings')):
+                        menu.invoke('Fit page')
+                    self.assertTrue(view_option_selected(app, 'Fit height'))
+                    self.assertEqual(load_preferences().image_fit, 'Fit height')
+                    self.assertIn('Could not save review preferences.', app.note.cget('text'))
+
+                    for _ in range(24):
+                        menu.invoke('Zoom in')
+                    self.assertEqual(str(menu.entrycget('Zoom in', 'state')), 'disabled')
+                    self.assertFalse(any(view_option_selected(app, fit) for fit in IMAGE_FITS))
+                    self.assertEqual(app.fit_selector.get(), 'Manual zoom')
+                    for _ in range(24):
+                        menu.invoke('Zoom out')
+                    self.assertEqual(str(menu.entrycget('Zoom out', 'state')), 'disabled')
+                    self.assertEqual(load_preferences().image_fit, 'Fit height')
+                    menu.invoke('Fit height')
+                    self.assertTrue(view_option_selected(app, 'Fit height'))
+                    self.assertIsNone(app.manual_zoom)
+
+                    menu.invoke('Reading ruler')
+                    self.assertTrue(app.ruler_button.instate(('selected',)))
+                    self.assertTrue(app.preview.find_withtag('reading-ruler'))
+                    app.ruler_button.invoke()
+                    checked = root.getvar(menu.entrycget('Reading ruler', 'variable'))
+                    self.assertFalse(root.getboolean(checked))
+                    self.assertFalse(app.preview.find_withtag('reading-ruler'))
+                    self.assertTrue(app.previous.instate(('disabled',)))
+                    app.next.invoke()
+                    root.update()
+                    self.assertTrue(app.next.instate(('disabled',)))
+                    for label in image_actions:
+                        self.assertEqual(str(menu.entrycget(label, 'state')), 'disabled')
+                    app.previous.invoke()
+                    self.assertEqual(app.value.get(), '2468')
+                    self.assertEqual(app.workspace.documents(1001)[0]['value'], 'ABCD')
+                finally:
+                    root.destroy()
+
     def test_views_and_menu_pause_recovery(self):
         with TemporaryDirectory() as folder:
             root = Tk()

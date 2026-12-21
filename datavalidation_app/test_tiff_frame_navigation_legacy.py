@@ -52,16 +52,16 @@ def exercise():
         with TemporaryDirectory() as directory, patch(
             'datavalidation_app.review_preferences.PREFERENCES_PATH', Path(directory) / 'preferences.json'
         ):
-            app.fit_width.invoke()
+            app.view_menu.invoke('Fit width')
             width = app.scan_preview.width()
             assert width == app.preview.winfo_width() - 32
             assert load_preferences().image_fit == 'Fit width'
-            app.zoom_in.invoke()
+            app.view_menu.invoke('Zoom in')
             assert app.scan_preview.width() > width
             assert app.fit_selector.get() == 'Manual zoom'
             assert app.preview.xview()[1] - app.preview.xview()[0] < 1
             assert f'Zoom {app.rendered_zoom:.0%}' in app.scan_status.cget('text')
-            app.zoom_out.invoke()
+            app.view_menu.invoke('Zoom out')
             assert app.scan_preview.width() == width
             app.zoom_out.invoke()
             assert app.scan_preview.width() < width
@@ -69,7 +69,7 @@ def exercise():
             app.fit_width.invoke()
             assert app.scan_preview.width() == width
             assert app.fit_selector.get() == 'Fit width'
-            app.fit_height.invoke()
+            app.view_menu.invoke('Fit height')
             assert app.scan_preview.height() == app.preview.winfo_height() - 24
             assert load_preferences().image_fit == 'Fit height'
         check_frame(1, 1, 30)
