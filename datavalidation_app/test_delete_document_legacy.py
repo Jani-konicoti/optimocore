@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
+from datavalidation_app.monitor_explorer import BatchExplorer
 from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.test_legacy import check_export
 from datavalidation_app.test_monitor_legacy import ROOT, fingerprint_source
@@ -16,6 +17,52 @@ from datavalidation_app.ui import ValidationApp
 
 def states(workspace, action='read'):
     return [(doc['value'], doc['status'], doc['deleted']) for doc in workspace.request(action)['documents']]
+
+
+def check_monitor_deleted(root, monitor, actor):
+    workspace = LegacyWorkspace.create(dependent_list=True)
+    batch_id = workspace.batch_id
+    workspace.open_batch(batch_id)
+    fields = {field['name']: field['id'] for field in workspace.request('read')['documents'][1]['fields']}
+    for name, value in [('REFERENCE', '5678'), ('DOCUMENT_TYPE', 'Invoice'), ('DOCUMENT_SUBTYPE', 'Credit note')]:
+        workspace.confirm(batch_id, 2, value, field_id=fields[name])
+    workspace.set_document_deleted(batch_id, 2, 2, True)
+    workspace.pause(batch_id)
+
+    snapshot = monitor.batch_snapshot(batch_id)
+    assert [doc['deleted'] for doc in snapshot['documents']] == [False, True]
+    assert snapshot['batch']['editable_document_type']['id'] == fields['DOCUMENT_TYPE']
+    explorer = BatchExplorer(root, monitor, snapshot)
+    explorer.select_page(2, 0)
+    assert explorer.tree.item('d-2', 'text') == 'Document 2 · Deleted'
+    assert 'Deleted' in explorer.page_note.cget('text') and explorer.scan is not None
+    assert all(explorer.fields.set(row, 'status') == 'Deleted (99)' for row in explorer.fields.get_children())
+    assert explorer.edit_type_button.instate(('disabled',))
+    assert explorer.edit_subtype_button.instate(('disabled',))
+    with patch('datavalidation_app.monitor.EditFieldDialog') as dialog:
+        explorer.edit_document_type()
+        dialog.assert_not_called()
+
+    published = ROOT / '.local/legacy-validation' / str(batch_id) / 'Data.mdb'
+    digest = sha256(published.read_bytes()).digest()
+    version = snapshot['batch']['row_version']
+    expect_rejected(lambda: monitor.edit_field(batch_id, 2, fields['DOCUMENT_TYPE'], 'Other', version, *actor),
+                    'Restore the deleted document in DataValidation')
+    assert sha256(published.read_bytes()).digest() == digest
+    assert monitor.batch_snapshot(batch_id)['batch']['row_version'] == version
+
+    workspace.open_batch(batch_id)
+    workspace.set_document_deleted(batch_id, 2, 2, False)
+    workspace.pause(batch_id)
+    explorer.refresh()
+    explorer.select_page(2, 0)
+    assert explorer.tree.item('d-2', 'text') == 'Document 2'
+    assert explorer.edit_type_button.instate(('!disabled',))
+    fields = explorer.records[2]['fields']
+    assert [(field['value'], field['status']) for field in fields] == [
+        ('5678', 1), ('Invoice', 1), ('Credit note', 1)]
+    explorer.destroy()
+    print(f'PASS: Monitor labeled and refused edits to deleted document on {batch_id}, then restored edit eligibility.')
 
 
 def exercise():
@@ -100,6 +147,7 @@ def exercise():
         check_export(recovered)
         assert recovered.request('published')['batch']['state'] == 'EXPORTED'
         assert {path: sha256(path.read_bytes()).digest() for path in scans} == scans
+        check_monitor_deleted(root, monitor, actor)
     finally:
         root.destroy()
         assert fingerprint_source() == source, 'Source batch 1001 changed.'

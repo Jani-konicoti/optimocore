@@ -6,6 +6,7 @@ from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
+from datavalidation_app.test_review_workspace import invoke
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp
 
@@ -24,8 +25,10 @@ def exercise():
         root.deiconify()
         root.update()
         bottom = root.winfo_rooty() + root.winfo_height()
-        assert all(button.winfo_ismapped() and button.winfo_rooty() + button.winfo_height() <= bottom
-                   for button in [*app.field_buttons.values(), app.finish_button])
+        for button in app.field_buttons.values():
+            assert button.winfo_viewable() and button.winfo_rooty() + button.winfo_height() <= bottom
+        assert app.menubar.entrycget('File', 'menu') == str(app.file_menu)
+        assert str(app.file_menu.entrycget('Complete batch', 'state')) == 'disabled'
         fields = {field['name']: field for field in app.records[0]['fields']}
         assert fields['REFERENCE']['required']
         assert {name for name, field in fields.items() if not field['required']} == {
@@ -70,7 +73,7 @@ def exercise():
         app = ValidationApp(root, fresh, legacy=True)
         app.open_batch()
         assert app.finish_button.instate(('!disabled',))
-        app.finish()
+        invoke(app, 'Complete batch')
         assert fresh.request('published')['batch']['state'] == 'DONE'
         destination = export_batch(fresh)
         assert len(list(destination.glob('*.pdf'))) == 2

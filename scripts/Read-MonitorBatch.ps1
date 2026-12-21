@@ -267,6 +267,7 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
             $images = @($scanIds | ForEach-Object { $scanPaths[[string]$_] })
         }
         @{position=($index+1); document=$documentId; fields=$items; images=$images
+          deleted=($values.Status -contains 99)
           editable_document_subtype=$(if ($subtypes.Count) {
               @{id=[int]$documentType.child.IDField; options=$subtypes}
           })

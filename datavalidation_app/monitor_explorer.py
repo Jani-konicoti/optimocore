@@ -14,7 +14,7 @@ except ImportError:
 
 
 def stored_status(value):
-    return {0: 'Confirmed (0)', 1: 'Pending (1)', None: 'NULL'}.get(value, f'Stored ({value})')
+    return {0: 'Confirmed (0)', 1: 'Pending (1)', 99: 'Deleted (99)', None: 'NULL'}.get(value, f'Stored ({value})')
 
 
 def stored_value(value):
@@ -136,6 +136,7 @@ class BatchExplorer(ttk.Frame):
         self.pages = {}
         self.mapping_errors = {}
         self.current_document = None
+        self.records = {document['document']: document for document in snapshot['documents']}
         self.edit_button.configure(state='disabled')
         self.edit_type_button.configure(state='disabled')
         self.edit_subtype_button.configure(state='disabled')
@@ -144,7 +145,6 @@ class BatchExplorer(ttk.Frame):
         self.highlight = self.scan = self.preview_image = self.current_page = None
         self.fill_fields(self.fields, [])
         self.fill_fields(self.batch_fields, snapshot.get('batch_fields', []))
-        self.records = {document['document']: document for document in snapshot['documents']}
         for document in snapshot['documents']:
             identifier = document['document']
             try:
@@ -155,7 +155,7 @@ class BatchExplorer(ttk.Frame):
             self.pages[identifier] = pages
             node = f'd-{identifier}'
             self.nodes[node] = (identifier, None)
-            self.tree.insert('', 'end', iid=node, text=f'Document {identifier}', open=True,
+            self.tree.insert('', 'end', iid=node, text=self.document_title(document), open=True,
                              values=(f'{len(pages)} pages',))
             for index, (path, frame) in enumerate(pages):
                 page_node = f'p-{identifier}-{index}'
@@ -190,10 +190,16 @@ class BatchExplorer(ttk.Frame):
 
     def selected_field(self, rule_key, *, shared=False):
         rule = self.edit_rule(rule_key)
-        if not rule or (not shared and not self.current_document):
+        document = self.records.get(self.current_document)
+        if not rule or (not shared and (not document or document.get('deleted'))):
             return None
-        fields = self.snapshot.get('batch_fields', []) if shared else self.records[self.current_document]['fields']
+        fields = self.snapshot.get('batch_fields', []) if shared else document['fields']
         return next((field for field in fields if field['id'] == rule['id']), None)
+
+    @staticmethod
+    def document_title(document):
+        suffix = ' · Deleted' if document.get('deleted') else ''
+        return f"Document {document['document']}{suffix}"
 
     def edit_note(self, *, shared=False):
         rule_key = 'editable_batch_note' if shared else 'editable_note'
@@ -282,13 +288,14 @@ class BatchExplorer(ttk.Frame):
         self.scan = self.preview_image = self.current_page = None
         self.feedback.configure(text=self.mapping_errors.get(identifier, ''))
         self.preview_message = 'No scan pages are stored for this document.'
-        self.page_note.configure(text=f'Document {identifier} · no page')
+        title = self.document_title(document)
+        self.page_note.configure(text=f'{title} · no page')
         if pages:
             path, frame = pages[self.page_index]
             self.current_page = (path, frame)
             if self.highlight and self.highlight[0] != self.current_page:
                 self.highlight = None
-            self.page_note.configure(text=f'Document {identifier} · Page {self.page_index+1} of {len(pages)}')
+            self.page_note.configure(text=f'{title} · Page {self.page_index+1} of {len(pages)}')
             try:
                 if Image is None:
                     raise OSError('Pillow unavailable')

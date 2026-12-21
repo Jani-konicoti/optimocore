@@ -54,11 +54,23 @@ def exercise():
         current = workspace.request('read')['documents'][1]
         assert current['value'] == '' and current['status'] == 1
         assert current['fields'][0]['ocr_status'] == 2
+        workspace.set_document_deleted(workspace.batch_id, 2, 2, True)
+        removed = workspace.request('read')['documents'][1]
+        assert removed['deleted'] and removed['fields'][0]['ocr_status'] == 2
+        workspace.set_document_deleted(workspace.batch_id, 2, 2, False)
+        assert workspace.request('read')['documents'][1]['status'] == 1
+        app.refresh()
         must_reject(lambda: workspace.finish(workspace.batch_id), 'Confirm every document')
         app.approve_missing_button.invoke()
         assert app.documents.set('2', 'state') == 'Reviewed - reference missing'
         assert app.value.get() == '' and app.records[1]['status'] == 0
         assert app.finish_button.instate(('!disabled',))
+        workspace.set_document_deleted(workspace.batch_id, 2, 2, True)
+        removed = workspace.request('read')['documents'][1]
+        assert removed['deleted'] and removed['fields'][0]['ocr_status'] == 3
+        workspace.set_document_deleted(workspace.batch_id, 2, 2, False)
+        assert workspace.request('read')['documents'][1]['status'] == 0
+        app.refresh()
         must_reject(lambda: workspace.confirm(workspace.batch_id, 2, '1234'), 'Reference missing')
         app.show_document(1)
         assert app.value.get() == '9999'

@@ -1129,8 +1129,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             }
             if ($field.Name -ceq 'REFERENCE' -and $entries[0].OCRStatus -in 2,3 -and
                 ([string]$entries[0].FieldValue -cne '' -or
-                 ($entries[0].OCRStatus -eq 2 -and $entries[0].Status -ne 1) -or
-                 ($entries[0].OCRStatus -eq 3 -and $entries[0].Status -ne 0))) {
+                 ($entries[0].OCRStatus -eq 2 -and $entries[0].Status -notin 1,99) -or
+                 ($entries[0].OCRStatus -eq 3 -and $entries[0].Status -notin 0,99))) {
                 throw [ArgumentException]::new('The missing-reference review state is inconsistent.')
             }
             @{id=[int]$field.IDField; name=$field.Name; label=$field.Label; digits=[int]$field.MaxLength;
@@ -1152,7 +1152,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $childItem.options = @(if ($parentItem.status -eq 0 -and $parentItem.value -cin $parentItem.options) {
                 $dependentList.choices[$parentItem.value]
             })
-            if ($childItem.value -cnotin $childItem.options) { $childItem.status = 1 }
+            if ($childItem.status -ne 99 -and $childItem.value -cnotin $childItem.options) { $childItem.status = 1 }
         }
         $deletedFields = @($items | Where-Object { -not $_.batch_field -and $_.status -eq 99 }).Count
         $deleted = $deletedFields -gt 0

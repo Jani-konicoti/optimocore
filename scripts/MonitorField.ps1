@@ -100,6 +100,10 @@ function Set-MonitorField($Request, $Publication) {
             }
         }
     }
+    $documentRows = @(Read-Documents $published | Where-Object IDDoc -eq $Request.document)
+    if (-not $shared -and @($documentRows | Where-Object { $_.IDField -ne 0 -and $_.Status -eq 99 }).Count) {
+        throw [ArgumentException]::new('Restore the deleted document in DataValidation before editing it.')
+    }
     $field = Get-MonitorNoteField $batch $shared
     $documentType = $null
     $documentSubtype = $null
@@ -124,7 +128,6 @@ function Set-MonitorField($Request, $Publication) {
     } elseif (-not $documentSubtype -and -not (Test-PlainFixtureText $value $field.MaxLength)) {
         throw [ArgumentException]::new(('Enter required text on one line (maximum {0} characters).' -f $field.MaxLength))
     }
-    $documentRows = @(Read-Documents $published | Where-Object IDDoc -eq $Request.document)
     if ($documentSubtype) {
         $choices = @(Get-MonitorSubtypeChoices $documentSubtype $documentRows)
         if (-not $choices.Count) {

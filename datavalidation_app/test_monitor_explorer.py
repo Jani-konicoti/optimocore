@@ -42,10 +42,11 @@ class ExplorerTest(unittest.TestCase):
         self.assertEqual(document_scan_pages({'images': ['missing-scan.tif']}), [('missing-scan.tif', 0)])
         self.assertEqual(document_scan_pages({'images': []}), [])
 
-    def test_stored_values_and_unrecognized_statuses_are_not_revalidated(self):
+    def test_stored_values_and_statuses_are_not_revalidated(self):
         self.assertEqual(stored_status(0), 'Confirmed (0)')
         self.assertEqual(stored_status(1), 'Pending (1)')
-        self.assertEqual(stored_status(99), 'Stored (99)')
+        self.assertEqual(stored_status(99), 'Deleted (99)')
+        self.assertEqual(stored_status(42), 'Stored (42)')
         self.assertEqual(stored_status(None), 'NULL')
         self.assertEqual(stored_value('not a configured choice'), 'not a configured choice')
         self.assertEqual(stored_value(''), '(empty)')
