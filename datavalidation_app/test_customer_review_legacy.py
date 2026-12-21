@@ -95,7 +95,11 @@ def exercise():
         app.ruler_button.invoke()
         root.update()
         assert app.preview.find_withtag('reading-ruler')
-        app.rotation_menu.invoke('Rotate right')
+        original_size = app.scan.size
+        for control, turns in zip(app.rotation_buttons, (3, 1, 2), strict=True):
+            control.invoke()
+            assert app.preview_rotations[app.scan_pages[app.page_index]] == turns
+        assert app.scan.size == original_size
         root.update()
         assert app.scan_preview and app.field_inputs[ids['CONTACT_NAME']].get() == 'Toolbar draft'
         assert 'Document 1/2' in app.scan_status.cget('text') and 'Image 1/2' in app.scan_status.cget('text')

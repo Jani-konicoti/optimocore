@@ -1,5 +1,11 @@
 # DataValidation.exe findings
 
+## Last edited
+
+The hash-checked DataValidation 3.4.9.76 build (SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`) exposes the toolbar and menu handlers `0x06000317` and `0x0600031e` in retained REA form record `ev_7433488d5cd165e1b1c75f5fb2af378ccbb552da68dafd02425006eeb6e8a640`. The reconstructed handlers load the form's `IDUltimaImmagineCorretta` marker. The form assigns `RecordCorrente` to that marker in correction paths including `ForzaCampo` (`0x060002a7`) and `ConfermaCampo` (`0x060002a9`), and clears it during logout (`0x06000295`). These are static observations.
+
+Optimo tracks a stable document ID after a successful correction in the current review session. Invalid confirmation and canceled lookup leave it alone. The command uses the normal draft-preserving navigation, and a reopened review starts without a target. The marker is held in memory.
+
 ## Standalone View menu
 
 **View** exposes the existing Scan and Thumbnails tabs, the three saved fit choices, temporary zoom, and the reading ruler. The active tab drives the menu selection, including when a thumbnail opens a page in Scan. The fit selector and menu share the displayed mode. A temporary zoom leaves the fit choices unselected, and choosing a fit again returns to automatic sizing. A failed preference save restores the displayed fit. The ruler shares the toolbar checkbox state and uses the same keyboard and drawing handler.

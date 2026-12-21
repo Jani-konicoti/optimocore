@@ -50,7 +50,7 @@ def exercise():
         assert 'EXPORTED' in monitor.status_filter.cget('values')
         monitor.table.selection_set(batch_id)
         monitor.update_selection()
-        monitor.log_button.invoke()
+        monitor.batch_menu.invoke('Open export log')
         assert f'No export log exists for batch {batch_id}' in monitor.note.cget('text')
         assert monitor.log_window is None
 
@@ -73,14 +73,14 @@ def exercise():
         assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
         monitor.refresh_button.invoke()
         assert not monitor.table.exists(batch_id), 'Exported batch remained in DONE filter'
-        assert not monitor.table.selection() and monitor.log_button.instate(('disabled',))
+        assert not monitor.table.selection() and str(monitor.batch_menu.entrycget('Open export log', 'state')) == 'disabled'
         monitor.status.set('EXPORTED')
         monitor.refresh_button.invoke()
         assert monitor.table.set(batch_id, 'status') == 'EXPORTED'
         assert all(monitor.table.set(row, 'status') == 'EXPORTED' for row in monitor.table.get_children())
         monitor.table.selection_set(batch_id)
         monitor.update_selection()
-        monitor.log_button.invoke()
+        monitor.batch_menu.invoke('Open export log')
         assert monitor.log_window is not None
         log = json.loads(monitor.log_text.get('1.0', 'end-1c'))
         assert str(log['batch_id']) == batch_id and len(log['documents']) == 2
@@ -166,13 +166,13 @@ def exercise_filters(batch_id):
             if expected:
                 monitor.table.selection_set(batch_id)
                 monitor.update_selection()
-                assert monitor.log_button.instate(('!disabled',))
+                assert str(monitor.batch_menu.entrycget('Open export log', 'state')) != 'disabled'
             else:
                 assert monitor.note.cget('text') == '0 batches'
                 assert not monitor.table.selection()
-                assert monitor.log_button.instate(('disabled',))
+                assert str(monitor.batch_menu.entrycget('Open export log', 'state')) == 'disabled'
 
-        monitor.log_button.invoke()
+        monitor.batch_menu.invoke('Open export log')
         log = json.loads(monitor.log_text.get('1.0', 'end-1c'))
         assert str(log['batch_id']) == batch_id
         print(f'PASS: EXPORTED batch {batch_id} matched both filters, disappeared on either mismatch, and reopened its log.')
@@ -191,7 +191,7 @@ def exercise_filters(batch_id):
             if not expected:
                 assert monitor.note.cget('text') == '0 batches'
                 assert not monitor.table.selection()
-                assert monitor.log_button.instate(('disabled',))
+                assert str(monitor.batch_menu.entrycget('Open export log', 'state')) == 'disabled'
         monitor.status.set('DONE')
         monitor.refresh_button.invoke()
         assert not monitor.table.get_children()
@@ -260,7 +260,7 @@ def exercise_filters(batch_id):
                 target_page = paged.page
                 paged.table.selection_set(batch_id)
                 paged.update_selection()
-                paged.log_button.invoke()
+                paged.batch_menu.invoke('Open export log')
                 assert str(json.loads(paged.log_text.get('1.0', 'end-1c'))['batch_id']) == batch_id
             if paged.next_page.instate(('disabled',)):
                 break
@@ -299,7 +299,7 @@ def exercise_filters(batch_id):
             if batch_id in rows:
                 paged.table.selection_set(batch_id)
                 paged.update_selection()
-                paged.log_button.invoke()
+                paged.batch_menu.invoke('Open export log')
                 assert str(json.loads(paged.log_text.get('1.0', 'end-1c'))['batch_id']) == batch_id
             if offset + 2 < len(descending_rows):
                 paged.next_page.invoke()

@@ -29,9 +29,10 @@ def exercise():
         panel = MonitorPanel(root, monitor)
         panel.pack(fill='both', expand=True)
         root.update()
-        assert panel.storici_button.winfo_width() == panel.storici_button.winfo_reqwidth()
-        panel.storici_button.invoke()
+        assert panel.tools_menu.index('Storici') is not None
+        panel.tools_menu.invoke('Storici')
         view = panel.storici_view
+        assert panel.tabs.select() == str(view)
 
         def search(**values):
             for key, value in values.items():
@@ -49,6 +50,9 @@ def exercise():
         first = ('REA-BATCH-001', 'CAMBIA PRIORITA', tag, '2024-01-10T00:00:00', 'Ready, reviewed')
         second = ('REA-BATCH-001', 'CAMBIA PRIORITA', tag, '2024-01-11T23:59:59', '=Pending')
         assert rows == [first, second]
+        panel.tabs.select(panel.sessions_view)
+        panel.tabs.select(view)
+        assert view.filters['username'].get() == tag and len(view.table.get_children()) == 2
         assert len(monitor.storici(date_from='2024-01-12', username=tag)) == 1
         assert len(monitor.storici(date_to='2024-01-10', username=tag)) == 1
 

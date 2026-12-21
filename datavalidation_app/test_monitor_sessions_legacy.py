@@ -23,9 +23,10 @@ def exercise():
         panel.pack(fill='both', expand=True)
         before = fingerprint([], ROOT / '.local/documents/1001')
         root.update()
-        assert panel.sessions_button.winfo_width() == panel.sessions_button.winfo_reqwidth()
-        panel.sessions_button.invoke()
+        assert panel.tools_menu.index('Sessions') is not None
+        panel.tools_menu.invoke('Sessions')
         view = panel.sessions_view
+        assert panel.tabs.select() == str(view)
 
         def search(**values):
             for key, value in values.items():
@@ -40,6 +41,9 @@ def exercise():
             ('Review, first', tag, '2024-01-10T08:00:00', '2024-01-10T08:08:00', 'Sessions A', '480'),
             ('=Second', tag, '2024-01-11T23:59:00', '', 'Sessions A', '0'),
         ]
+        panel.tabs.select(panel.batches_tab)
+        panel.tabs.select(view)
+        assert view.filters['username'].get() == tag and len(view.table.get_children()) == 2
         with TemporaryDirectory(dir=ROOT / '.local/evidence') as folder:
             for selected in (False, True):
                 if selected:

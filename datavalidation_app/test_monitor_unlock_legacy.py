@@ -39,7 +39,7 @@ def exercise():
         panel.refresh()
         panel.table.selection_set(str(batch_id))
         panel.update_selection()
-        assert panel.unlock_button.instate(('disabled',))
+        assert str(panel.batch_menu.entrycget('Unlock batch', 'state')) == 'disabled'
         ready = panel.visible_batches[str(batch_id)]
         expect_rejected(lambda: monitor.unlock_batch(batch_id, ready['row_version'], *credentials), 'locked batch')
         expect_rejected(lambda: monitor.unlock_batch(1001, ready['row_version'], *credentials), 'disposable')
@@ -49,7 +49,7 @@ def exercise():
         unpublished = sha256(working.read_bytes()).digest()
         assert unpublished != original
         panel.refresh()
-        assert panel.unlock_button.instate(('!disabled',))
+        assert str(panel.batch_menu.entrycget('Unlock batch', 'state')) != 'disabled'
         held = panel.visible_batches[str(batch_id)]
         expect_rejected(lambda: monitor.unlock_batch(batch_id, ready['row_version'], *credentials), 'changed')
         expect_rejected(lambda: monitor.unlock_batch(batch_id, held['row_version'], denied, denied_password),
@@ -66,8 +66,8 @@ def exercise():
 
         root.update()
         with patch('datavalidation_app.monitor.UnlockDialog', SubmitUnlock):
-            panel.unlock_button.invoke()
-        assert panel.unlock_button.instate(('disabled',))
+            panel.batch_menu.invoke('Unlock batch')
+        assert str(panel.batch_menu.entrycget('Unlock batch', 'state')) == 'disabled'
         assert 'unlocked' in panel.note.cget('text')
         assert panel.table.set(str(batch_id), 'status') == 'IN_VALIDATION'
         assert sha256(published.read_bytes()).digest() == original

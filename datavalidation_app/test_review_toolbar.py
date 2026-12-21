@@ -15,10 +15,11 @@ from datavalidation_app.ui import ValidationApp
 
 def check_toolbar_layout(app):
     controls = (app.first_document, app.previous, app.next, app.last_document,
+                app.first_pending_button,
                 app.previous_scan, app.next_scan,
                 app.previous_scan_page, app.next_scan_page, app.first_tiff_frame, app.last_tiff_frame,
                 app.fit_selector, app.fit_width, app.fit_height, app.zoom_in, app.zoom_out,
-                app.rotate_button, app.ruler_button)
+                *app.rotation_buttons, app.rotate_button, app.ruler_button)
     band = app.review_toolbar
     left, top = band.winfo_rootx(), band.winfo_rooty()
     right, bottom = left + band.winfo_width(), top + band.winfo_height()
@@ -89,10 +90,12 @@ class ReviewToolbarTest(unittest.TestCase):
                     root.update()
                     self.assertTrue(app.first_document.instate(('disabled',)))
                     self.assertTrue(app.last_document.instate(('disabled',)))
+                    self.assertTrue(app.first_pending_button.instate(('disabled',)))
                     app.first_document.invoke()
                     app.last_document.invoke()
                     self.assertIsNone(app.position)
                     self.assertTrue(app.rotate_button.instate(('disabled',)))
+                    self.assertTrue(all(button.instate(('disabled',)) for button in app.rotation_buttons))
                     self.assertTrue(app.fit_selector.instate(('disabled',)))
                     self.assertTrue(app.previous_scan_page.instate(('disabled',)))
                     self.assertTrue(app.next_scan_page.instate(('disabled',)))

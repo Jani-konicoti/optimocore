@@ -91,6 +91,15 @@ function Set-MonitorField($Request, $Publication) {
         }
     }
     $shared = $Request.document -eq 0
+    if (-not $shared) {
+        $orders = Read-PageOrders $published
+        if ($orders[0]) {
+            $activeDocuments = @($orders[0].Split(';') | ForEach-Object { [int]($_ -split '=',2)[0] })
+            if ($Request.document -notin $activeDocuments) {
+                throw [ArgumentException]::new('Select a document in the published batch.')
+            }
+        }
+    }
     $field = Get-MonitorNoteField $batch $shared
     $documentType = $null
     $documentSubtype = $null

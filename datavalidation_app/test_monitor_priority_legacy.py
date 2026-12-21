@@ -41,7 +41,7 @@ def exercise():
         panel.refresh()
         panel.table.selection_set(str(batch_id))
         panel.update_selection()
-        assert panel.priority_button.instate(('!disabled',))
+        assert str(panel.batch_menu.entrycget('Change priority', 'state')) != 'disabled'
         initial = panel.visible_batches[str(batch_id)]
         assert initial['priority'] == 0
 
@@ -65,7 +65,7 @@ def exercise():
 
             root.update()
             with patch('datavalidation_app.monitor.PriorityDialog', SubmitPriority):
-                panel.priority_button.invoke()
+                panel.batch_menu.invoke('Change priority')
             assert panel.table.set(str(batch_id), 'priority') == '1', panel.note.cget('text')
             changed = panel.visible_batches[str(batch_id)]
             assert changed['row_version'] != initial['row_version']
@@ -74,7 +74,7 @@ def exercise():
             workspace.open_batch(batch_id)
             expect_rejected(lambda: monitor.set_priority(batch_id, 0, changed['row_version'], *credentials), 'locked')
             panel.refresh()
-            assert panel.priority_button.instate(('disabled',))
+            assert str(panel.batch_menu.entrycget('Change priority', 'state')) == 'disabled'
             workspace.pause(batch_id)
             paused = monitor.batches(batch_search=str(batch_id))['batches'][0]
             assert paused['sql_status'] == 'PAUSED'

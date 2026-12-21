@@ -256,6 +256,11 @@ class LegacyWorkspace:
         self.snapshot = self.request('read')
         return next(doc['position'] for doc in self.snapshot['documents'] if doc['document'] == result['document'])
 
+    def merge_document(self, batch_id, position, previous_groups):
+        self.require_batch(batch_id)
+        self.request('merge-document', position=position, previous_groups=previous_groups)
+        self.snapshot = None
+
     def save_page_rotation(self, batch_id, position, page, turns, previous):
         self.require_batch(batch_id)
         path, frame = page

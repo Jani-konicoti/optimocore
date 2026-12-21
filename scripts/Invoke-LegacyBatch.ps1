@@ -756,6 +756,7 @@ function Invoke-Batch($Request) {
         $listFields = if (-not $export) {
 @'
 , sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
+  CASE WHEN Note IN (@clone,@import,@ocrImport) THEN N'' ELSE COALESCE(Note,N'') END AS note,
   CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
       (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available,
   CONVERT(bit,CASE WHEN (LockUser<>N'' OR LockStation<>N'') AND
@@ -1094,16 +1095,18 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         Save-OcrRerun $Request.scans $scanPaths $rerunPath
         return @{}
     }
-    $savedGroups = if ($pageOrders[0]) { $pageOrders[0].Split(';') }
+    $savedGroups = @(if ($pageOrders[0]) { $pageOrders[0].Split(';') })
     $documentCount = if ($savedGroups) { @($savedGroups).Count } else { $initialDocuments }
-    if ($documentCount -lt $initialDocuments -or $batch.NDoc -gt $documentCount -or
-        ($data -eq $server -and $batch.NDoc -ne $documentCount) -or
-        ($rows.Count - $pageRows.Count - $batchRows.Count) -ne ($documentCount * $documentFields.Count)) {
+    # A saved grouping is the active document list. Merge keeps the retired
+    # field rows for scan identity, OCR history and stable document IDs.
+    if ($documentCount -lt 1 -or ($data -eq $server -and $batch.NDoc -ne $documentCount) -or
+        (-not $savedGroups -and
+         ($rows.Count - $pageRows.Count - $batchRows.Count) -ne ($documentCount * $documentFields.Count))) {
         throw [ArgumentException]::new('The fixture document count does not match its Jet fields.')
     }
     $documentIds = @{}
     $documents = @(foreach ($position in (1..$documentCount)) {
-        $encoded = if ($savedGroups) { $savedGroups[$position-1] -split '=',2 }
+        $encoded = @(if ($savedGroups) { $savedGroups[$position-1] -split '=',2 })
         $documentId = if (@($encoded).Count -eq 2) { [int]$encoded[0] } else { $position }
         if ($documentIds.ContainsKey($documentId)) { throw [ArgumentException]::new('The grouping repeats a document ID.') }
         $documentIds[$documentId] = $true
@@ -1189,7 +1192,9 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group);
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
-    $referenceErrors = @($rows | Where-Object { $_.FieldName -ceq 'REFERENCE' -and $_.Status -eq -1 }).Count
+    $referenceErrors = @($rows | Where-Object {
+        $documentIds.ContainsKey([int]$_.IDDoc) -and $_.FieldName -ceq 'REFERENCE' -and $_.Status -eq -1
+    }).Count
     switch ($Request.action) {
         'record-export' { return (Record-Export $batch $phase $documents) }
         'save-page-rotation' {
@@ -1217,20 +1222,41 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if ($previous -ne $Request.turns) { Write-ScanRotation $work $scanId $frame $Request.turns $previous }
             return @{}
         }
-        { $_ -in 'regroup-pages','split-document' } {
-            $groups = @($Request.groups)
-            if ([string]$pageOrders[0] -cne [string]$Request.previous_groups -or
-                $groups.Count -ne $documents.Count -or @($groups | Where-Object { -not $_ -or $_ -isnot [array] }).Count) {
-                throw [ArgumentException]::new('Reopen the batch if the grouping changed. Each document must keep at least one page.')
+        { $_ -in 'regroup-pages','split-document','merge-document' } {
+            if ([string]$pageOrders[0] -cne [string]$Request.previous_groups) {
+                throw [ArgumentException]::new('The grouping changed. Reopen the batch before changing documents.')
             }
+            $mergePosition = 0
+            if ($_ -eq 'merge-document') {
+                $mergePosition = $Request.position
+                if ($mergePosition -isnot [int] -or $mergePosition -lt 2 -or $mergePosition -gt $documents.Count) {
+                    throw [ArgumentException]::new('Choose a document with a previous document to merge into.')
+                }
+            }
+            $scanFrames = @{}
             Add-Type -AssemblyName System.Drawing
             $expected = @(foreach ($scanId in $scanPaths.Keys) {
                 $scan = [Drawing.Image]::FromFile($scanPaths[$scanId])
                 try {
                     $count = $scan.GetFrameCount([Drawing.Imaging.FrameDimension]::Page)
-                    for ($i = 0; $i -lt $count; $i++) { "${scanId}:$i" }
+                    $scanFrames[$scanId] = @(for ($i = 0; $i -lt $count; $i++) { "${scanId}:$i" })
+                    $scanFrames[$scanId]
                 } finally { $scan.Dispose() }
             })
+            $groups = @($Request.groups)
+            if ($mergePosition) {
+                # Read the current order from Jet, including batches with only
+                # per-document ordering. The caller supplies only the selection.
+                $groups = @(foreach ($document in $documents) {
+                    if ($document.page_group) { ,@($document.page_group); continue }
+                    $pages = @(foreach ($scanId in $document.scan_ids) { $scanFrames[[string]$scanId] })
+                    if ($document.page_order) { $pages = @($pages[$document.page_order]) }
+                    ,$pages
+                })
+            }
+            if ($groups.Count -ne $documents.Count -or @($groups | Where-Object { -not $_ -or $_ -isnot [array] }).Count) {
+                throw [ArgumentException]::new('Each document must keep at least one page.')
+            }
             $actual = @(foreach ($group in $groups) { $group })
             if ((($actual | Sort-Object) -join ',') -cne (($expected | Sort-Object) -join ',')) {
                 throw [ArgumentException]::new('The grouping must include every scan page exactly once.')
@@ -1243,13 +1269,17 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                     $at -ge $groups[$source.position-1].Count) {
                     throw [ArgumentException]::new('Choose a page after the first page to split the document.')
                 }
-                $split = @{document=1+($documents.document | Measure-Object -Maximum).Maximum;
+                $split = @{document=1+($rows.IDDoc | Measure-Object -Maximum).Maximum;
                            record=1+($rows.RecNum | Measure-Object -Maximum).Maximum;
                            sourceRecord=$source.recnum; sourceDocument=$source.document; fieldCount=$documentFields.Count}
             }
             $sections = @(for ($i=0; $i -lt $documents.Count; $i++) {
+                if ($mergePosition -and $i -eq ($mergePosition-1)) { continue }
                 $docId = $documents[$i].document
                 $pagesToSave = $groups[$i]
+                if ($mergePosition -and $i -eq ($mergePosition-2)) {
+                    $pagesToSave += $groups[$i+1]
+                }
                 if ($split -and $docId -eq $split.sourceDocument) {
                     '{0}={1}' -f $docId, ($pagesToSave[0..($at-1)] -join ',')
                     '{0}={1}' -f $split.document, ($pagesToSave[$at..($pagesToSave.Count-1)] -join ',')
@@ -1646,7 +1676,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','merge-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

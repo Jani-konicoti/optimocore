@@ -95,7 +95,6 @@ class AuditSearchPanel(ttk.Frame):
         self.note = ttk.Label(self, text=('Search all dates or enter a date range.' if source else
                                          'Choose a date range and search the session log.'))
         self.note.pack(anchor='w', pady=(8, 0))
-        self.filters['date_from'].focus_set()
 
     def update_export(self):
         label = 'Export selected as CSV' if self.table.selection() else 'Export results as CSV'

@@ -47,8 +47,8 @@ def exercise():
         assert panel.table.exists(str(batch_id)), panel.note.cget('text')
         panel.table.selection_set(str(batch_id))
         panel.update_selection()
-        assert panel.job_button.instate(('!disabled',))
-        panel.job_button.invoke()
+        assert str(panel.batch_menu.entrycget('Inspect job', 'state')) != 'disabled'
+        panel.batch_menu.invoke('Inspect job')
         assert panel.job_window and panel.job_window.winfo_exists(), panel.note.cget('text')
         panel.job_window.withdraw()
         root.update()

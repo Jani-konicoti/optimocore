@@ -390,9 +390,9 @@ def check_export(workspace):
 
 def exercise_split(workspace):
     from PIL import Image
+    from datavalidation_app.test_monitor_legacy import fingerprint_source
 
-    source = Path('.local/documents/1001/Data.mdb')
-    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    source = fingerprint_source()
     original = workspace.request('published')['documents']
     extra = Path(original[0]['images'][1])
     color = (103, 45, 133)
@@ -403,10 +403,21 @@ def exercise_split(workspace):
         app = ValidationApp(root, workspace, legacy=True)
         app.open_button.invoke()
         assert app.active and app.split_button.instate(('disabled',))
+        assert app.last_edited_button.instate(('disabled',))
         app.value.set('1234')
+        assert app.first_pending_button.instate(('!disabled',))
+        app.first_pending_button.invoke()
+        assert app.position == 1 and app.value.get() == '1234'
         app.confirm_button.invoke()
         app.next.invoke()
+        app.value.set('WXYZ')
+        app.confirm_button.invoke()
+        assert 'exactly four digits' in app.note.cget('text')
         app.value.set('5678')
+        app.last_edited_button.invoke()
+        assert app.position == 1 and app.value.get() == '1234'
+        app.next.invoke()
+        assert app.position == 2 and app.value.get() == '5678'
         app.previous.invoke()
         app.value.set('4321')
         app.review_tabs.select(app.thumbnail_tab)
@@ -427,6 +438,11 @@ def exercise_split(workspace):
         assert app.position == 3 and app.thumbnail_selection.get() == '3:0'
         assert app.last_document.instate(('disabled',))
         assert app.value.get() == '5678'
+        working = workspace.request('read')['documents']
+        app.first_pending_button.invoke()
+        assert app.position == 2 and app.records[1]['document'] == 3
+        assert app.thumbnail_selection.get() == '2:0' and app.value.get() == '4321'
+        assert workspace.request('read')['documents'] == working
         app.first_document.invoke()
         assert app.position == 1 and app.thumbnail_selection.get() == '1:0'
         assert app.first_document.instate(('disabled',))
@@ -434,10 +450,14 @@ def exercise_split(workspace):
         app.last_document.invoke()
         assert app.position == 3 and app.value.get() == '5678'
         app.confirm_button.invoke()
-        app.previous.invoke()
+        app.first_pending_button.invoke()
+        assert app.position == 2
         assert app.value.get() == '4321'
         app.value.set('2468')
         app.confirm_button.invoke()
+        assert app.first_pending_button.instate(('disabled',))
+        app.first_pending_button.invoke()
+        assert app.position == 2
         app.previous.invoke()
         assert app.value.get() == '4321'
         app.confirm_button.invoke()
@@ -452,6 +472,8 @@ def exercise_split(workspace):
         app = ValidationApp(root, LegacyWorkspace(workspace.batch_id), legacy=True)
         app.open_button.invoke()
         assert [doc['document'] for doc in app.records] == [1, 3, 2]
+        assert app.last_edited_button.instate(('disabled',))
+        assert app.first_pending_button.instate(('disabled',))
         app.finish_button.invoke()
         app.export_button.invoke()
         assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
@@ -460,7 +482,7 @@ def exercise_split(workspace):
         check_export(workspace)
     finally:
         root.destroy()
-    assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+    assert fingerprint_source() == source
     print(f'PASS: batch {workspace.batch_id} split at the selected thumbnail, kept all drafts, and exported three documents.')
 
 

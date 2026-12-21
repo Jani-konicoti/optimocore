@@ -240,9 +240,9 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
         if ($scanPaths.Values -ccontains $path) { continue }
         $scanPaths[$key] = $path
     }
-    $groups = if ($orders[0]) { @($orders[0].Split(';')) } else { @() }
-    $ids = if ($groups.Count) { @($groups | ForEach-Object { [int]($_ -split '=',2)[0] }) }
-           else { @($rows | Where-Object IDDoc -gt 0 | ForEach-Object { [int]$_.IDDoc } | Sort-Object -Unique) }
+    $groups = @(if ($orders[0]) { $orders[0].Split(';') })
+    $ids = @(if ($groups.Count) { $groups | ForEach-Object { [int]($_ -split '=',2)[0] } }
+             else { $rows | Where-Object IDDoc -gt 0 | ForEach-Object { [int]$_.IDDoc } | Sort-Object -Unique })
     $documentType = Get-MonitorDocumentTypeRule $batch
     $documents = @(for ($index=0; $index -lt $ids.Count; $index++) {
         $documentId = $ids[$index]

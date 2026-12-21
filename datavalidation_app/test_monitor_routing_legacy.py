@@ -61,7 +61,7 @@ def exercise():
         panel.refresh()
         panel.table.selection_set(str(batch_id))
         panel.update_selection()
-        assert panel.route_button.instate(('!disabled',))
+        assert str(panel.batch_menu.entrycget('Assign site/line', 'state')) != 'disabled'
 
         class SubmitRoute(RoutingDialog):
             def body(self, master):
@@ -78,7 +78,7 @@ def exercise():
         root.deiconify()
         root.update()
         with patch('datavalidation_app.monitor.RoutingDialog', SubmitRoute):
-            panel.route_button.invoke()
+            panel.batch_menu.invoke('Assign site/line')
         assigned = row()
         assert (assigned['site_line'], assigned['assignee'], assigned['sql_status']) == (line_a, user_a, 'READY')
         assert panel.table.set(str(batch_id), 'site_line') == line_a

@@ -89,7 +89,7 @@ def exercise():
         root.withdraw()
         try:
             panel = MonitorPanel(root, monitor)
-            panel.zip_intake_button.invoke()
+            panel.tools_menu.invoke('ZIP intake')
             panel.zip_intake_window.withdraw()
             view = panel.zip_intake_view
             view.refresh_button.invoke()

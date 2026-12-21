@@ -33,10 +33,10 @@ def exercise():
             panel.table.selection_set(str(selected))
             panel.update_selection()
             root.update()
-            assert panel.batch_history_button.instate(('!disabled',))
-            assert panel.batch_history_button.winfo_width() == panel.batch_history_button.winfo_reqwidth()
-            assert panel.sessions_button.winfo_width() == panel.sessions_button.winfo_reqwidth()
-            panel.batch_history_button.invoke()
+            assert str(panel.batch_menu.entrycget('Batch history', 'state')) != 'disabled'
+            assert panel.batch_menu.index('Batch history') is not None
+            assert panel.tools_menu.index('Sessions') is not None
+            panel.batch_menu.invoke('Batch history')
             root.update()
             window = panel.batch_history_window
             assert window.title().endswith(f'Batch {selected}')

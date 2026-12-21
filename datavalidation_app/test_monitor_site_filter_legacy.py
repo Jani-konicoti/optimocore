@@ -92,7 +92,7 @@ def exercise():
             assert panel.table.get_children() == (ids[0],)
             panel.table.selection_set(ids[0])
             panel.update_selection()
-            panel.log_button.invoke()
+            panel.batch_menu.invoke('Open export log')
             assert str(json.loads(panel.log_text.get('1.0', 'end-1c'))['batch_id']) == ids[0]
             panel.explore_button.invoke()
             assert panel.explorer_window.winfo_exists() and ids[0] in panel.explorer_window.title()

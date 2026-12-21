@@ -15,6 +15,14 @@ TOOL_ICONS = {
     "previous-document": (((13, 4), (7, 10), (13, 16)),),
     "next-document": (((7, 4), (13, 10), (7, 16)),),
     "last-document": (((6, 4), (12, 10), (6, 16)), ((14, 4), (14, 16))),
+    "first-needing-correction": (
+        ((5, 17), (5, 3), (12, 3), (16, 7), (16, 17), (5, 17)),
+        ((12, 3), (12, 7), (16, 7)), ((10, 8), (10, 11)), ((10, 13), (10, 14)),
+    ),
+    "last-edited": (
+        ((4, 16), (4, 3), (13, 3), (13, 6)), ((4, 16), (9, 16)),
+        ((8, 13), (15, 6), (17, 8), (10, 15), (8, 15), (8, 13)),
+    ),
     "previous-scan": (((12, 4), (6, 10), (12, 16), (12, 4)),),
     "next-scan": (((8, 4), (14, 10), (8, 16), (8, 4)),),
     "previous-page": (
@@ -50,8 +58,19 @@ TOOL_ICONS = {
         ((12, 12), (17, 17)), ((6, 8), (12, 8)),
     ),
     "rotate": (
+        ((5, 10), (6, 10)), ((9, 10), (10, 10)), ((13, 10), (14, 10)),
+    ),
+    "rotate-left": (
         ((4, 8), (6, 5), (10, 4), (14, 5), (16, 8), (16, 12), (13, 15), (9, 16), (6, 15)),
         ((4, 3), (4, 8), (9, 8)),
+    ),
+    "rotate-right": (
+        ((16, 8), (14, 5), (10, 4), (6, 5), (4, 8), (4, 12), (7, 15), (11, 16), (14, 15)),
+        ((16, 3), (16, 8), (11, 8)),
+    ),
+    "rotate-half": (
+        ((4, 10), (5, 6), (9, 4), (13, 5), (16, 8)), ((16, 3), (16, 8), (11, 8)),
+        ((16, 10), (15, 14), (11, 16), (7, 15), (4, 12)), ((4, 17), (4, 12), (9, 12)),
     ),
     "ruler": (
         ((3, 6), (17, 6), (17, 14), (3, 14), (3, 6)),
@@ -70,7 +89,7 @@ class ReviewToolbar(ttk.Frame):
         self.tooltip = None
         self.tooltip_target = None
         style = ttk.Style(self)
-        style.configure('ReviewIcon.TButton', padding=(5, 0))
+        style.configure('ReviewIcon.TButton', padding=(4, 0))
         style.configure('ReviewIcon.TMenubutton', padding=(3, 0))
         style.configure('ReviewIcon.TCheckbutton', padding=(2, 0))
         self.bind('<Configure>', self.arrange)
@@ -139,7 +158,7 @@ class ReviewToolbar(ttk.Frame):
         self.tooltip_target = None
 
     def group(self):
-        group = ttk.Frame(self, padding=(0, 0, 8, 0))
+        group = ttk.Frame(self, padding=(0, 0, 6, 0))
         self.groups.append(group)
         self.layout_key = None
         return group

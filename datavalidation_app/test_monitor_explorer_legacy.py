@@ -201,7 +201,7 @@ def exercise():
                 viewer = open_view(fields.batch_id)
                 assert viewer.snapshot['batch']['sql_state'] == 'EXPORTED'
                 browse(viewer)
-                panel.log_button.invoke()
+                panel.batch_menu.invoke('Open export log')
                 assert json.loads(panel.log_text.get('1.0', 'end-1c'))['batch_id'] == fields.batch_id
                 panel.log_window.destroy()
                 panel.status.set('DONE')

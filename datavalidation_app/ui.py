@@ -3,7 +3,7 @@ from dataclasses import replace
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tkinter import filedialog, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from datavalidation_app.legacy import AssignedReviewerRequired, CorrectionReasonRequired, LegacyWorkspace
 from datavalidation_app.ocr_import import (
@@ -179,6 +179,7 @@ class ValidationApp:
         self.page_index = self.page_count = 0
         self.current_image_pages = 0
         self.document_drafts = {}
+        self.last_edited_document = None
         self.thumbnail_buttons = {}
         self.thumbnail_images = {}
         self.thumbnail_drag = None
@@ -372,6 +373,16 @@ class ValidationApp:
             command=lambda: self.run(lambda: self.show_document(self.records[-1]["position"])),
         )
         self.last_document.pack(side="left", padx=(2, 0))
+        self.first_pending_button = ttk.Button(
+            document_tools, text="First needing correction", state="disabled",
+            command=lambda: self.run(self.go_to_first_pending),
+        )
+        self.first_pending_button.pack(side="left", padx=(2, 0))
+        self.last_edited_button = ttk.Button(
+            document_tools, text="Last edited", state="disabled",
+            command=lambda: self.run(self.go_to_last_edited),
+        )
+        self.last_edited_button.pack(side="left", padx=(2, 0))
         scan_tools = self.review_toolbar.group()
         self.previous_scan = ttk.Button(scan_tools, text="Previous scan file", state="disabled",
                                         command=lambda: self.run(lambda: self.move_scan_file(-1)))
@@ -412,7 +423,18 @@ class ValidationApp:
         for control in (self.fit_width, self.fit_height, self.zoom_in, self.zoom_out):
             control.pack(side="left", padx=(2, 0))
         rotation_tools = self.review_toolbar.group()
-        self.rotate_button = ttk.Menubutton(rotation_tools, text="Rotate scan", state="disabled")
+        self.rotation_buttons = []
+        for label, turns, icon in (
+            ("Rotate left", -1, "rotate-left"),
+            ("Rotate 180°", 2, "rotate-half"),
+            ("Rotate right", 1, "rotate-right"),
+        ):
+            button = ttk.Button(rotation_tools, text=label, state="disabled",
+                                command=lambda turns=turns: self.rotate_preview(turns))
+            button.pack(side="left", padx=(0, 2))
+            self.review_toolbar.label_tool(button, label, icon=icon)
+            self.rotation_buttons.append(button)
+        self.rotate_button = ttk.Menubutton(rotation_tools, text="Rotation options", state="disabled")
         self.rotation_menu = tk.Menu(self.rotate_button, tearoff=False)
         for label, turns in (("Rotate left", -1), ("Rotate right", 1), ("Rotate 180\u00b0", 2)):
             self.rotation_menu.add_command(label=label, command=lambda value=turns: self.rotate_preview(value))
@@ -431,6 +453,8 @@ class ValidationApp:
         for control, icon in (
             (self.first_document, "first-document"), (self.previous, "previous-document"),
             (self.next, "next-document"), (self.last_document, "last-document"),
+            (self.first_pending_button, "first-needing-correction"),
+            (self.last_edited_button, "last-edited"),
             (self.previous_scan, "previous-scan"), (self.next_scan, "next-scan"),
             (self.previous_scan_page, "previous-page"), (self.next_scan_page, "next-page"),
             (self.first_tiff_frame, "first-frame"), (self.last_tiff_frame, "last-frame"),
@@ -534,8 +558,13 @@ class ValidationApp:
             text="Split before this page",
             command=lambda: self.run(self.split_document),
         )
+        self.merge_button = ttk.Button(
+            self.page_controls, text="Merge with previous document", state="disabled",
+            command=lambda: self.run(self.merge_document),
+        )
         if self.legacy:
             self.split_button.pack(side="left", padx=12)
+            self.merge_button.pack(side="left")
 
         if self.customer_review:
             editor = self.field_viewport.editor
@@ -1139,6 +1168,12 @@ class ValidationApp:
         self.previous.configure(state=backward)
         self.next.configure(state=forward)
         self.last_document.configure(state=forward)
+        self.first_pending_button.configure(
+            state="normal" if self.first_pending_position() is not None else "disabled"
+        )
+        self.last_edited_button.configure(
+            state="normal" if self.active and self.last_edited_position() is not None else "disabled"
+        )
         note = preview_error or message
         color = "#94252f" if preview_error else "#245946"
         if not note and self.has_ocr_mismatch(record):
@@ -1442,7 +1477,9 @@ class ValidationApp:
                             foreground="#36504a")
 
     def update_scan_page_controls(self):
-        if self.page_count <= 1:
+        can_merge = self.legacy and self.active and self.scan is not None and self.position > 1
+        self.merge_button.configure(state="normal" if can_merge else "disabled")
+        if self.page_count <= 1 and not can_merge:
             self.page_controls.pack_forget()
         else:
             self.page_controls.pack(side="bottom", before=self.scan_viewport, fill="x", pady=(6, 0))
@@ -1718,6 +1755,32 @@ class ValidationApp:
         self.clear_thumbnails()
         self.refresh("Document split. Review and confirm the new document fields.")
         self.apply_field_draft(draft)
+
+    def merge_document(self):
+        if self.merge_button.instate(("disabled",)) or not self.active:
+            return
+        previous, source = self.records[self.position - 2:self.position]
+        grouping = self.workspace.snapshot["batch"]["grouping"]
+        page = self.scan_pages[self.page_index]
+        if not messagebox.askyesno(
+            "Merge with previous document",
+            f"Append document {source['position']} to document {previous['position']}? "
+            "The previous document keeps its fields. "
+            "Unsaved document fields on the appended document will be cleared.",
+            parent=self.root,
+        ):
+            return
+        draft = self.field_draft(source)
+        document_draft = self.document_field_draft(source, draft)
+        shared_draft = {key: value for key, value in draft.items() if key not in document_draft}
+        self.workspace.merge_document(self.batch_id, source["position"], grouping)
+        self.document_drafts.pop(source["document"], None)
+        destination_draft = self.document_drafts.pop(previous["document"], {})
+        self.position = previous["position"]
+        self.clear_thumbnails()
+        self.refresh("Documents merged in the working copy. Pause or complete to publish.")
+        self.show_scan_page(self.scan_pages.index(page))
+        self.apply_field_draft(destination_draft | shared_draft)
 
     def field_draft(self, record):
         inputs = self.field_inputs or {0: self.value}
@@ -2029,6 +2092,8 @@ class ValidationApp:
         saved = self.saved_rotations.get(rotation_key(*page), 0) if page else 0
         turns = self.preview_rotations.get(page, saved)
         self.rotate_button.configure(state="normal" if self.scan is not None else "disabled")
+        for control in self.rotation_buttons:
+            control.configure(state="normal" if self.scan is not None else "disabled")
         self.fit_selector.configure(state="readonly" if self.scan is not None else "disabled")
         self.ruler_button.configure(state="normal" if self.scan is not None else "disabled")
         available = self.scan is not None and w > 32 and h > 24
@@ -2171,6 +2236,7 @@ class ValidationApp:
 
     def show_batch(self, batch_id):
         self.document_drafts.clear()
+        self.last_edited_document = None
         self.clear_thumbnails()
         self.thumbnail_images.clear()
         if self.legacy or batch_id != self.batch_id:
@@ -2195,6 +2261,7 @@ class ValidationApp:
         mismatches = [record["position"] for record in self.records if self.has_ocr_mismatch(record)]
         if not self.acquire_review(self.workspace.reopen_batch, self.batch_id):
             return
+        self.last_edited_document = None
         if self.position not in mismatches:
             self.position = mismatches[0]
         if self.ocr_filter.get() == "Mismatch":
@@ -2244,6 +2311,28 @@ class ValidationApp:
     def move(self, delta):
         self.show_document(self.position + delta)
 
+    def first_pending_position(self):
+        return next((record["position"] for record in self.records if record["status"] == 1), None)
+
+    def go_to_first_pending(self):
+        position = self.first_pending_position()
+        # Reopening the current document would rebuild its field inputs.
+        if position is not None and position != self.position:
+            self.show_document(position)
+
+    def remember_edit(self):
+        document = next(record for record in self.records if record["position"] == self.position)
+        self.last_edited_document = document.get("document", self.position)
+
+    def last_edited_position(self):
+        return next((record["position"] for record in self.records
+                     if record.get("document", record["position"]) == self.last_edited_document), None)
+
+    def go_to_last_edited(self):
+        position = self.last_edited_position()
+        if self.active and position is not None and position != self.position:
+            self.show_document(position)
+
     def confirm(self):
         if self.confirm_button.instate(("!disabled",)):
             saved, field_message = self.confirm_value(self.value.get())
@@ -2270,14 +2359,16 @@ class ValidationApp:
                 )
                 return False, ""
             chosen = next(row for row in result if row["code"] == selected)
-            return self.confirm_with_ocr_reason(
+            saved, result = self.confirm_with_ocr_reason(
                 value,
                 selection=selected,
                 selection_box=chosen.get("box_code"),
                 selection_version=chosen.get("version"),
                 **options,
             )
-        return True, result
+        if saved:
+            self.remember_edit()
+        return saved, result
 
     def confirm_with_ocr_reason(self, value, **options):
         try:
@@ -2297,6 +2388,7 @@ class ValidationApp:
 
     def pause(self):
         self.workspace.pause(self.batch_id)
+        self.last_edited_document = None
         if self.legacy:
             self.preview_rotations.clear()
         self.document_drafts.clear()
@@ -2306,12 +2398,14 @@ class ValidationApp:
         if self.approve_missing_button.instate(('disabled',)):
             return
         self.workspace.approve_missing(self.batch_id, self.position)
+        self.remember_edit()
         record = next(document for document in self.records if document['position'] == self.position)
         self.document_drafts.pop(record.get('document', self.position), None)
         self.refresh('Reviewed with reference missing. The reference is left blank.')
 
     def finish(self):
         result = self.workspace.finish(self.batch_id)
+        self.last_edited_document = None
         if self.legacy:
             self.preview_rotations.clear()
         self.document_drafts.clear()
@@ -2326,6 +2420,7 @@ class ValidationApp:
         value = self.field_inputs[self.lookup_field_id].get()
         drafts = {key: field.get() for key, field in self.field_inputs.items() if key != self.lookup_field_id}
         self.workspace.mark_reference_error(self.batch_id, self.position, value)
+        self.remember_edit()
         self.refresh("Lookup error saved. Review the remaining fields before completing the batch.")
         self.apply_field_draft(drafts)
 

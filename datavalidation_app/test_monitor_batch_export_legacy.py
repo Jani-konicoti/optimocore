@@ -66,6 +66,7 @@ def check_published_split():
         panel.batch_search.insert(0, batch_id)
         panel.refresh()
         assert panel.table.get_children() == (batch_id,)
+        assert panel.table.set(batch_id, 'note') == ''
         check_grid_counts(panel, [batch_id], {batch_id: after})
         with TemporaryDirectory(dir=ROOT / '.local/evidence') as directory:
             result = export(panel, Path(directory) / 'split.csv')
@@ -101,7 +102,7 @@ def exercise():
         with TemporaryDirectory(dir=evidence) as folder:
             root = Tk()
             try:
-                root.geometry('800x680')
+                root.geometry('900x620')
                 panel = MonitorPanel(root, LegacyMonitor())
                 panel.pack(fill='both', expand=True)
                 root.update()
@@ -118,6 +119,19 @@ def exercise():
                 panel.page_size_selector.set('2')
                 panel.refresh()
                 assert panel.table.get_children() == tuple(ids[:2]), panel.note.cget('text')
+                assert panel.table.set(ids[0], 'note') == tag
+                root.update()
+                filter_controls = (panel.client_filter, panel.job_filter, panel.status_filter,
+                                   panel.site_line_filter, panel.batch_search, panel.date_from, panel.date_to)
+                assert len({control.winfo_rooty() for control in filter_controls}) == 1
+                for control in filter_controls:
+                    assert control.winfo_viewable() and control.winfo_width() >= control.winfo_reqwidth()
+                    assert control.winfo_rootx() + control.winfo_width() <= root.winfo_rootx() + 900
+                for column in ('status', 'priority', 'documents', 'pages', 'images'):
+                    x, _, width, _ = panel.table.bbox(ids[0], column)
+                    assert x >= 0 and x + width <= panel.table.winfo_width(), column
+                assert panel.tools_menu.index('Sessions') is not None
+                assert panel.tools_menu.index('Storici') is not None
                 assert panel.selection_totals.cget('text') == 'Select batches to see totals'
                 panel.table.selection_set(ids[:2])
                 root.update()
@@ -125,10 +139,10 @@ def exercise():
                 totals = f'2 batches selected · {documents} documents · {pages} pages · {images} images'
                 assert panel.selection_totals.cget('text') == totals
                 assert panel.selection_totals.winfo_width() == panel.selection_totals.winfo_reqwidth()
-                for button in (panel.explore_button, panel.log_button, panel.job_button, panel.status_history_button,
-                               panel.batch_history_button, panel.priority_button, panel.status_button,
-                               panel.unlock_button, panel.assign_button, panel.route_button):
-                    assert button.instate(('disabled',))
+                assert panel.explore_button.instate(('disabled',))
+                for action in ('Open export log', 'Inspect job', 'Status history', 'Batch history',
+                               'Change priority', 'Change status', 'Unlock batch', 'Assign reviewer', 'Assign site/line'):
+                    assert str(panel.batch_menu.entrycget(action, 'state')) == 'disabled'
                 with patch.object(panel.monitor, 'batch_snapshot') as snapshot:
                     panel.explore_batch()
                     snapshot.assert_not_called()
@@ -145,6 +159,9 @@ def exercise():
                 assert panel.selection_totals.cget('text') == (
                     f'1 batch selected · {documents} documents · {pages} pages · {images} images')
                 assert panel.explore_button.instate(('!disabled',))
+                assert str(panel.batch_menu.entrycget('Inspect job', 'state')) == 'normal'
+                priority_state = 'normal' if panel.visible_batches[ids[4]]['priority_available'] else 'disabled'
+                assert str(panel.batch_menu.entrycget('Change priority', 'state')) == priority_state
                 panel.job_filter.set('Unapplied edit')
 
                 directory = Path(folder)

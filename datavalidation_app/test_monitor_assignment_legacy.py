@@ -37,7 +37,7 @@ def exercise():
         monitor_panel.refresh()
         monitor_panel.table.selection_set(str(batch_id))
         monitor_panel.update_selection()
-        assert monitor_panel.assign_button.instate(('!disabled',))
+        assert str(monitor_panel.batch_menu.entrycget('Assign reviewer', 'state')) != 'disabled'
         original = monitor_panel.visible_batches[str(batch_id)]
         assert reviewer in monitor.reviewers(batch_id)
         expect_rejected(lambda: monitor.assign_batch(batch_id, reviewer, original['row_version'], reviewer, reviewer_password),
@@ -57,7 +57,7 @@ def exercise():
 
         root.update()
         with patch('datavalidation_app.monitor.AssigneeDialog', SubmitAssignment):
-            monitor_panel.assign_button.invoke()
+            monitor_panel.batch_menu.invoke('Assign reviewer')
         assert monitor_panel.table.set(str(batch_id), 'assignee') == reviewer
         assigned = monitor_panel.visible_batches[str(batch_id)]
         assert assigned['sql_status'] == original['sql_status'] == 'READY'

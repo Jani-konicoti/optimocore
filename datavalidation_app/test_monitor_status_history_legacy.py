@@ -49,9 +49,9 @@ def exercise():
             panel.table.selection_set(str(selected))
             panel.update_selection()
             root.update()
-            assert panel.status_history_button.instate(('!disabled',))
-            assert panel.status_history_button.winfo_width() == panel.status_history_button.winfo_reqwidth()
-            panel.status_history_button.invoke()
+            assert str(panel.batch_menu.entrycget('Status history', 'state')) != 'disabled'
+            assert panel.batch_menu.index('Status history') is not None
+            panel.batch_menu.invoke('Status history')
             root.update()
             return panel.status_history_window.winfo_children()[0].winfo_children()
 

@@ -45,7 +45,7 @@ def exercise():
         panel.refresh()
         panel.table.selection_set(str(batch_id))
         panel.update_selection()
-        assert panel.status_button.instate(('!disabled',))
+        assert str(panel.batch_menu.entrycget('Change status', 'state')) != 'disabled'
         initial = panel.visible_batches[str(batch_id)]
         assert initial['sql_status'] == 'READY'
         assert {row['name'] for row in monitor.job_definition(batch_id)['statuses']} == {'READY', 'PAUSED', 'DONE'}
@@ -80,7 +80,7 @@ def exercise():
         panel.table.selection_set(str(batch_id))
         root.update()
         with patch('datavalidation_app.monitor.StatusDialog', SubmitStatus):
-            panel.status_button.invoke()
+            panel.batch_menu.invoke('Change status')
         assert panel.table.set(str(batch_id), 'status') == 'PAUSED', panel.note.cget('text')
         paused = panel.visible_batches[str(batch_id)]
         assert monitor.set_status(batch_id, 'PAUSED', paused['row_version'], *actor) == {
