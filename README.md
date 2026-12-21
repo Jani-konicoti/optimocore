@@ -32,6 +32,8 @@ The compact review toolbar groups document, scan file and TIFF page navigation s
 
 In an active isolated SQL/Jet review, choose **Merge with previous document** below the scan to append the current document's pages to the previous one. Confirm the prompt, then review the combined document. The previous document keeps its fields and page order. The appended document's unsaved document fields are cleared, and the current page stays selected. Use **File → Pause batch** or **File → Complete batch** to publish the grouping. Run `python -m datavalidation_app.test_merge_document_legacy` to verify merge, recovery and PDF export.
 
+Choose **Delete document** below the scan to mark the current document deleted in the working copy. It stays in the list as **Deleted**, is skipped for completion and PDF export, and **Restore document** returns it to pending review. Run `python -m datavalidation_app.test_delete_document_legacy`.
+
 Use **First frame** or **Last frame** to jump to the lowest or highest TIFF frame number available in the current document for the displayed scan. **F5** and **F8** do the same when the scan viewer has focus. The frame actions stay within that TIFF when the document contains several scan files.
 
 Use **First needing correction** in the document toolbar to jump to the first pending document in review order. The action preserves drafts and is disabled when every document has been reviewed.

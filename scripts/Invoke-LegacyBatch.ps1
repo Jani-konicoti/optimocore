@@ -1121,8 +1121,10 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $entries = @($entries | Where-Object { $null -ne $_ })
             $referenceError = $demo -and $fill -and $entries.Count -eq 1 -and $field.Name -ceq 'REFERENCE' -and
                 $entries[0].Status -eq -1 -and $entries[0].FieldValue -cmatch '\A[0-9]{4}\z'
+            # Status 99 marks a deleted record, as in the original CancellazioneRecord.
             if ($entries.Count -ne 1 -or $entries[0].FieldName -cne $field.Name -or
-                ($entries[0].Status -notin 0,1 -and -not $referenceError)) {
+                ($entries[0].Status -notin 0,1 -and -not $referenceError -and
+                 -not ($entries[0].Status -eq 99 -and -not $field.BatchField))) {
                 throw [ArgumentException]::new('The Jet data does not match the expected document, field or image.')
             }
             if ($field.Name -ceq 'REFERENCE' -and $entries[0].OCRStatus -in 2,3 -and
@@ -1152,7 +1154,13 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             })
             if ($childItem.value -cnotin $childItem.options) { $childItem.status = 1 }
         }
-        $status = if ($items | Where-Object { $_.status -eq 1 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
+        $deletedFields = @($items | Where-Object { -not $_.batch_field -and $_.status -eq 99 }).Count
+        $deleted = $deletedFields -gt 0
+        if ($deleted -and $deletedFields -ne $documentFields.Count) {
+            throw [ArgumentException]::new('The deleted document has fields that are not marked deleted.')
+        }
+        $status = if ($deleted) { 99 }
+                  elseif ($items | Where-Object { $_.status -eq 1 -and ($_.required -or $_.value -cne '') }) { 1 } else { 0 }
         $ocrOutcome = if ($imported -and $documentId -le $initialDocuments) {
             $recognized = $items[0].ocr_value
             if ($recognized -cmatch '^[0-9]{4}$') { 'Prefilled' }
@@ -1187,7 +1195,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 $scan
             })
         }
-        @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; image=$images[0];
+        @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; deleted=$deleted; image=$images[0];
           images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group);
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
@@ -1195,8 +1203,45 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $referenceErrors = @($rows | Where-Object {
         $documentIds.ContainsKey([int]$_.IDDoc) -and $_.FieldName -ceq 'REFERENCE' -and $_.Status -eq -1
     }).Count
+    $activeDocuments = @($documents | Where-Object { -not $_.deleted })
+    $positionDocument = if ($Request.position -is [int]) { $documents | Where-Object position -eq $Request.position }
+    if (($positionDocument.deleted -and $Request.action -notin 'read','published','restore-document') -or
+        ($Request.action -in 'regroup-pages','split-document','merge-document' -and $activeDocuments.Count -ne $documents.Count)) {
+        throw [ArgumentException]::new('Restore the deleted document before changing it or regrouping pages.')
+    }
     switch ($Request.action) {
-        'record-export' { return (Record-Export $batch $phase $documents) }
+        'record-export' { return (Record-Export $batch $phase $activeDocuments) }
+        { $_ -in 'delete-document','restore-document' } {
+            $restore = $_ -eq 'restore-document'
+            $document = $positionDocument
+            if (-not $document -or $Request.document -isnot [int] -or $document.document -ne $Request.document -or
+                $document.deleted -ne $restore) {
+                throw [ArgumentException]::new('This document changed. Refresh the batch before deleting or restoring it.')
+            }
+            if (-not $restore -and $activeDocuments.Count -eq 1) {
+                throw [ArgumentException]::new('Keep at least one document in the batch.')
+            }
+            # Restore returns fields to pending review; an approved missing reference stays approved.
+            $jet = Open-Jet $work $true
+            try {
+                $cmd = $jet.CreateCommand()
+                $cmd.CommandText = if ($restore) {
+                    'UPDATE [Data] SET Status=IIF(OCRStatus=3,0,1),ModUser=? WHERE IDDoc=? AND RecNum=? AND IDField<>0 AND Status=99'
+                } else {
+                    'UPDATE [Data] SET Status=99,ModUser=? WHERE IDDoc=? AND RecNum=? AND IDField<>0 AND Status<>99'
+                }
+                $null = $cmd.Parameters.AddWithValue('user',$operator)
+                $null = $cmd.Parameters.AddWithValue('doc',[int]$document.document)
+                $null = $cmd.Parameters.AddWithValue('rec',[int]$document.recnum)
+                $tx = $jet.BeginTransaction()
+                $cmd.Transaction = $tx
+                try {
+                    if ($cmd.ExecuteNonQuery() -ne $documentFields.Count) { throw 'The document fields changed during the update.' }
+                    $tx.Commit()
+                } catch { $tx.Rollback(); throw } finally { $cmd.Dispose() }
+            } finally { $jet.Dispose() }
+            return @{}
+        }
         'save-page-rotation' {
             $document = $documents | Where-Object position -eq $Request.position
             $scanId = [string]$Request.scan_id
@@ -1321,9 +1366,9 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 Assert-LocalItem $importOcrFile
                 [IO.File]::ReadAllText($importOcrFile, [Text.Encoding]::UTF8)
             }
-            $confirmed = @($documents | Where-Object status -eq 0).Count
-            $next = $documents | Where-Object status -ne 0 | Select-Object -First 1
-            if (-not $next) { $next = $documents[-1] }
+            $confirmed = @($documents | Where-Object { $_.status -in 0,99 }).Count  # a deleted document needs no review
+            $next = $activeDocuments | Where-Object status -ne 0 | Select-Object -First 1
+            if (-not $next) { $next = $activeDocuments[-1] }
             return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; resumable=$unlockedActive;
@@ -1649,7 +1694,7 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             return @{field_message=$message}
         }
         { $_ -in 'pause','finish' } {
-            if ($_ -eq 'finish' -and ($documents | Where-Object status -ne 0)) {
+            if ($_ -eq 'finish' -and ($activeDocuments | Where-Object status -ne 0)) {
                 throw [ArgumentException]::new('Confirm every document before completing the batch.')
             }
             $withErrors = $_ -eq 'finish' -and $demo -and $referenceErrors -gt 0
@@ -1663,6 +1708,12 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
             $parameters = @{state=$state; owner=$operator; station=$station; id=$id; count=$documents.Count}
             $cmd = New-Command "UPDATE dbo.Batches SET Status=@state,NDoc=@count,LockUser=N'',LockStation=N'',ModDate=GETDATE(),ModUser=@owner,ModStation=@station WHERE IDBatch=@id" $parameters
             if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The review publication did not update exactly one batch.' }
+            # NDoc keeps every document like the original; NDocDel counts deleted ones where the schema has it.
+            $cmd = New-Command @'
+IF COL_LENGTH(N'dbo.Batches', N'NDocDel') IS NOT NULL
+    EXEC sp_executesql N'UPDATE dbo.Batches SET NDocDel=@deleted WHERE IDBatch=@id', N'@deleted int, @id nvarchar(50)', @deleted, @id;
+'@ @{deleted=($documents.Count - $activeDocuments.Count); id=[string]$id}
+            $null = $cmd.ExecuteNonQuery()
             return @{with_errors=[bool]$withErrors; sql_state=$state}
         }
         default { throw [ArgumentException]::new('Unknown legacy batch operation.') }
@@ -1676,7 +1727,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','merge-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

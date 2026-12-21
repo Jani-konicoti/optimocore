@@ -344,7 +344,7 @@ def check_export(workspace):
     from pypdf import PdfReader
 
     destination = OUTPUT_ROOT / str(workspace.batch_id)
-    documents = workspace.request('published')['documents']
+    documents = [doc for doc in workspace.request('published')['documents'] if not doc.get('deleted')]
     paths = sorted(destination.glob('*.pdf'))
     assert sorted(file.name for file in destination.iterdir()) == [
         *(f"document-{doc['position']:04d}.pdf" for doc in documents), 'export-log.json',

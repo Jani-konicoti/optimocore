@@ -261,6 +261,11 @@ class LegacyWorkspace:
         self.request('merge-document', position=position, previous_groups=previous_groups)
         self.snapshot = None
 
+    def set_document_deleted(self, batch_id, position, document, deleted):
+        self.require_batch(batch_id)
+        self.request('delete-document' if deleted else 'restore-document', position=position, document=document)
+        self.snapshot = None
+
     def save_page_rotation(self, batch_id, position, page, turns, previous):
         self.require_batch(batch_id)
         path, frame = page

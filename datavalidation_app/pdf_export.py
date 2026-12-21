@@ -19,9 +19,11 @@ OUTPUT_ROOT = Path(__file__).resolve().parents[1] / '.local' / 'legacy-pdf'
 def export_batch(workspace):
     published = workspace.request('published')
     batch = published['batch']
-    documents = published['documents']
+    total = len(published['documents'])
+    # Deleted documents stay in the batch but produce no PDF.
+    documents = [d for d in published['documents'] if not d.get('deleted')]
     if (batch['state'] not in ('DONE', 'EXPORTED') or batch['locked'] or not documents
-            or len(documents) != batch['total'] or any(d['status'] != 0 for d in documents)):
+            or total != batch['total'] or any(d['status'] != 0 for d in documents)):
         raise WorkflowError('Complete and unlock the batch before exporting its PDFs.')
 
     destination = OUTPUT_ROOT / str(int(batch['id']))

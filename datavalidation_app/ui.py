@@ -562,9 +562,14 @@ class ValidationApp:
             self.page_controls, text="Merge with previous document", state="disabled",
             command=lambda: self.run(self.merge_document),
         )
+        self.delete_button = ttk.Button(
+            self.page_controls, text="Delete document", state="disabled",
+            command=lambda: self.run(self.toggle_deleted),
+        )
         if self.legacy:
             self.split_button.pack(side="left", padx=12)
             self.merge_button.pack(side="left")
+            self.delete_button.pack(side="left", padx=(12, 0))
 
         if self.customer_review:
             editor = self.field_viewport.editor
@@ -1073,7 +1078,7 @@ class ValidationApp:
             if outcome == "Mismatch" and not mismatch:
                 continue
             key = str(document["position"])
-            review = "Confirmed" if document["status"] == 0 else "Pending"
+            review = "Deleted" if document.get("deleted") else "Confirmed" if document["status"] == 0 else "Pending"
             if document["status"] == 0 and any(field["status"] == -1 for field in document.get("fields", ())):
                 review = "Reviewed with error"
             if self.missing_approved(document):
@@ -1139,7 +1144,7 @@ class ValidationApp:
         )
         self.value.set(record["value"] if record else "")
         missing = self.reference_missing(record)
-        editable = record and self.active and not preview_error and not missing
+        editable = record and self.active and not preview_error and not missing and not record.get("deleted")
         self.entry.configure(state="normal" if editable else "readonly")
         self.confirm_button.configure(state="normal" if editable else "disabled")
         approved = self.missing_approved(record)
@@ -1477,9 +1482,15 @@ class ValidationApp:
                             foreground="#36504a")
 
     def update_scan_page_controls(self):
-        can_merge = self.legacy and self.active and self.scan is not None and self.position > 1
+        record = next((d for d in self.records if d["position"] == self.position), None)
+        deleted = bool(record and record.get("deleted"))
+        can_merge = (self.legacy and self.active and self.scan is not None and self.position > 1
+                     and not any(d.get("deleted") for d in self.records))
         self.merge_button.configure(state="normal" if can_merge else "disabled")
-        if self.page_count <= 1 and not can_merge:
+        can_delete = self.legacy and self.active and record is not None
+        self.delete_button.configure(text="Restore document" if deleted else "Delete document",
+                                     state="normal" if can_delete else "disabled")
+        if self.page_count <= 1 and not can_merge and not can_delete:
             self.page_controls.pack_forget()
         else:
             self.page_controls.pack(side="bottom", before=self.scan_viewport, fill="x", pady=(6, 0))
@@ -1781,6 +1792,25 @@ class ValidationApp:
         self.refresh("Documents merged in the working copy. Pause or complete to publish.")
         self.show_scan_page(self.scan_pages.index(page))
         self.apply_field_draft(destination_draft | shared_draft)
+
+    def toggle_deleted(self):
+        if self.delete_button.instate(("disabled",)) or not self.active:
+            return
+        record = next(d for d in self.records if d["position"] == self.position)
+        restore = bool(record.get("deleted"))
+        prompt = (f"Restore document {self.position}? Its fields return to pending review." if restore else
+                  f"Delete document {self.position}? It stays in the batch, is skipped for completion and PDF export, "
+                  "and can be restored. Unsaved document fields will be cleared.")
+        if not messagebox.askyesno("Restore document" if restore else "Delete document", prompt, parent=self.root):
+            return
+        draft = self.field_draft(record)
+        shared_draft = {key: value for key, value in draft.items()
+                        if key not in self.document_field_draft(record, draft)}
+        self.workspace.set_document_deleted(self.batch_id, self.position, record["document"], not restore)
+        self.document_drafts.pop(record["document"], None)
+        self.refresh("Document restored for review." if restore else
+                     "Document deleted in the working copy. Pause or complete to publish.")
+        self.apply_field_draft(shared_draft)
 
     def field_draft(self, record):
         inputs = self.field_inputs or {0: self.value}
