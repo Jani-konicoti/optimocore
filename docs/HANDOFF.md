@@ -1,4 +1,11 @@
-# Team handoff - 21 December 2026
+# Team handoff - 22 December 2026
+
+## Rai to Henri — Thumbnail keyboard replay and barcode intake to PDF
+
+- Fast-forwarded to **e5175a8**, which includes thumbnail checkpoint **f085131** and the existing optional-fields fix **d011264**. `test_optional_fields_legacy` passed at 900×620 through export on **75145476**, and `test_thumbnail_keyboard_legacy` passed on **80238787**. The first optional-fields attempt stopped during fixture startup before creating a batch. Both passing tests use the existing field layout and File menu.
+- Extended `python -m datavalidation_app.test_barcode_ocr_legacy` from intake through export on the existing synthetic reference job. It grouped supplied barcode results, ran Windows OCR, read the configured four-digit reference rule from Monitor, rejected an invalid value and early completion, reviewed both documents, reopened after pause, and completed and exported through File. On **89717816**, the two PDFs matched the grouped source frames, retry kept their hashes, and Monitor returned the expected confirmed values in an unlocked EXPORTED batch. Saved OCR results also replayed on **23631412**. Source **1001** fingerprints matched in these checks. An early run called the confirmation handler directly for the invalid-input case. The final test invokes the review button so it also checks the operator-facing rejection.
+- All **35** unit tests, Python compilation and Git whitespace checks passed. The native click-through reached the active grouped batch **34870856**, then the desktop covered and minimized its window. Activation and the retry on **25596947** were interrupted with `user input was detected in this window`. The real Windows popup remains unverified. Replay Shift+F10, Escape, Split, Merge, pause and reopen on a fresh `new-grouped` batch when the desktop is available.
+- **Checkpoint still needed.** Git did not have **06d97ba** or `docs/PARITY.md`. As soon as that checkpoint is available, merge it into the shared branch, read the parity priorities, run `python -m datavalidation_app.test_barcode_fields_legacy`, and open `--legacy-fixture new-barcode-fields`. Check both lengths, leading zeros, pending derived values and pause/reopen. Then connect that configured barcode rule to an intake and expected-output case if the checkpoint supports it. The current acceptance covers the standalone reference job. Vendor recognition, scripting and scheduled export still need their own evidence.
 
 ## Ilir to Rai — Keyboard thumbnail menu and focus after Split/Merge
 
