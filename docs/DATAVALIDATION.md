@@ -1,5 +1,53 @@
 # DataValidation.exe findings
 
+## Conditional barcode derivation (22 December 2026)
+
+Video 3 at **02:20** shows Application Setup's rule:
+`IF(LEN(BARCODECOMPLETO)=20;BARCODE=MID(BARCODECOMPLETO,3,17);BARCODE=BARCODECOMPLETO)`.
+The preprocessor also checks lengths 12 or 20. These are recorded configuration
+settings, not a runtime save demonstration. No audio was assessed in this review.
+
+The source executable was rehashed as SHA-256
+`bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID
+`d74808a9-03f2-4e3f-b101-c198aff91fa6`. Retained complete REA record
+`ev_f7328bfacc3b9e86a150dd78b7a1093016a7d5ee3c0ed7ad250fd68bfbee5dd2`
+anchors `ValoreCalcolato` (`0x060002f9`): LEN at IL 3820 and MID at IL 9394.
+`ElaboraScript` (`0x06000287`) calls the calculator and sets control text
+(e.g. IL 5576 / 5586). This pass reused the retained extraction after rehashing;
+it did not generate a new REA record.
+
+A control-only compiled probe returned `23456789012345679` for
+`MID(BARCODECOMPLETO,3,17)` with `00123456789012345679`. That is a **zero-based
+index 3** in this build, not Visual Basic Mid's usual one-based start. The
+12-character input `123456789012` returned an empty result for that standalone
+MID call. The full conditional assignment initially returned the 17-character
+result for the 20-character input and the unchanged 12-character input. Later
+undisplayed interpreter replays stalled; this is not reliable native application
+acceptance. `scripts/Test-BarcodeCalculation.ps1` separates the calculator from
+an optional `-Assignment` interpreter probe; run the latter with an external
+timeout. No SQL or Jet connection is supplied to this probe.
+
+`--legacy-fixture new-barcode-fields` creates two disposable synthetic scans,
+REFERENCE plus complete and derived barcode fields. The adapter accepts only the
+exact rule above and its supported document-field definitions. It never executes
+configured text. A complete barcode requires exactly 12 or 20 ASCII digits.
+Confirmation saves the source and calculated target in one working-Jet
+transaction, retaining leading zeros. A changed target becomes pending; an
+unchanged target keeps its previous review status. Confirm the target separately.
+The form refreshes the derived value without restoring an obsolete target draft,
+while preserving unrelated drafts. Pause/reopen and PDF export use existing
+publication, reviewer, lock and recovery paths.
+
+**Deliberate difference:** the compiled assignment changes a WinForms control
+without a Jet connection. The replacement durably stages the derived value as
+pending with source confirmation, rather than leaving it only in an unsaved UI
+control. This avoids losing derived output on pause and prevents silent approval
+of a changed value. The fixture's digit-length check replaces the demonstrated
+SETRIGHT/SETWRONG/EXITSCRIPT preprocessor for this rule. Neither generic script
+interpretation nor the complete customer job is implemented. Run
+`python -m datavalidation_app.test_barcode_fields_legacy` for the isolated workflow.
+
+
 ## Delete and restore a document
 
 **What the original Restore writes.** REA member evidence `ev_83ecbf4ec9451d4010ee94ed313081ceefcf4e84aab4d38cf20546189a0a0695` binds `ForService.frmMainDV` to DataValidation 3.4.9.76, SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. The raw bundle is ignored at `.local/evidence/restore-record-rea-2026-12.json`.

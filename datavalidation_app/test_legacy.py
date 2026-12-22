@@ -220,7 +220,14 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
         assert app.position == 2 and app.scan is not None and app.value.get() == 'WXYZ'
         if verify_pages and not verify_regroup:
             assert app.page_index == 0 and app.page_count == 1
-            assert app.page_controls.winfo_manager() == ''
+            # Single-page documents still expose Merge and Delete/Restore.
+            # TIFF boundary controls must remain disabled, not hide that row.
+            assert app.page_controls.winfo_manager() != ''
+            assert app.merge_button.instate(('!disabled',))
+            assert app.delete_button.instate(('!disabled',))
+            assert app.split_button.instate(('disabled',))
+            assert app.previous_scan_page.instate(('disabled',))
+            assert app.next_scan_page.instate(('disabled',))
         app.pause_button.invoke()
         check_published(workspace, 'PAUSED', False, [('1234', 0), ('WXYZ', 1)], sql_states)
         if verify_regroup:

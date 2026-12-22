@@ -315,6 +315,12 @@ UNION ALL
 SELECT @app,IDDocument,Serial+2,N'BATCH_NUMBER',N'Batch number',N'Synthetic shared number with zero padding',N'N',N'',1,1,1,3,N'M',N'',N'BATCH_NUMBER=PADL(BATCH_NUMBER,3,0)',N'',0,1,N''
 FROM dbo.Fields WHERE @withNumericCodes=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
+SELECT @app,IDDocument,Serial+1,N'BARCODECOMPLETO',N'Complete barcode',N'Synthetic 12 or 20 digit barcode',N'R',N'^([0-9]{12}|[0-9]{20})$',1,1,1,20,N'',N'',N'',N'IF(LEN(BARCODECOMPLETO)=20;BARCODE=MID(BARCODECOMPLETO,3,17);BARCODE=BARCODECOMPLETO)',1,0,N''
+FROM dbo.Fields WHERE @barcode=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
+SELECT @app,IDDocument,Serial+2,N'BARCODE',N'Derived barcode',N'Review the automatically derived barcode',N'S',N'',1,1,1,17,N'',N'',N'',N'',1,0,N''
+FROM dbo.Fields WHERE @barcode=1 AND IDApplication=2 AND Name=N'REFERENCE'
+UNION ALL
 SELECT @app,IDDocument,Serial+1,N'DOCUMENT_YEAR',N'Document year',N'Synthetic per-document year',N'D',N'YYYY',1,1,1,4,N'M',N'',N'',N'',1,0,N''
 FROM dbo.Fields WHERE @withCompactDates=1 AND IDApplication=2 AND Name=N'REFERENCE'
 UNION ALL
@@ -345,7 +351,7 @@ WHERE @customer=1 AND f.IDApplication=2 AND f.Name=N'REFERENCE';
 '@ @{
         app=$Application; oncheck=$onCheck; pre=$pre; post=$post; process=$Workflow.id;
         withPicker=$WithPicker; withFill=$withFill; withScript=$WithScript; withMultipleFields=$WithMultipleFields; withJobFields=$WithJobFields; withFieldScopes=$WithFieldScopes;
-        withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
+        barcode=[bool]$Workflow.barcode; withTextFields=$WithTextFields; withNumericFields=$WithNumericFields; withNumericCodes=$WithNumericCodes;
         withCompactDates=$WithCompactDates; required=(-not $WithOptionalFields); withDependentList=$WithDependentList;
         processName=$processName; sourceProcess=$defaultProcess; ready=$Workflow.ready;
         active=$Workflow.active; paused=$Workflow.paused; done=$Workflow.done;
@@ -355,7 +361,7 @@ WHERE @customer=1 AND f.IDApplication=2 AND f.Name=N'REFERENCE';
     $fieldIds = @(Read-Rows $cmd)
     $pairedFields = [int]$WithJobFields + [int]$WithFieldScopes + [int]$WithTextFields + [int]$WithNumericCodes + [int]$WithCompactDates + [int]$WithDependentList
     $expectedFields = 1 + [int]$WithMultipleFields + 2 * $pairedFields + [int]$WithNumericFields +
-                      [int][bool]$Workflow.demo + 14 * [int][bool]$Workflow.customer
+                      [int][bool]$Workflow.demo + 14 * [int][bool]$Workflow.customer + 2 * [int][bool]$Workflow.barcode
     if ($fieldIds.Count -ne $expectedFields) { throw 'Unexpected cloned field definitions.' }
     if ($WithNumericFields) {
         $numberField = $fieldIds | Where-Object Name -CEQ 'DOCUMENT_AMOUNT'
@@ -392,7 +398,7 @@ WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
                 $null = $cmd.Parameters.AddWithValue('field',[int]$box.IDField)
                 if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Expected one box field per copied document.' }
             }
-            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList -or $Workflow.customer) {
+            if ($WithJobFields -or $WithNumericFields -or $WithNumericCodes -or $WithCompactDates -or $WithDependentList -or $Workflow.customer -or $Workflow.barcode) {
                 foreach ($field in $fieldIds | Where-Object { $_.Name -cne 'REFERENCE' -and (-not $WithMultipleFields -or $_.Name -cne 'BOX_CODE') }) {
                     $cmd.Parameters.Clear()
                     $cmd.CommandText = if ($field.BatchField) {
@@ -801,7 +807,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $result.site_lines = @($lines | ForEach-Object { $_.name })
         return $result
     }
-    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review') {
+    if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review') {
         $demo = $Request.action -eq 'create-demo-review'
         $customer = $Request.action -eq 'create-customer-review'
         $grouped = $demo -or $Request.action -eq 'create-grouped'
@@ -826,6 +832,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
             Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $directory
         }
         if ($customer) { Write-CustomerReviewScans $directory }
+        if ($Request.action -eq 'create-barcode-fields') { Write-CustomerReviewScans $directory -Barcode }
         # New demonstration clones start pending even when the source retains
         # an earlier accepted edit. Only this newly copied Jet file is changed.
         $cloneData = Join-Path $directory 'Data.mdb'
@@ -850,7 +857,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $application = 2
         if ($Request.action -notin 'create','create-grouped') {
             $application = [int]$id
-            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]; demo=$demo; customer=$customer}
+            $workflow = @{id=[int]$newProcessId; ready=$states[0]; active=$states[1]; paused=$states[2]; done=$states[3]; demo=$demo; customer=$customer; barcode=($Request.action -eq 'create-barcode-fields')}
             New-ClonedDefinition $application (Join-Path $directory 'Data.mdb') $workflow `
                 ($Request.action -in 'create-scripted','create-hooks') ($Request.action -eq 'create-hooks') `
                 ($demo -or $Request.action -in 'create-picker','create-fill') ($demo -or $Request.action -in 'create-multi','create-fill') `
@@ -935,6 +942,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $dateFormats = @{}
     $numberFormats = @{}
     $setRightTargets = @{}
+    $barcodeTargets = @{}
     $fill = $fields[0].OnCheck -ceq $fillRule
     if ($fill -and ($fields.Count -lt 2 -or (-not $demo -and $fields.Count -ne 2) -or $fields[1].Name -cne 'BOX_CODE' -or
         $fields[0].PostProc -cne $fillMapping -or $fields[0].PreProc)) {
@@ -952,6 +960,21 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             }
             $customerLookupField = $field
         }
+        # Bounded visual-demo rule only. Never evaluate configured script text.
+        $barcodeRule = 'IF(LEN(BARCODECOMPLETO)=20;BARCODE=MID(BARCODECOMPLETO,3,17);BARCODE=BARCODECOMPLETO)'
+        $barcodeHook = $field.Name -ceq 'BARCODECOMPLETO' -and $field.PostProc -ceq $barcodeRule -and
+            $field.CharType -ceq 'R' -and $field.Picture -ceq '^([0-9]{12}|[0-9]{20})$' -and
+            $field.MaxLength -eq 20 -and $field.DocField -and -not $field.BatchField
+        if ($barcodeHook) {
+            $destination = @($fields | Where-Object Name -CEQ 'BARCODE')
+            if ($destination.Count -ne 1 -or $destination[0].CharType -cne 'S' -or
+                -not $destination[0].DocField -or $destination[0].BatchField -or
+                $destination[0].MaxLength -ne 17 -or $destination[0].PreProc -or $destination[0].PostProc -or
+                $destination[0].OnCheck) {
+                throw [ArgumentException]::new('The barcode rule requires one plain document BARCODE target.')
+            }
+            $barcodeTargets[$field.IDField] = [int]$destination[0].IDField
+        }
         $lookupHook = $customerLookupField -and $field.IDField -eq $customerLookupField.IDField
         $manualNumber = $field.CharType -ceq 'N' -and $field.Source -ceq 'M'
         $manualDate = $field.CharType -ceq 'D' -and $field.Source -ceq 'M'
@@ -961,7 +984,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $field.PreProc -ceq ('{0}=PADL({0},{1},0)' -f $field.Name,$field.FixedLength)
         if ($batch.IDApplication -eq 2 -or ($field.Source -and -not ($manualNumber -or $manualDate)) -or $field.CompiledSize -or
             ($field.OnCheck -and -not $lookupHook) -or ($field.PreProc -and -not $padNumber) -or
-            ($field.PostProc -and -not $manualNumber -and -not $lookupHook) -or
+            ($field.PostProc -and -not $manualNumber -and -not $lookupHook -and -not $barcodeHook) -or
             ($fields[0].OnCheck -and -not $fill)) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
         }
@@ -1025,6 +1048,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
                 $setRightTargets[$field.IDField] = $targets
             }
+        } elseif ($barcodeHook) {
+            # The exact digit-length rule above is validated before writes.
         } elseif ((-not $demo -and $fields.Count -ne 2) -or $field.Name -cne 'BOX_CODE' -or $field.BatchField -or
             $field.Picture -cne '^[0-9]{3}$' -or $field.CharType -ne 'R' -or $field.MaxLength -ne 3) {
             throw [ArgumentException]::new('This batch requires an unsupported additional field definition.')
@@ -1140,6 +1165,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 text_max_length=$(if ($field.CharType -ceq 'S') { [int]$field.MaxLength });
                 number_format=$numberFormats[$field.IDField];
                 setright_targets=$setRightTargets[$field.IDField];
+                barcode_target=$barcodeTargets[$field.IDField];
                 lookup_targets=$(if ($customerLookupField -and $field.IDField -eq $customerLookupField.IDField) {
                     @($customerLookupColumns.Keys | ForEach-Object { $name = $_; [int]($fields | Where-Object Name -CEQ $name).IDField }) });
                 value=[string]$entries[0].FieldValue; status=[int]$entries[0].Status
@@ -1586,6 +1612,10 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                     $textKind = if ($target.required) { 'required ' } else { '' }
                     return @{error=('Enter {0}text on one line (maximum {1} characters).' -f $textKind,$target.text_max_length); field_message=$message}
                 }
+            } elseif ($target.barcode_target) {
+                if (-not [regex]::IsMatch($value, '\A(?:[0-9]{12}|[0-9]{20})\z')) {
+                    return @{error='Enter a complete barcode of exactly 12 or 20 digits.'; field_message=$message}
+                }
             } elseif ($target.number_format) {
                 $format = $target.number_format
                 $pattern = '\A[0-9]+'
@@ -1657,6 +1687,17 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                     return @{error='The lookup row has an invalid box code. No fields were saved.'; field_message=$message}
                 }
                 $updates += @{field=$boxField; value=$boxValue; status=0}
+            }
+            if ($target.barcode_target) {
+                $destination = @($row.fields | Where-Object id -eq $target.barcode_target)
+                $derived = if ($value.Length -eq 20) { $value.Substring(3,17) } else { $value }
+                if ($destination.Count -ne 1 -or -not (Test-PlainFixtureText $derived $destination[0].text_max_length)) {
+                    return @{error='The derived barcode is invalid. No fields were saved.'; field_message=$message}
+                }
+                # Unlike the vendor's UI-only assignment, stage the value durably as
+                # pending. Changing a source must never silently approve new output.
+                $status = if ($destination[0].value -ceq $derived) { $destination[0].status } else { 1 }
+                $updates += @{field=$destination[0]; value=$derived; status=$status}
             }
             $destinations = if (-not $blankOptional) { $target.setright_targets }
             foreach ($destinationId in $destinations) {
@@ -1750,7 +1791,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

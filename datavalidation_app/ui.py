@@ -2014,6 +2014,8 @@ class ValidationApp:
                 label += " *"
             if field.get("batch_field"):
                 label += " (shared batch)"
+            if field.get("barcode_target"):
+                label += " (12 or 20 digits)"
             if field.get("date_format"):
                 label += f" ({field['date_format'].upper()})"
             if field.get("text_max_length") and not self.customer_review:
@@ -2155,10 +2157,15 @@ class ValidationApp:
             }
         )
         value = self.field_inputs[field_id].get()
-        targets = self.setright_targets[field_id] if value else ()
+        targets = list(self.setright_targets[field_id]) if value else []
+        record = next(record for record in self.records if record['position'] == self.position)
+        definition = next(field for field in record['fields'] if field['id'] == field_id)
+        derived_target = definition.get('barcode_target')
+        if derived_target:
+            targets.append(derived_target)
         options = {"field_id": field_id}
         if targets:
-            options["setright_drafts"] = {key: drafts[key] for key in targets if key != field_id}
+            options["setright_drafts"] = {key: drafts[key] for key in targets if key != field_id and key != derived_target}
         saved, field_message = self.confirm_value(value, **options)
         if not saved:
             (self.field_buttons or self.field_entries)[field_id].focus_set()
@@ -2168,6 +2175,8 @@ class ValidationApp:
             if fills_row
             else "Customer fields filled from the lookup and saved to the working copy."
             if filled and value
+            else "Complete barcode saved; review and confirm the derived barcode."
+            if derived_target
             else "Field saved to the working copy. Pause or complete to publish."
         )
         self.show_field_message(field_message or "")

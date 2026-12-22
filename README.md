@@ -79,6 +79,8 @@ Run `python -m datavalidation_app --legacy-fixture new-numeric-fields` to review
 
 Use `python -m datavalidation_app --legacy-fixture new-numeric-codes` for nine-digit document numbers and a shared batch number that pads `7` to `007`. Use `python -m datavalidation_app --legacy-fixture new-compact-dates` for a four-digit year on each document and a shared `DDMMYY` date such as `290224`. Monitor's **Inspect job** shows the configured formats.
 
+Use `python -m datavalidation_app --legacy-fixture new-barcode-fields` for the demo-inspired complete/derived barcode job. Confirm the 12- or 20-digit complete barcode shown on each synthetic scan; the related barcode fills automatically and stays pending for review if changed. Confirm the derived barcode and reference, then pause/reopen or complete and export. Leading zeros are preserved. Only this exact configured conditional rule is supported, not arbitrary scripts. Test with `python -m datavalidation_app.test_barcode_fields_legacy`. See [compatibility milestones](docs/PARITY.md) for the larger path toward matching the demonstrated workflows.
+
 Use `python -m datavalidation_app --legacy-fixture new-setright` to review related numeric fields together. Enter a nine-digit document number and a three-digit batch number before confirming the document number. That saves both values and leaves batch confirmation pending. Confirming the batch number can also save the current document's number. Pause or complete to publish the working values.
 
 

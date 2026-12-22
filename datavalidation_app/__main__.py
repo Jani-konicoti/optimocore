@@ -50,7 +50,7 @@ if __name__ == '__main__':
         not (args.legacy_fixture or args.export_pdf)
         or args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-picker', 'new-multi', 'new-fill',
                                    'new-grouped', 'new-fields', 'new-field-scopes', 'new-text-fields', 'new-numeric-fields',
-                                   'new-numeric-codes', 'new-compact-dates', 'new-setright', 'new-optional-fields',
+                                   'new-numeric-codes', 'new-compact-dates', 'new-setright', 'new-barcode-fields', 'new-optional-fields',
                                    'new-dependent-list', 'new-demo-review', 'new-customer-review')
     ):
         parser.error('Process options require a fixture batch ID or new-workflow.')
@@ -92,7 +92,7 @@ if __name__ == '__main__':
             print(f'Imported isolated legacy batch {workspace.batch_id}.', flush=True)
         elif args.legacy_fixture in ('new', 'new-scripted', 'new-hooks', 'new-workflow', 'new-picker', 'new-multi',
                                    'new-fill', 'new-grouped', 'new-fields', 'new-field-scopes', 'new-text-fields',
-                                   'new-numeric-fields', 'new-numeric-codes', 'new-compact-dates', 'new-setright',
+                                   'new-numeric-fields', 'new-numeric-codes', 'new-compact-dates', 'new-setright', 'new-barcode-fields',
                                    'new-optional-fields', 'new-dependent-list', 'new-demo-review', 'new-customer-review'):
             workspace = LegacyWorkspace.create(scripted=args.legacy_fixture == 'new-scripted',
                                                hooks=args.legacy_fixture == 'new-hooks',
@@ -107,6 +107,7 @@ if __name__ == '__main__':
                                                numeric_codes=args.legacy_fixture == 'new-numeric-codes',
                                                compact_dates=args.legacy_fixture == 'new-compact-dates',
                                                setright=args.legacy_fixture == 'new-setright',
+                                               barcode_fields=args.legacy_fixture == 'new-barcode-fields',
                                                optional_fields=args.legacy_fixture == 'new-optional-fields',
                                                dependent_list=args.legacy_fixture == 'new-dependent-list',
                                                demo_review=args.legacy_fixture == 'new-demo-review',
