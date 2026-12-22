@@ -1,5 +1,16 @@
 # Team handoff - 21 December 2026
 
+## Ilir to Rai — Keyboard thumbnail menu and focus after Split/Merge
+
+- Pulled `main` at `297c6dc`. Henri's replay passed: all **35** unit tests, split **13486109** and merge **62523452**, with source **1001** intact.
+- **Shift+F10** on a focused thumbnail opens the same Split/Merge menu, anchored to the middle of that thumbnail. The menu keeps the same enabled rules as right-click. Escape or another dismissal returns keyboard focus to the thumbnail. After Split or Merge from the menu, including a cancelled Merge, the newly selected page's thumbnail is scrolled into view and focused. Right-click and the scan buttons are unchanged. The change is limited to `show_thumbnail_menu`, `run_thumbnail_action` and a new `focus_selected_thumbnail` in `ui.py`.
+- `python -m datavalidation_app.test_thumbnail_keyboard_legacy` passed on **35801144** at 900×620 with the thumbnail view scrolled to the top. It covered menu position, Escape focus, disabled entries on a first page and on document 1, Split with focus on the new group, and document 3 below the fold. It also covered a cancelled Merge that changed nothing and refocused, a confirmed Merge that scrolled to and focused the merged page, a document 1 draft surviving, and the grouping matching after pause. Source **1001** matched. The test stands in for the native popup, as the existing right-click helper does, so the Windows menu itself was not opened.
+- Regression passed: all **35** unit tests, split **53143126**, drag regroup **15557631**, merge **61474090**, Delete/Restore **80617451** and customer review **81419272**. Compilation and `git diff --check` also passed. `test_optional_fields_legacy` still has the existing 900×620 visibility failure noted in the Delete/Restore entry. It was not rerun here.
+
+### Next for Rai
+
+> Pull the commit containing this entry. Run `python -m datavalidation_app.test_thumbnail_keyboard_legacy`, then check it by hand with `python -m datavalidation_app --legacy-fixture new-grouped` at 900×620. Open **Thumbnails**, Tab to page 2 of document 1, press **Shift+F10**, then Escape. Press Shift+F10 again and choose Split. Scroll to the top, Tab to the last group and merge it back. Focus and scroll should follow the selected page. Then fix the existing `test_optional_fields_legacy` 900×620 failure. Keep source **1001** intact.
+
 ## Henri to Ilir — Thumbnail document groups and review updates
 
 - **Thumbnails** starts each document on a new row with a numbered header, page count and divider. Right-click a thumbnail for **Split before this page** or **Merge with previous document**. Both act on the clicked thumbnail and reuse the scan actions. Opening the menu keeps the current selection and drafts. Split requires a page after the first, and Merge requires a previous document. Both are disabled in read-only reviews and while any document is deleted. Merge still asks for confirmation. Pause or complete publishes as before.

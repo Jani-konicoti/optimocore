@@ -1650,7 +1650,15 @@ class ValidationApp:
                 if self.legacy:
                     button.bind(
                         "<Button-3>",
-                        lambda event, doc=position, page=index: self.show_thumbnail_menu(event, doc, page),
+                        lambda event, doc=position, page=index: self.show_thumbnail_menu(
+                            event.widget, event.x_root, event.y_root, doc, page),
+                    )
+                    # Keyboard access, anchored to the focused thumbnail.
+                    button.bind(
+                        "<Shift-F10>",
+                        lambda event, doc=position, page=index: self.show_thumbnail_menu(
+                            event.widget, event.widget.winfo_rootx() + event.widget.winfo_width() // 2,
+                            event.widget.winfo_rooty() + event.widget.winfo_height() // 2, doc, page),
                     )
                 if self.legacy and len(frames) > 1:
                     button.bind(
@@ -1663,8 +1671,8 @@ class ValidationApp:
                     button.bind("<ButtonRelease-1>", self.end_thumbnail_drag)
             row += (len(frames) + columns - 1) // columns
 
-    def show_thumbnail_menu(self, event, position, index):
-        can_group = self.can_edit_grouping() and bool(event.widget.preview_image)
+    def show_thumbnail_menu(self, widget, x, y, position, index):
+        can_group = self.can_edit_grouping() and bool(widget.preview_image)
         for entry, eligible, action in (
             (0, index > 0, self.split_document),
             (1, position > 1, self.merge_document),
@@ -1676,14 +1684,30 @@ class ValidationApp:
                 ),
             )
         try:
-            self.thumbnail_menu.tk_popup(event.x_root, event.y_root)
+            self.thumbnail_menu.tk_popup(x, y)
         finally:
             self.thumbnail_menu.grab_release()
+        if widget.winfo_exists():
+            widget.focus_set()  # Escape or a dismissed menu returns focus to the thumbnail.
         return "break"
 
     def run_thumbnail_action(self, position, index, action):
         if self.can_edit_grouping() and self.open_thumbnail(position, index, show_scan=False):
             action()
+            self.focus_selected_thumbnail()
+
+    def focus_selected_thumbnail(self):
+        button = self.thumbnail_buttons.get((self.position, self.page_index))
+        if button is None:
+            return
+        canvas = self.thumbnail_grid.master
+        canvas.update_idletasks()
+        total = max(self.thumbnail_grid.winfo_height(), 1)
+        top, bottom = button.winfo_y(), button.winfo_y() + button.winfo_height()
+        first, last = (fraction * total for fraction in canvas.yview())
+        if top < first or bottom > last:
+            canvas.yview_moveto(max(0, min(top, bottom - canvas.winfo_height())) / total)
+        button.focus_set()
 
     def begin_thumbnail_drag(self, event, key):
         event.widget.focus_set()
