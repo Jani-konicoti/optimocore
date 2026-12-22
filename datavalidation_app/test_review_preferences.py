@@ -147,15 +147,16 @@ class ReviewPreferencesTest(unittest.TestCase):
                 root.update_idletasks()
                 app.review_tabs.select(app.thumbnail_tab)
                 app.show_thumbnails()
-                self.assertEqual(app.thumbnail_buttons[2, 0].grid_info()['column'], 1)
+                self.assertEqual(app.thumbnail_buttons[2, 0].grid_info()['row'], 3)
+                self.assertEqual(app.thumbnail_grid.columnconfigure(1, 'weight'), 1)
                 with patch('datavalidation_app.ui.ReviewPreferencesDialog') as dialog:
                     dialog.return_value.result = None
                     app.preferences_button.invoke()
                     self.assertFalse(settings.exists())
                     dialog.return_value.result = ReviewPreferences('Fit width', 1)
                     app.preferences_button.invoke()
-                self.assertEqual(app.thumbnail_buttons[2, 0].grid_info()['row'], 1)
                 self.assertEqual(app.thumbnail_buttons[2, 0].grid_info()['column'], 0)
+                self.assertEqual(app.thumbnail_grid.columnconfigure(1, 'weight'), 0)
 
                 scan = folder / 'tall.tif'
                 Image.new('RGB', (720, 1600), 'white').save(scan)

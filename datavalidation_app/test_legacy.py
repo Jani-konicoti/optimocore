@@ -151,6 +151,7 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
             if verify_grouped:
                 app.value.set('1234')
                 app.review_tabs.select(app.thumbnail_tab)
+                root.geometry('900x620')
                 root.deiconify()
                 root.update()
                 source_tile = app.thumbnail_buttons[1, 1]
@@ -159,7 +160,12 @@ def exercise(workspace, statuses=('READY', 'IN_VALIDATION', 'PAUSED', 'DONE'), *
                 x0 = source_tile.winfo_rootx() + source_tile.winfo_width() // 2
                 y0 = source_tile.winfo_rooty() + source_tile.winfo_height() // 2
                 x1 = target_tile.winfo_rootx() + target_tile.winfo_width() // 2
-                y1 = target_tile.winfo_rooty() + target_tile.winfo_height() // 2
+                canvas = app.thumbnail_grid.master
+                top = max(target_tile.winfo_rooty(), canvas.winfo_rooty())
+                bottom = min(target_tile.winfo_rooty() + target_tile.winfo_height(),
+                             canvas.winfo_rooty() + canvas.winfo_height())
+                assert top < bottom, (top, bottom)
+                y1 = (top + bottom) // 2
                 source_tile.event_generate('<ButtonPress-1>', rootx=x0, rooty=y0)
                 source_tile.event_generate('<Motion>', state=0x0100, rootx=x1, rooty=y1)
                 assert app.thumbnail_drop_target == target, (app.thumbnail_drag, x0, y0, x1, y1)
@@ -388,6 +394,18 @@ def check_export(workspace):
     print(f'PASS: batch {workspace.batch_id} has {len(paths)} matching PDFs and an export log. Retry kept their hashes.')
 
 
+def right_click_thumbnail(app, position, index):
+    app.review_tabs.select(app.thumbnail_tab)
+    app.root.update()
+    button = app.thumbnail_buttons[position, index]
+    assert button.winfo_viewable()
+    menu = app.thumbnail_menu
+    with patch.object(menu, 'tk_popup') as popup:
+        button.event_generate('<Button-3>', x=10, y=10)
+        popup.assert_called_once()
+    return menu
+
+
 def exercise_split(workspace):
     from PIL import Image
     from datavalidation_app.test_monitor_legacy import fingerprint_source
@@ -398,9 +416,9 @@ def exercise_split(workspace):
     color = (103, 45, 133)
     Image.new('RGB', (32, 48), color).save(extra)
     root = Tk()
-    root.withdraw()
     try:
         app = ValidationApp(root, workspace, legacy=True)
+        root.geometry('900x620')
         app.open_button.invoke()
         assert app.active and app.split_button.instate(('disabled',))
         assert app.last_edited_button.instate(('disabled',))
@@ -423,12 +441,18 @@ def exercise_split(workspace):
         app.review_tabs.select(app.thumbnail_tab)
         root.update()
         thumbnails = tuple(button.preview_image for button in app.thumbnail_buttons.values())
-        app.thumbnail_buttons[1, 1].invoke()
-        assert app.scan.getpixel((0, 0)) == color and app.split_button.instate(('!disabled',))
-        app.split_button.invoke()
-        app.review_tabs.select(app.thumbnail_tab)
+        first, second, next_doc = (app.thumbnail_buttons[key].grid_info() for key in ((1, 0), (1, 1), (2, 0)))
+        assert first['row'] == second['row'] < next_doc['row'] and next_doc['column'] == 0
+        menu = right_click_thumbnail(app, 1, 0)
+        assert menu.entrycget(0, 'state') == menu.entrycget(1, 'state') == 'disabled'
+        menu = right_click_thumbnail(app, 1, 1)
+        assert menu.entrycget(0, 'state') == 'normal' and menu.entrycget(1, 'state') == 'disabled'
+        assert app.position == 1 and app.page_index == 0 and app.value.get() == '4321'
+        menu.invoke(0)
         root.update()
+        assert app.review_tabs.select() == str(app.thumbnail_tab)
         assert tuple(button.preview_image for button in app.thumbnail_buttons.values()) == thumbnails
+        assert len({button.grid_info()['row'] for button in app.thumbnail_buttons.values()}) == 3
         assert [doc['document'] for doc in app.records] == [1, 3, 2], app.note.cget('text')
         assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0'], ['2:0']]
         assert [(doc['value'], doc['status']) for doc in app.records] == [('1234', 0), ('1234', 1), ('WXYZ', 1)]

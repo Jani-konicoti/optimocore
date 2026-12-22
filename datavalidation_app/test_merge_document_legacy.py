@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
-from datavalidation_app.test_legacy import check_export
+from datavalidation_app.test_legacy import check_export, right_click_thumbnail
 from datavalidation_app.test_monitor_legacy import ROOT, fingerprint_source
 from datavalidation_app.test_review_toolbar import check_toolbar_layout
 from datavalidation_app.test_text_fields_legacy import expect_rejected
@@ -51,12 +51,18 @@ def exercise():
         root.update()
         assert app.merge_button.winfo_viewable() and app.merge_button.instate(('!disabled',))
         appended = app.scan_pages[app.page_index]
+        app.previous.invoke()
+        menu = right_click_thumbnail(app, 2, 0)
+        assert menu.entrycget(0, 'state') == 'disabled' and menu.entrycget(1, 'state') == 'normal'
+        assert app.position == 1 and app.value.get() == '4321'
         with patch('datavalidation_app.ui.messagebox.askyesno', return_value=False):
-            app.merge_button.invoke()
-        assert len(app.records) == 2 and app.value.get() == '8765'
+            menu.invoke(1)
+        assert len(app.records) == 2 and app.position == 2 and app.value.get() == '8765'
         with patch('datavalidation_app.ui.messagebox.askyesno', return_value=True):
-            app.merge_button.invoke()
+            menu.invoke(1)
         assert len(app.records) == 1, app.note.cget('text')
+        assert app.review_tabs.select() == str(app.thumbnail_tab)
+        assert set(app.thumbnail_buttons) == {(1, 0), (1, 1), (1, 2)}
         assert app.position == 1 and app.merge_button.instate(('disabled',))
         assert app.records[0]['page_group'] == ['3:0', '1:0', '2:0']
         assert app.records[0]['value'] == '1234' and app.value.get() == '4321'
@@ -105,6 +111,8 @@ def exercise():
         app.export_button.invoke()
         assert 'Batch exported' in app.note.cget('text'), app.note.cget('text')
         check_export(recovered)
+        menu = right_click_thumbnail(app, 1, 1)
+        assert menu.entrycget(0, 'state') == menu.entrycget(1, 'state') == 'disabled'
         assert {path: sha256(path.read_bytes()).digest() for path in scans} == scans
     finally:
         root.destroy()

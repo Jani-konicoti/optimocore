@@ -20,6 +20,14 @@ from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp, open_picked_review
 
 
+def press_field_enter(app, field_id):
+    field = app.field_entries[field_id]
+    field.focus_force()
+    app.root.update()
+    field.event_generate('<KeyPress-Return>')
+    app.root.update()
+
+
 def exercise():
     source = fingerprint_source()
     workspace = LegacyWorkspace.create(customer_review=True)
@@ -47,18 +55,23 @@ def exercise():
     try:
         app = open_from_picker()
         assert app.active and app.customer_review and app.position == 1
+        expected_header = f"Job {published['batch']['job']}  ·  Batch {published['batch']['name']}"
+        assert app.batch_header.cget('text') == expected_header
+        assert app.batch_header.winfo_viewable() and expected_header in app.root.title()
+        assert app.preview.cget('background') == '#b4b4b4'
         assert len(app.field_inputs) == 15
+        assert not app.field_buttons
         ids = {field['name']: field['id'] for field in app.records[0]['fields']}
         viewport = app.field_viewport.canvas
         assert viewport.winfo_viewable() and app.preview.winfo_viewable() and app.scan_preview
         assert viewport.winfo_rootx() + viewport.winfo_width() < app.preview.winfo_rootx()
         assert viewport.yview()[1] < 1 and app.preview.winfo_width() >= 250
-        reference = next(widget for widget in app.multi_editor.grid_slaves(row=2)
-                         if widget.grid_info()['column'] == 0)
-        assert reference.winfo_width() >= viewport.winfo_width() * 0.6
+        reference = app.field_entries[ids['REFERENCE']]
+        assert all(entry.winfo_width() == app.multi_editor.winfo_width()
+                   for entry in app.field_entries.values())
         assert reference.cget('background') == '#fff0bf'
-        assert sum(button.winfo_y() + button.winfo_height() <= viewport.winfo_height()
-                   for button in app.field_buttons.values()) >= 9
+        assert sum(entry.winfo_y() + entry.winfo_height() <= viewport.winfo_height()
+                   for entry in app.field_entries.values()) >= 10
 
         def check_scan_status(document):
             zoom = min(app.scan_preview.width() / app.scan.width, app.scan_preview.height() / app.scan.height)
@@ -92,6 +105,13 @@ def exercise():
                 assert app.field_inputs[ids['CONTACT_NAME']].get() == 'Toolbar draft'
                 check_scan_status(1)
                 check_toolbar_layout(app)
+                _, image_top = app.preview.coords('scan-image')
+                if fit == 'Fit width':
+                    assert image_top == 12 and app.preview.canvasy(0) == 0
+                    assert app.preview.winfo_height() - app.scan_preview.height() > 24
+                    ImageGrab.grab(window=app.root.winfo_id()).save(evidence / 'review-fit-width-900x620.png')
+                else:
+                    assert image_top == max(12, (app.preview.winfo_height() - app.scan_preview.height()) // 2)
         app.ruler_button.invoke()
         root.update()
         assert app.preview.find_withtag('reading-ruler')
@@ -112,8 +132,8 @@ def exercise():
         root.update()
         check_toolbar_layout(app)
         assert check_scan_status(1) > initial_zoom
-        assert sum(button.winfo_y() + button.winfo_height() <= viewport.winfo_height()
-                   for button in app.field_buttons.values()) >= 11
+        assert sum(entry.winfo_y() + entry.winfo_height() <= viewport.winfo_height()
+                   for entry in app.field_entries.values()) >= 12
         app.root.geometry('900x620')
         root.update()
         check_toolbar_layout(app)
@@ -169,23 +189,25 @@ def exercise():
         assert app.preview.winfo_rootx() + app.preview.winfo_width() < viewport.winfo_rootx()
         check_view_round_trip(app)
 
-        last_button = app.field_buttons[ids['INTERNAL_CUSTOMER_ID']]
-        last_button.event_generate('<FocusIn>')
+        last_field = app.field_entries[ids['INTERNAL_CUSTOMER_ID']]
+        last_field.event_generate('<FocusIn>')
         root.update()
         assert viewport.yview()[0] > 0
-        assert last_button.winfo_rooty() + last_button.winfo_height() <= viewport.winfo_rooty() + viewport.winfo_height()
-        last_button.event_generate('<MouseWheel>', delta=120)
+        assert last_field.winfo_rooty() + last_field.winfo_height() <= viewport.winfo_rooty() + viewport.winfo_height()
+        last_field.event_generate('<MouseWheel>', delta=120)
         root.update()
         assert viewport.yview()[1] < 1
 
         def confirm(name, value):
             app.field_inputs[ids[name]].set(value)
-            app.field_buttons[ids[name]].invoke()
-            root.update()
+            press_field_enter(app, ids[name])
             assert app.field_inputs[ids[name]].get() == value, app.note.cget('text')
 
-        expect_rejected(lambda: app.workspace.confirm(batch_id, 1, '31/02/2024', field_id=ids['RECEIPT_DATE']),
-                        'valid date')
+        app.field_inputs[ids['RECEIPT_DATE']].set('31/02/2024')
+        press_field_enter(app, ids['RECEIPT_DATE'])
+        assert 'valid date' in app.note.cget('text') and app.note.winfo_viewable()
+        assert app.root.focus_get() == app.field_entries[ids['RECEIPT_DATE']]
+        assert app.field_inputs[ids['RECEIPT_DATE']].get() == '31/02/2024'
         expect_rejected(lambda: app.workspace.confirm(batch_id, 1, 'Unsupported', field_id=ids['DOCUMENT_TYPE']),
                         'configured list')
         expect_rejected(lambda: app.workspace.confirm(batch_id, 1, 'X' * 41, field_id=ids['FULL_BARCODE']),
@@ -206,6 +228,7 @@ def exercise():
         app.next.invoke()
         root.update()
         assert app.position == 2 and viewport.yview()[0] == 0
+        assert app.batch_header.cget('text') == expected_header
         check_scan_status(2)
         check_toolbar_layout(app)
         assert app.next.instate(('disabled',)) and app.previous.instate(('!disabled',))

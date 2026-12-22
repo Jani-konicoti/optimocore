@@ -875,6 +875,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
+       COALESCE(NULLIF(LTRIM(RTRIM(b.Job)),N''),a.Name) AS job_name,
        COALESCE(b.DestUser,N'') AS DestUser,COALESCE(b.DestLine,N'') AS DestLine,
        sys.fn_varbintohexstr(CONVERT(varbinary(max),b.RowVersion)) AS review_version,
        p.IDProcess,p.[Start] AS StartStatus,p.Exe,p.EndInt,p.EndCor,p.EndErr,a.Name AS application_name
@@ -924,7 +925,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('Open the batch before making changes.')
     }
     $data = if (($owned -and $Request.action -ne 'published') -or $resumeWorking) { $work } else { $server }
-    $fields = @(Read-Rows (New-Command "SELECT IDField,Name,Label,Picture,CharType,Source,OnCheck,PreProc,PostProc,MaxLength,FixedLength,Uppercase,Decimals,DecimalSeparator,DocField,BatchField,FRequired,[List],COALESCE(DATALENGTH(CompiledScript),0) AS CompiledSize FROM dbo.Fields WHERE IDApplication=@app AND FEnabled=1 AND FVisible=1 ORDER BY Serial,IDField" @{app=[int]$batch.IDApplication}))
+    $fields = @(Read-Rows (New-Command "SELECT IDField,Name,Label,Picture,CharType,Source,OnCheck,PreProc,PostProc,MaxLength,FixedLength,Uppercase,Decimals,DecimalSeparator,DocField,BatchField,FRequired,DefaultStatus,[List],COALESCE(DATALENGTH(CompiledScript),0) AS CompiledSize FROM dbo.Fields WHERE IDApplication=@app AND FEnabled=1 AND FVisible=1 ORDER BY Serial,IDField" @{app=[int]$batch.IDApplication}))
     if (-not $fields.Count -or $fields[0].Name -cne 'REFERENCE' -or $fields[0].Picture -cne '^[0-9]{4}$' -or $fields[0].CharType -ne 'R' -or $fields[0].MaxLength -ne 4 -or $fields[0].BatchField -or $fields[0].Source -or $fields[0].CompiledSize) {
         throw [ArgumentException]::new('This batch requires a field definition or script the app does not support.')
     }
@@ -1221,22 +1222,44 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             if (-not $restore -and $activeDocuments.Count -eq 1) {
                 throw [ArgumentException]::new('Keep at least one document in the batch.')
             }
-            # Restore returns fields to pending review; an approved missing reference stays approved.
+            $restoredFields = @(if ($restore) {
+                $reference = $document.fields | Where-Object name -ceq 'REFERENCE'
+                foreach ($field in $documentFields) {
+                    $status = $field.DefaultStatus
+                    if ($field.Name -ceq 'REFERENCE' -and $reference.ocr_status -in 2,3) {
+                        $status = if ($reference.ocr_status -eq 3) { 0 } else { 1 }
+                    }
+                    if ($status -notin 0,1) {
+                        throw [ArgumentException]::new("Cannot restore $($field.Name). Its configured default status must be 0 or 1.")
+                    }
+                    @{id=[int]$field.IDField; status=[int]$status}
+                }
+            })
             $jet = Open-Jet $work $true
             try {
                 $cmd = $jet.CreateCommand()
                 $cmd.CommandText = if ($restore) {
-                    'UPDATE [Data] SET Status=IIF(OCRStatus=3,0,1),ModUser=? WHERE IDDoc=? AND RecNum=? AND IDField<>0 AND Status=99'
+                    'UPDATE [Data] SET Status=?,ModUser=? WHERE IDDoc=? AND RecNum=? AND IDField=? AND Status=99'
                 } else {
                     'UPDATE [Data] SET Status=99,ModUser=? WHERE IDDoc=? AND RecNum=? AND IDField<>0 AND Status<>99'
                 }
+                if ($restore) { $statusParameter = $cmd.Parameters.Add('status',[Data.OleDb.OleDbType]::Integer) }
                 $null = $cmd.Parameters.AddWithValue('user',$operator)
                 $null = $cmd.Parameters.AddWithValue('doc',[int]$document.document)
                 $null = $cmd.Parameters.AddWithValue('rec',[int]$document.recnum)
+                if ($restore) { $fieldParameter = $cmd.Parameters.Add('field',[Data.OleDb.OleDbType]::Integer) }
                 $tx = $jet.BeginTransaction()
                 $cmd.Transaction = $tx
                 try {
-                    if ($cmd.ExecuteNonQuery() -ne $documentFields.Count) { throw 'The document fields changed during the update.' }
+                    if ($restore) {
+                        foreach ($item in $restoredFields) {
+                            $statusParameter.Value = $item.status
+                            $fieldParameter.Value = $item.id
+                            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The document fields changed during the update.' }
+                        }
+                    } elseif ($cmd.ExecuteNonQuery() -ne $documentFields.Count) {
+                        throw 'The document fields changed during the update.'
+                    }
                     $tx.Commit()
                 } catch { $tx.Rollback(); throw } finally { $cmd.Dispose() }
             } finally { $jet.Dispose() }
@@ -1369,7 +1392,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $confirmed = @($documents | Where-Object { $_.status -in 0,99 }).Count  # a deleted document needs no review
             $next = $activeDocuments | Where-Object status -ne 0 | Select-Object -First 1
             if (-not $next) { $next = $activeDocuments[-1] }
-            return @{batch=@{id=[int]$id; name=$batch.Name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
+            return @{batch=@{id=[int]$id; name=$batch.Name; job=$batch.job_name; state=$phase; sql_state=$batch.Status; application_id=$batch.IDApplication;
                 process_id=$batch.IDProcess; position=$next.position; total=$documents.Count; confirmed=$confirmed;
                 locked=[bool]($batch.LockUser -or $batch.LockStation); editable=$owned; resumable=$unlockedActive;
                 assignee=$batch.DestUser; site_line=$batch.DestLine;

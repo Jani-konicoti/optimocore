@@ -10,6 +10,7 @@ from datavalidation_app.monitor import LegacyMonitor
 from datavalidation_app.monitor_explorer import BatchExplorer
 from datavalidation_app.pdf_export import export_batch
 from datavalidation_app.test_legacy import check_export
+from datavalidation_app.test_monitor_explorer_legacy import run_script
 from datavalidation_app.test_monitor_legacy import ROOT, fingerprint_source
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp
@@ -22,10 +23,24 @@ def states(workspace, action='read'):
 def check_monitor_deleted(root, monitor, actor):
     workspace = LegacyWorkspace.create(dependent_list=True)
     batch_id = workspace.batch_id
+    fixture = 'Test-RestoreDefaultsFixture.ps1'
+    run_script(fixture, batch_id, 0, '-MarkReferenceMissing')
+    workspace.open_batch(batch_id)
+    workspace.set_document_deleted(batch_id, 1, 1, True)
+    workspace.set_document_deleted(batch_id, 1, 1, False)
+    pending = workspace.request('read')['documents'][0]['fields'][0]
+    assert (pending['value'], pending['status'], pending['ocr_status']) == ('', 1, 2)
+    workspace.pause(batch_id)
+    run_script(fixture, batch_id, 1)
     workspace.open_batch(batch_id)
     fields = {field['name']: field['id'] for field in workspace.request('read')['documents'][1]['fields']}
     for name, value in [('REFERENCE', '5678'), ('DOCUMENT_TYPE', 'Invoice'), ('DOCUMENT_SUBTYPE', 'Credit note')]:
         workspace.confirm(batch_id, 2, value, field_id=fields[name])
+    workspace.approve_missing(batch_id, 1)
+    workspace.set_document_deleted(batch_id, 1, 1, True)
+    workspace.set_document_deleted(batch_id, 1, 1, False)
+    approved = workspace.request('read')['documents'][0]['fields'][0]
+    assert (approved['value'], approved['status'], approved['ocr_status']) == ('', 0, 3)
     workspace.set_document_deleted(batch_id, 2, 2, True)
     workspace.pause(batch_id)
 
@@ -51,6 +66,14 @@ def check_monitor_deleted(root, monitor, actor):
     assert sha256(published.read_bytes()).digest() == digest
     assert monitor.batch_snapshot(batch_id)['batch']['row_version'] == version
 
+    run_script(fixture, batch_id, 99)
+    workspace.open_batch(batch_id)
+    working = published.with_name(f'{batch_id}.mdb')
+    working_hash = sha256(working.read_bytes()).digest()
+    expect_rejected(lambda: workspace.set_document_deleted(batch_id, 2, 2, False), 'default status must be 0 or 1')
+    assert sha256(working.read_bytes()).digest() == working_hash
+    workspace.pause(batch_id)
+    run_script(fixture, batch_id, 1)
     workspace.open_batch(batch_id)
     workspace.set_document_deleted(batch_id, 2, 2, False)
     workspace.pause(batch_id)
@@ -60,7 +83,7 @@ def check_monitor_deleted(root, monitor, actor):
     assert explorer.edit_type_button.instate(('!disabled',))
     fields = explorer.records[2]['fields']
     assert [(field['value'], field['status']) for field in fields] == [
-        ('5678', 1), ('Invoice', 1), ('Credit note', 1)]
+        ('5678', 1), ('Invoice', 0), ('Credit note', 0)]
     explorer.destroy()
     print(f'PASS: Monitor labeled and refused edits to deleted document on {batch_id}, then restored edit eligibility.')
 
@@ -133,7 +156,7 @@ def exercise():
         snapshot = monitor.batch_snapshot(batch_id)
         assert snapshot['batch']['sql_state'] == 'PAUSED' and snapshot['batch']['declared_documents'] == 2
 
-        # Restore returns the document to pending review with its stored value; it can then be deleted again.
+        # This job's configured default is pending. The saved value stays as entered.
         recovered.open_batch(batch_id)
         recovered.set_document_deleted(batch_id, 2, 2, False)
         assert states(recovered) == [('1234', 0, False), (initial[1][0], 1, False)]

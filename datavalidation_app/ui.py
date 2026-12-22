@@ -110,7 +110,7 @@ class LookupDialog(simpledialog.Dialog):
 
 REVIEW_CHROME = "#e8eef3"
 REVIEW_PAPER = "#fafcfe"
-REVIEW_SCAN_BED = "#647586"
+REVIEW_SCAN_BED = "#b4b4b4"
 REVIEW_PENDING = "#fff0bf"
 ZOOM_STEP = 1.25
 MAX_PREVIEW_PIXELS = 16_000_000
@@ -187,6 +187,8 @@ class ValidationApp:
         self.thumbnail_selection = tk.StringVar(master=root)
         self.field_inputs = {}
         self.field_buttons = {}
+        self.field_entries = {}
+        self.confirmable_fields = set()
         self.refresh_dependent_choices = None
         self.value = tk.StringVar(master=root)
         root.title("Optimo Data Validation")
@@ -204,7 +206,7 @@ class ValidationApp:
         style.configure("ReviewField.TLabel", background=REVIEW_PAPER, foreground="#1e3043")
         style.configure("ReviewState.TLabel", background=REVIEW_PAPER,
                         foreground="#495d70", font=("Segoe UI", 9))
-        style.configure("ReviewAction.TButton", padding=(4, 0), font=("Segoe UI", 9))
+        style.configure("ReviewField.TCombobox", padding=0)
         parent = root
         if legacy:
             self.tabs = ttk.Notebook(root)
@@ -221,16 +223,16 @@ class ValidationApp:
         if self.customer_review:
             header = ttk.Frame(frame, style=frame_style)
             header.pack(fill="x")
-            ttk.Label(header, text="Customer correspondence", style="ReviewTitle.TLabel").pack(side="left")
         else:
             ttk.Label(frame, text="Data Validation", style="Title.TLabel").pack(anchor="w")
-        description = (
+        self.review_description = (
             "Isolated SQL Server and Jet fixture"
             if legacy
             else "Local workspace · Synthetic documents"
         )
         if not self.customer_review:
-            ttk.Label(frame, text=description).pack(anchor="w", pady=(3, 16))
+            self.batch_header = ttk.Label(frame, width=1)
+            self.batch_header.pack(fill="x", pady=(3, 16))
         ttk.Separator(frame).pack(fill="x")
 
         content = ttk.Panedwindow(frame, orient="horizontal")
@@ -349,7 +351,14 @@ class ValidationApp:
             toolbar.pack(fill="x", pady=(0, 8))
         self.title = ttk.Label(toolbar, text="Document review",
                                style="ReviewTitle.TLabel" if self.customer_review else "Section.TLabel")
-        self.title.pack(side="left", padx=(12, 0) if self.customer_review else 0)
+        if self.customer_review:
+            ttk.Label(header, text="Enter confirms a field or looks up a barcode",
+                      style="ReviewStrip.TLabel").pack(side="right")
+            self.title.pack(side="right", padx=12)
+            self.batch_header = ttk.Label(header, width=1, style="ReviewTitle.TLabel")
+            self.batch_header.pack(side="left", fill="x", expand=True)
+        else:
+            self.title.pack(side="left")
         self.preferences_button = ttk.Button(
             toolbar, text="Review preferences", command=lambda: self.run(self.edit_review_preferences)
         )
@@ -526,6 +535,9 @@ class ValidationApp:
             self.thumbnail_grid, text="Open a batch to see its thumbnails."
         )
         self.thumbnail_hint.grid(row=0, column=0, columnspan=self.review_preferences.thumbnail_columns, sticky="w")
+        self.thumbnail_menu = tk.Menu(self.thumbnail_tab, tearoff=False)
+        self.thumbnail_menu.add_command(label="Split before this page")
+        self.thumbnail_menu.add_command(label="Merge with previous document")
         self.scan_viewport = ttk.Frame(self.review_scan_panel)
         self.scan_viewport.pack(fill="both", expand=True)
         self.ruler_hint = ttk.Label(self.scan_viewport, text="Click/drag or use Up/Down to move the ruler.")
@@ -533,7 +545,7 @@ class ValidationApp:
         self.ruler_hint.grid_remove()
         self.preview = tk.Canvas(
             self.scan_viewport, height=270,
-            background=REVIEW_SCAN_BED if self.customer_review else "#e5ebea", highlightthickness=0,
+            background=REVIEW_SCAN_BED, highlightthickness=0,
         )
         xscroll = ttk.Scrollbar(self.scan_viewport, orient="horizontal", command=self.preview.xview)
         yscroll = ttk.Scrollbar(self.scan_viewport, orient="vertical", command=self.preview.yview)
@@ -567,9 +579,9 @@ class ValidationApp:
             command=lambda: self.run(self.toggle_deleted),
         )
         if self.legacy:
-            self.split_button.pack(side="left", padx=12)
+            self.split_button.pack(side="left", padx=4)
             self.merge_button.pack(side="left")
-            self.delete_button.pack(side="left", padx=(12, 0))
+            self.delete_button.pack(side="left", padx=(4, 0))
 
         if self.customer_review:
             editor = self.field_viewport.editor
@@ -768,7 +780,9 @@ class ValidationApp:
 
         def apply(widget):
             if isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewField.TLabel":
-                widget.configure(font=("Segoe UI", max(9, font[1] - 2)))
+                widget.configure(font=("Segoe UI", max(9, font[1] - 3)))
+            elif self.customer_review and widget.master is self.multi_editor and isinstance(widget, (tk.Entry, ttk.Combobox)):
+                widget.configure(font=("Segoe UI", max(9, font[1] - 1)))
             elif (isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox, tk.Entry))
                   and not (isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewState.TLabel")):
                 widget.configure(font=font)
@@ -1003,6 +1017,11 @@ class ValidationApp:
             self.queue.selection_set(wanted)
         self.update_open_button()
         batch = next((b for b in batches if b["id"] == self.batch_id), None)
+        batch_context = f"Batch {batch['name']}" if batch else ""
+        if batch and batch.get("job"):
+            batch_context = f"Job {batch['job']}  ·  {batch_context}"
+        self.batch_header.configure(text=batch_context or self.review_description)
+        self.root.title(f"Optimo Data Validation — {batch_context}" if batch_context else "Optimo Data Validation")
         self.lookup_fill = bool(batch and batch.get("lookup_fill"))
         self.can_mark_reference_error = bool(batch and batch.get("can_mark_reference_error"))
         self.entry_help.configure(
@@ -1481,11 +1500,14 @@ class ValidationApp:
         self.set_note(text="Page rotation saved to the working copy. Pause or complete to publish.",
                             foreground="#36504a")
 
+    def can_edit_grouping(self):
+        return self.legacy and self.active and not any(d.get("deleted") for d in self.records)
+
     def update_scan_page_controls(self):
         record = next((d for d in self.records if d["position"] == self.position), None)
         deleted = bool(record and record.get("deleted"))
-        can_merge = (self.legacy and self.active and self.scan is not None and self.position > 1
-                     and not any(d.get("deleted") for d in self.records))
+        can_group = self.can_edit_grouping() and self.scan is not None
+        can_merge = can_group and self.position > 1
         self.merge_button.configure(state="normal" if can_merge else "disabled")
         can_delete = self.legacy and self.active and record is not None
         self.delete_button.configure(text="Restore document" if deleted else "Delete document",
@@ -1509,7 +1531,7 @@ class ValidationApp:
             state="normal" if current is not None and current + 1 < len(paths) else "disabled"
         )
         self.split_button.configure(
-            state="normal" if self.active and self.page_index > 0 else "disabled"
+            state="normal" if can_group and self.page_index > 0 else "disabled"
         )
 
     def move_scan_page(self, delta):
@@ -1579,7 +1601,7 @@ class ValidationApp:
         self.thumbnail_hint.grid_remove()
         self.thumbnail_grid.master.yview_moveto(0)
         columns = self.review_preferences.thumbnail_columns
-        tile = 0
+        row = 0
         for record in self.records:
             position = record["position"]
             pages = self.record_scan_pages(record)
@@ -1592,6 +1614,13 @@ class ValidationApp:
                         self.thumbnail_images[page] = photo
                 frames.append(photo)
             frames = frames or [""]
+            heading = ttk.Frame(self.thumbnail_grid)
+            heading.grid(row=row, column=0, columnspan=columns, sticky="ew", padx=4,
+                         pady=(0 if row == 0 else 10, 2))
+            page_label = "page" if len(pages) == 1 else "pages"
+            ttk.Label(heading, text=f"Document {position} · {len(pages)} {page_label}").pack(side="left")
+            ttk.Separator(heading).pack(side="left", fill="x", expand=True, padx=(8, 0))
+            row += 1
             if self.legacy and self.active and len(frames) > 1:
                 self.thumbnail_drag_hint.pack(
                     before=self.thumbnail_grid.master,
@@ -1615,9 +1644,14 @@ class ValidationApp:
                 )
                 button.preview_image = photo
                 button.grid(
-                    row=tile // columns, column=tile % columns, sticky="nsew", padx=4, pady=4
+                    row=row + index // columns, column=index % columns, sticky="nsew", padx=4, pady=4
                 )
                 self.thumbnail_buttons[position, index] = button
+                if self.legacy:
+                    button.bind(
+                        "<Button-3>",
+                        lambda event, doc=position, page=index: self.show_thumbnail_menu(event, doc, page),
+                    )
                 if self.legacy and len(frames) > 1:
                     button.bind(
                         "<ButtonPress-1>",
@@ -1627,7 +1661,29 @@ class ValidationApp:
                     )
                     button.bind("<B1-Motion>", self.move_thumbnail_drag)
                     button.bind("<ButtonRelease-1>", self.end_thumbnail_drag)
-                tile += 1
+            row += (len(frames) + columns - 1) // columns
+
+    def show_thumbnail_menu(self, event, position, index):
+        can_group = self.can_edit_grouping() and bool(event.widget.preview_image)
+        for entry, eligible, action in (
+            (0, index > 0, self.split_document),
+            (1, position > 1, self.merge_document),
+        ):
+            self.thumbnail_menu.entryconfigure(
+                entry, state="normal" if can_group and eligible else "disabled",
+                command=lambda action=action: self.run(
+                    lambda: self.run_thumbnail_action(position, index, action)
+                ),
+            )
+        try:
+            self.thumbnail_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.thumbnail_menu.grab_release()
+        return "break"
+
+    def run_thumbnail_action(self, position, index, action):
+        if self.can_edit_grouping() and self.open_thumbnail(position, index, show_scan=False):
+            action()
 
     def begin_thumbnail_drag(self, event, key):
         event.widget.focus_set()
@@ -1766,6 +1822,7 @@ class ValidationApp:
         self.clear_thumbnails()
         self.refresh("Document split. Review and confirm the new document fields.")
         self.apply_field_draft(draft)
+        self.show_thumbnails()
 
     def merge_document(self):
         if self.merge_button.instate(("disabled",)) or not self.active:
@@ -1792,13 +1849,14 @@ class ValidationApp:
         self.refresh("Documents merged in the working copy. Pause or complete to publish.")
         self.show_scan_page(self.scan_pages.index(page))
         self.apply_field_draft(destination_draft | shared_draft)
+        self.show_thumbnails()
 
     def toggle_deleted(self):
         if self.delete_button.instate(("disabled",)) or not self.active:
             return
         record = next(d for d in self.records if d["position"] == self.position)
         restore = bool(record.get("deleted"))
-        prompt = (f"Restore document {self.position}? Its fields return to pending review." if restore else
+        prompt = (f"Restore document {self.position}? Its saved values stay and its fields use the job’s review defaults." if restore else
                   f"Delete document {self.position}? It stays in the batch, is skipped for completion and PDF export, "
                   "and can be restored. Unsaved document fields will be cleared.")
         if not messagebox.askyesno("Restore document" if restore else "Delete document", prompt, parent=self.root):
@@ -1840,8 +1898,9 @@ class ValidationApp:
                 if not field.get("batch_field") and field["id"] in draft}
 
     def clear_thumbnails(self):
-        for button in self.thumbnail_buttons.values():
-            button.destroy()
+        for widget in self.thumbnail_grid.winfo_children():
+            if widget is not self.thumbnail_hint:
+                widget.destroy()
         self.thumbnail_buttons.clear()
         self.thumbnail_hint.grid()
         self.thumbnail_drag_hint.pack_forget()
@@ -1862,13 +1921,14 @@ class ValidationApp:
                 pass
         return ""
 
-    def open_thumbnail(self, position, index):
+    def open_thumbnail(self, position, index, *, show_scan=True):
         try:
             if position != self.position:
                 self.show_document(position)
-            if index != self.page_index:
-                self.show_scan_page(index)
-            self.review_tabs.select(self.scan_tab)
+            available = self.scan is not None if index == self.page_index else self.show_scan_page(index)
+            if show_scan:
+                self.review_tabs.select(self.scan_tab)
+            return available
         finally:
             self.update_thumbnail_selection()
 
@@ -1879,6 +1939,8 @@ class ValidationApp:
             widget.destroy()
         self.field_inputs.clear()
         self.field_buttons.clear()
+        self.field_entries.clear()
+        self.confirmable_fields.clear()
         self.refresh_dependent_choices = None
         self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
         self.lookup_targets = {field["id"]: tuple(field["lookup_targets"]) for field in fields if field.get("lookup_targets")}
@@ -1912,7 +1974,7 @@ class ValidationApp:
                                              sticky="e", pady=(0, 6))
         list_entries = {}
         compact_labels = []
-        compact_actions = []
+        compact_states = []
         dependent = None
         for row, field in enumerate(fields, start=1):
             label_row = 2 * row - 1 if self.customer_review else row
@@ -1954,6 +2016,7 @@ class ValidationApp:
                 entry = ttk.Combobox(
                     self.multi_editor, textvariable=value, values=choices,
                     width=12, state="readonly" if editable else "disabled",
+                    style="ReviewField.TCombobox" if self.customer_review else "TCombobox",
                 )
                 list_entries[field_id] = entry
             elif self.customer_review:
@@ -1971,12 +2034,11 @@ class ValidationApp:
                     self.multi_editor, textvariable=value, width=12,
                     state="normal" if editable else "readonly",
                 )
-            control_padding = (0, 2) if self.customer_review else 3
-            entry.grid(row=control_row, column=entry_column, sticky="ew", pady=control_padding)
-            entry.bind(
-                "<Return>",
-                lambda _, key=field_id: self.run(lambda: self.confirm_field(key)),
-            )
+            control_padding = (0, 1) if self.customer_review else 3
+            entry.grid(row=control_row, column=entry_column, columnspan=2 if self.customer_review else 1,
+                       sticky="ew", pady=control_padding)
+            for sequence in ("<Return>", "<KP_Enter>"):
+                entry.bind(sequence, lambda _, key=field_id: self.confirm_field_from_entry(key))
             status_label = ttk.Label(
                 self.multi_editor, text=status,
                 style="ReviewState.TLabel" if self.customer_review else "TLabel",
@@ -1984,32 +2046,29 @@ class ValidationApp:
             if self.customer_review:
                 status_label.grid(row=label_row, column=1, sticky="e", padx=(4, 0))
                 compact_labels.append(label_widget)
+                compact_states.append(status_label)
+                entry.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
             else:
                 status_label.grid(row=control_row, column=2, sticky="w", padx=8)
-            action = ("Find and fill" if field_id == self.lookup_field_id
-                      else "Find customer" if field_id in self.lookup_targets else "Confirm")
-            button = ttk.Button(
-                self.multi_editor,
-                text=action,
-                style="ReviewAction.TButton" if self.customer_review else "TButton",
-                command=lambda key=field_id: self.run(lambda: self.confirm_field(key)),
-            )
-            button.configure(state="normal" if editable else "disabled")
-            button.grid(row=control_row, column=1 if self.customer_review else 3,
-                        sticky="e", padx=(4, 0) if self.customer_review else 0, pady=control_padding)
-            if self.customer_review:
-                compact_actions.extend((status_label, button))
-                entry.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
-                button.bind("<FocusIn>", self.field_viewport.reveal_focused_field)
+                action = ("Find and fill" if field_id == self.lookup_field_id
+                          else "Find customer" if field_id in self.lookup_targets else "Confirm")
+                button = ttk.Button(
+                    self.multi_editor, text=action, state="normal" if editable else "disabled",
+                    command=lambda key=field_id: self.run(lambda: self.confirm_field(key)),
+                )
+                button.grid(row=control_row, column=3, sticky="e", pady=control_padding)
+                self.field_buttons[field_id] = button
+            if editable:
+                self.confirmable_fields.add(field_id)
             self.field_inputs[field_id] = value
-            self.field_buttons[field_id] = button
+            self.field_entries[field_id] = entry
             if field.get("dependent_list"):
                 dependent = field, status_label
         self.apply_field_font()
         if self.customer_review:
             def wrap_labels(event):
-                action_width = max(widget.winfo_reqwidth() for widget in compact_actions)
-                width = max(80, event.width - action_width - 8)
+                state_width = max(widget.winfo_reqwidth() for widget in compact_states)
+                width = max(80, event.width - state_width - 8)
                 for label_widget in compact_labels:
                     if int(label_widget.cget("wraplength") or 0) != width:
                         label_widget.configure(wraplength=width)
@@ -2024,7 +2083,7 @@ class ValidationApp:
             parent = next(field for field in fields if field["id"] == parent_id)
             child_id = child["id"]
             child_entry = list_entries[child_id]
-            child_button = self.field_buttons[child_id]
+            child_button = self.field_buttons.get(child_id)
             parent_input, child_input = self.field_inputs[parent_id], self.field_inputs[child_id]
 
             def refresh_choices(_=None):
@@ -2034,7 +2093,13 @@ class ValidationApp:
                 if editable and child_input.get() not in choices:
                     child_input.set("")
                 child_entry.configure(values=choices, state="readonly" if editable and choices else "disabled")
-                child_button.configure(state="normal" if editable and choices and confirmed_parent else "disabled")
+                can_confirm = bool(editable and choices and confirmed_parent)
+                if can_confirm:
+                    self.confirmable_fields.add(child_id)
+                else:
+                    self.confirmable_fields.discard(child_id)
+                if child_button is not None:
+                    child_button.configure(state="normal" if can_confirm else "disabled")
                 if editable and not confirmed_parent:
                     status = "Confirm parent first" if choices else "Choose a parent value"
                 else:
@@ -2046,8 +2111,12 @@ class ValidationApp:
             child_entry.bind("<<ComboboxSelected>>", refresh_choices)
             refresh_choices()
 
+    def confirm_field_from_entry(self, field_id):
+        self.run(lambda: self.confirm_field(field_id))
+        return "break"
+
     def confirm_field(self, field_id):
-        if self.field_buttons[field_id].instate(("disabled",)):
+        if field_id not in self.confirmable_fields:
             return
         fills_row = field_id == self.lookup_field_id
         # A customer lookup overwrites its mapped fields; other unsaved drafts stay.
@@ -2068,7 +2137,7 @@ class ValidationApp:
             options["setright_drafts"] = {key: drafts[key] for key in targets if key != field_id}
         saved, field_message = self.confirm_value(value, **options)
         if not saved:
-            self.field_buttons[field_id].focus_set()
+            (self.field_buttons or self.field_entries)[field_id].focus_set()
             return
         self.refresh(
             "Reference and box code saved to the working copy."
@@ -2079,7 +2148,7 @@ class ValidationApp:
         )
         self.show_field_message(field_message or "")
         self.apply_field_draft({key: value for key, value in drafts.items() if key not in targets})
-        self.field_buttons[field_id].focus_set()
+        (self.field_buttons or self.field_entries)[field_id].focus_set()
 
     def show_field_message(self, message):
         self.field_message.configure(text=message)
@@ -2168,7 +2237,8 @@ class ValidationApp:
             self.update_scan_status(page, min(fitted.width / image_width, fitted.height / image_height))
             content_width = max(w, fitted.width + 32)
             content_height = max(h, fitted.height + 24)
-            x, y = (content_width - fitted.width) // 2, (content_height - fitted.height) // 2
+            x = (content_width - fitted.width) // 2
+            y = 12 if fit == "Fit width" and self.manual_zoom is None else (content_height - fitted.height) // 2
             self.preview.configure(scrollregion=(0, 0, content_width, content_height))
             self.scan_preview = ImageTk.PhotoImage(fitted, master=self.root)
             self.preview.create_image(x, y, anchor="nw", image=self.scan_preview, tags=("scan-image",))
@@ -2274,8 +2344,8 @@ class ValidationApp:
         self.review_tabs.select(self.scan_tab)
         self.batch_id, self.position = batch_id, None
         self.refresh()
-        if self.active and self.field_buttons:
-            next(iter(self.field_buttons.values())).focus_set()
+        if self.active and self.field_entries:
+            next(iter((self.field_buttons or self.field_entries).values())).focus_set()
         elif self.active:
             self.entry.focus_set()
             self.entry.selection_range(0, "end")

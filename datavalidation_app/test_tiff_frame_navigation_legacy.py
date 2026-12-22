@@ -21,7 +21,8 @@ def exercise():
     workspace = LegacyWorkspace.create(grouped=True)
     batch_id = workspace.batch_id
     print(f'Testing grouped multi-frame TIFF navigation on {batch_id}.', flush=True)
-    document = workspace.request('published')['documents'][0]
+    published = workspace.request('published')
+    document = published['documents'][0]
     paths = [Path(path) for path in document['images']]
     assert len(paths) == 2
     for path, shades in zip(paths, ((30, 60, 90), (120, 150, 180)), strict=True):
@@ -35,6 +36,8 @@ def exercise():
         app.open_batch()
         root.update()
         check_toolbar_layout(app)
+        job, name = (published['batch'][key] for key in ('job', 'name'))
+        assert job != name and app.batch_header.cget('text') == f'Job {job}  ·  Batch {name}'
         baseline = fingerprint([batch_id], ROOT / '.local/documents/1001')
         app.value.set('2468')
 

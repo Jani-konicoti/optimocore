@@ -4,6 +4,7 @@ from tkinter import Tk
 
 from datavalidation_app import ui
 from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.test_customer_review_legacy import press_field_enter
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_text_fields_legacy import expect_rejected
@@ -49,8 +50,7 @@ def exercise():
         app = open_from_picker()
         ids = {field['name']: field['id'] for field in app.records[0]['fields']}
         lookup = ids['LOOKUP_BARCODE']
-        assert app.field_buttons[lookup].cget('text') == 'Find customer'
-        assert app.field_buttons[ids['CUSTOMER_CODE']].cget('text') == 'Confirm'
+        assert not app.field_buttons and lookup in app.field_entries
 
         def entries():
             return {name: app.field_inputs[ids[name]].get() for name in ids}
@@ -58,8 +58,7 @@ def exercise():
         def search(barcode, chooser=None):
             ui.LookupDialog = chooser or real_dialog
             app.field_inputs[lookup].set(barcode)
-            app.field_buttons[lookup].invoke()
-            root.update()
+            press_field_enter(app, lookup)
             ui.LookupDialog = real_dialog
 
         # Document 1: unsaved drafts, then zero matches, cancel and stale choices keep them.
@@ -124,7 +123,7 @@ def exercise():
         # Clearing a confirmed lookup barcode preserves both copied and manually corrected fields.
         correction = 'Manually corrected city'
         app.field_inputs[ids['CITY']].set(correction)
-        app.field_buttons[ids['CITY']].invoke()
+        press_field_enter(app, ids['CITY'])
         assert values(app.workspace.request('read'))[1]['CITY'] == (correction, 0)
         saved[1]['CITY'] = (correction, 0)
         search('')
