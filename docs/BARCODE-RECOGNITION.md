@@ -1,5 +1,15 @@
 # Barcode recognition and document boundaries
 
+## Standalone barcode review intake
+
+**File → Recognize Barcodes and Import TIFFs** uses the exact **CodeReader.NEW 2.0.0.1** build identified below. Its **DetectCodes** method (`0x06000009`) calls the 1D reader and writes an ordered `4ServiceBarcodeRecognition.txt` through **WriteFileNameBarcodes** (`0x0600000c`). A frame with no read produced `filename|`. A frame with two valid reads produced `filename|barcode1|barcode2`. The **BarCodeReader.Read** method (`0x06000035`) joins the collected values with pipes. These are compiled-method observations with synthetic scans and local settings. The shipped scheduler, SQL settings loader and deployed job are separate.
+
+Set up the supplied **CodeReader.NEW** copy under ignored `.local/runtime/codereader-new`. [Read-CodeReader.ps1](../scripts/Read-CodeReader.ps1) lists the required executable and DLLs and verifies their hashes plus the EXE's MVID before loading the temporary copies. It runs under 32-bit Windows PowerShell with local Code 39 and Code 128 settings. DataValidation supplies numbered, single-frame TIFF copies in a temporary folder. Intake keeps the original TIFFs and page order in the disposable batch. The original packaged configuration and original scans are left intact.
+
+DataValidation combines the reads across all frames of each TIFF. Repeated copies of a value count once. One distinct 12- or 20-digit code can prefill **Complete barcode** as pending. A blank continues the current group and a leading blank requires manual entry. A TIFF with multiple eligible values starts a separate pending document. It keeps its complete barcode blank and retains the candidate values in Jet for review. This is the standalone policy for ambiguous reads. Reviewers confirm the full barcode to derive the related value and confirm that result separately.
+
+Run `python -m datavalidation_app.test_barcode_intake_legacy --recognize` on the marked local SQL/Jet fixture. The version for existing results files runs without `--recognize`.
+
 ## Disposable rule 02 batch
 
 The exact CodeReader.NEW **2.0.0.1** and DocGenerator **1.0.0.0** copies below passed a method-level test using the matching export. The probe checked SHA-256 and MVID, loaded the export's barcode settings, and used its pipe delimiter and scan column 2 to populate a synthetic Jet field. It invoked the original reader's `DetectCodes` (`0x06000009`), which wrote the barcode result file through `WriteFileNameBarcodes` (`0x0600000c`). It then invoked the original DocGenerator's `SeparaDocumenti` (`0x06000028`) and `AggiornaCampiSuAccess` (`0x0600002a`) with the rule 02 field setting and a disposable Jet connection.

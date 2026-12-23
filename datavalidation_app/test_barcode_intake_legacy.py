@@ -1,0 +1,176 @@
+"""Replay configured barcode review from TIFF intake to Monitor and PDF export."""
+
+from argparse import ArgumentParser
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from tkinter import Tk, Toplevel
+
+from PIL import Image, ImageDraw
+from reportlab.graphics.barcode.code128 import Code128
+from reportlab.graphics.barcode.code39 import Standard39
+
+from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.monitor import LegacyMonitor
+from datavalidation_app.test_field_scopes_legacy import values
+from datavalidation_app.test_legacy import check_export
+from datavalidation_app.test_monitor_legacy import fingerprint_source
+from datavalidation_app.test_ocr_legacy import import_with_controls
+from datavalidation_app.test_review_workspace import invoke
+from datavalidation_app.test_text_fields_legacy import expect_rejected
+from datavalidation_app.ui import ValidationApp
+
+
+def draw_barcode(image, digits, y, *, code128=False):
+    barcode = Code128(digits) if code128 else Standard39(digits, checksum=0)
+    barcode.validate()
+    barcode.encode()
+    draw = ImageDraw.Draw(image)
+    x = 45
+    for symbol in barcode.decompose():
+        if code128:
+            width = 4 * (ord(symbol.lower()) - ord('a') + 1)
+            black = symbol.isupper()
+        else:
+            width = 9 if symbol.isupper() else 3
+            black = symbol.lower() == 'b'
+        if black:
+            draw.rectangle((x, y, x + width - 1, y + 95), fill='black')
+        x += width
+
+
+def exercise(*, recognize=False):
+    source = fingerprint_source()
+    manual = '000000345678'
+    short = '000000123456'
+    long = '00123456789012345679'
+    conflict = '99987654321098765432'
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        scans = []
+        samples = [(manual, '1234'), (short, '5678'), ('', ''), (long, '9012')]
+        if recognize:
+            samples.append((conflict, '3456'))
+        for index, (barcode, reference) in enumerate(samples, 1):
+            scan = folder / f'{index:02}.tif'
+            frame = Image.new('RGB', (1120, 485), (255, 255, 240 + index))
+            ImageDraw.Draw(frame).text((30, 40), f'Reference {reference}\nComplete barcode {barcode}', fill='black')
+            if recognize and index == 2:
+                draw_barcode(frame, short, 145)
+            if recognize and index == 4:
+                draw_barcode(frame, long, 145, code128=True)
+            if recognize and index == 5:
+                draw_barcode(frame, short, 145)
+                draw_barcode(frame, conflict, 300, code128=True)
+            if index == 3:
+                frame.save(scan, save_all=True, append_images=[Image.new('RGB', frame.size, 'lavender')])
+            else:
+                frame.save(scan)
+            scans.append(scan)
+        digests = [sha256(scan.read_bytes()).digest() for scan in scans]
+        results = None
+        if not recognize:
+            results = folder / 'CodeReader.txt'
+            results.write_text(f'01.tif|bad\n02.tif|{short}\n03.tif|\n04.tif|{long}\n', encoding='utf-8')
+            expect_rejected(lambda: LegacyWorkspace.import_tiff_folder(folder, barcode_results=results, barcode_fields=True),
+                            '12 or 20 digits')
+            results.write_text(f'01.tif|\n02.tif|{short}\n03.tif|\n04.tif|{long}\n', encoding='utf-8')
+        root = Tk()
+        root.withdraw()
+        try:
+            app = import_with_controls(root, folder, barcode_results=results, barcode_fields=True, windows_ocr=False)
+            workspace = app.workspace
+            batch_id = workspace.batch_id
+            print(f'Testing configured barcode intake on {batch_id}.', flush=True)
+            monitor = LegacyMonitor()
+            job = monitor.job_definition(batch_id)
+            assert [field['name'] for field in job['fields']] == ['REFERENCE', 'BARCODECOMPLETO', 'BARCODE']
+            assert app.active and 'Job Barcode review fixture' in app.batch_header.cget('text')
+            assert [len(doc['images']) for doc in app.records] == [1, 2, 1] + ([1] if recognize else [])
+            assert [sha256(Path(path).read_bytes()).digest()
+                    for doc in app.records for path in doc['images']] == digests
+            initial = values(workspace.request('published'))
+            expected_initial = [('', 1), (short, 1), (long, 1)] + ([('', 1)] if recognize else [])
+            assert [row['BARCODECOMPLETO'] for row in initial] == expected_initial, initial
+            assert [row['BARCODE'] for row in initial] == [('', 1)] * len(expected_initial)
+            ids = {field['name']: field['id'] for field in app.records[0]['fields']}
+
+            def confirm(name, value):
+                field = ids[name]
+                app.field_inputs[field].set(value)
+                app.field_buttons[field].invoke()
+
+            confirm('BARCODECOMPLETO', '')
+            assert 'exactly 12 or 20 digits' in app.note.cget('text')
+            assert values(workspace.request('read')) == initial
+            expect_rejected(lambda: workspace.finish(batch_id), 'Confirm every document')
+            if recognize:
+                app.show_document(4)
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == ''
+                assert any(widget.cget('text') == 'Check scan' for widget in app.multi_editor.winfo_children()
+                           if 'text' in widget.keys())
+                field = next(field for field in app.records[3]['fields'] if field['name'] == 'BARCODECOMPLETO')
+                assert set(field['ocr_value'].split('|')) == {short, conflict}
+            review = [(2, '5678', short), (3, '9012', long)]
+            if not recognize:
+                review.insert(0, (1, '1234', manual))
+            for position, reference, barcode in review:
+                if app.position != position:
+                    app.show_document(position)
+                confirm('REFERENCE', reference)
+                confirm('BARCODECOMPLETO', barcode)
+            staged = values(workspace.request('read'))
+            unresolved = [('', 1)] if recognize else []
+            first_full = ('', 1) if recognize else (manual, 0)
+            first_derived = ('', 1) if recognize else (manual, 1)
+            assert [row['BARCODECOMPLETO'] for row in staged] == [first_full, (short, 0), (long, 0)] + unresolved
+            assert [row['BARCODE'] for row in staged] == [first_derived, (short, 1), (long[3:], 1)] + unresolved
+            assert values(workspace.request('published')) == initial
+            expect_rejected(lambda: workspace.finish(batch_id), 'Confirm every document')
+            invoke(app, 'Pause batch')
+            app.root.destroy()
+
+            reopened = LegacyWorkspace(batch_id)
+            published = reopened.request('published')
+            assert published['batch']['state'] == 'PAUSED' and not published['batch']['locked']
+            assert values(published) == staged
+            app = ValidationApp(Toplevel(root), reopened, legacy=True)
+            app.open_batch()
+            assert values(reopened.request('read')) == staged
+            expected_barcodes = [manual, short, long[3:]]
+            if recognize:
+                app.show_document(1)
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == ''
+                confirm('REFERENCE', '1234')
+                confirm('BARCODECOMPLETO', manual)
+                app.show_document(4)
+                expect_rejected(lambda: reopened.finish(batch_id), 'Confirm every document')
+                field = next(field for field in app.records[3]['fields'] if field['name'] == 'BARCODECOMPLETO')
+                assert set(field['ocr_value'].split('|')) == {short, conflict}
+                confirm('REFERENCE', '3456')
+                confirm('BARCODECOMPLETO', conflict)
+                expected_barcodes.append(conflict[3:])
+            for position, expected in enumerate(expected_barcodes, 1):
+                if app.position != position:
+                    app.show_document(position)
+                assert app.field_inputs[ids['BARCODE']].get() == expected
+                confirm('BARCODE', expected)
+            invoke(app, 'Complete batch')
+            assert reopened.request('published')['batch']['state'] == 'DONE'
+            invoke(app, 'Export PDFs')
+            check_export(reopened)
+            snapshot = monitor.batch_snapshot(batch_id)
+            assert snapshot['batch']['sql_state'] == 'EXPORTED' and not snapshot['batch']['locked']
+            assert snapshot['batch']['declared_documents'] == len(expected_barcodes)
+            assert [row['BARCODE'] for row in values(snapshot)] == [(code, 0) for code in expected_barcodes]
+            assert [sha256(scan.read_bytes()).digest() for scan in scans] == digests
+        finally:
+            root.destroy()
+            assert fingerprint_source() == source, 'Source batch 1001 changed.'
+    print(f'PASS: {batch_id} imported, corrected a missing barcode, reopened pending derivations and exported.')
+
+
+if __name__ == '__main__':
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--recognize', action='store_true', help='Decode the synthetic TIFFs with local CodeReader.')
+    exercise(recognize=parser.parse_args().recognize)

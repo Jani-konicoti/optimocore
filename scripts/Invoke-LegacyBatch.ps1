@@ -263,7 +263,8 @@ END;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications ON;
 INSERT dbo.Applications (IDApplication,IDArea,Active,Name,Description,Customer)
 SELECT @app,IDArea,Active,CASE WHEN @demo=1 THEN N'Delivery note review fixture'
-    WHEN @customer=1 THEN N'Customer correspondence fixture' ELSE N'Optimo validation fixture' END,N'Synthetic reference review',Customer
+    WHEN @customer=1 THEN N'Customer correspondence fixture' WHEN @barcode=1 THEN N'Barcode review fixture'
+    ELSE N'Optimo validation fixture' END,N'Synthetic reference review',Customer
 FROM dbo.Applications WHERE IDApplication=2;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications OFF;
 IF COLUMNPROPERTY(OBJECT_ID('dbo.Process'),'IDProcess','IsIdentity')=1 SET IDENTITY_INSERT dbo.Process ON;
@@ -381,6 +382,7 @@ WHERE IDApplication=@app AND Name IN (N'DOCUMENT_NUMBER',N'BATCH_NUMBER')
             if ($cmd.ExecuteNonQuery() -ne 2) { throw 'Could not configure the cloned numeric codes.' }
         } finally { $cmd.Dispose() }
     }
+    if (-not $DataPath) { return $fieldIds }
     $jet = Open-Jet $DataPath $true
     try {
         $tx = $jet.BeginTransaction()
@@ -540,7 +542,11 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash, $Archive) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash, $Archive, $DocumentBarcodes) {
+    $barcodeFields = $null -ne $DocumentBarcodes
+    if ($barcodeFields -and $null -ne $ArchiveHash) {
+        throw [ArgumentException]::new('Barcode field review is available for TIFF imports with CodeReader results.')
+    }
     if ($null -ne $ArchiveHash) {
         if ($ArchiveHash -isnot [string] -or $ArchiveHash -cnotmatch '\A[0-9a-f]{64}\z') {
             throw [ArgumentException]::new('Invalid ZIP archive fingerprint.')
@@ -580,6 +586,13 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
         }
     }
     $documentCount = $groups[-1]
+    if ($barcodeFields -and ($null -eq $DocumentIds -or
+        @($DocumentBarcodes).Count -ne $documentCount -or @($DocumentBarcodes | Where-Object {
+            $_ -isnot [string] -or $_.Length -gt 255 -or
+            $_ -cnotmatch '\A(?:(?:[0-9]{12}|[0-9]{20})(?:\|(?:[0-9]{12}|[0-9]{20}))*)?\z'
+        }).Count)) {
+        throw [ArgumentException]::new('Barcode field review requires one valid or blank barcode per document.')
+    }
     $combined = $null -ne $DocumentIds -and $null -ne $References
     if (($combined -and ($null -eq $ScanOcr -or @($ScanOcr).Count -ne $scans.Count)) -or
         (-not $combined -and $null -ne $ScanOcr)) {
@@ -612,6 +625,16 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
     try {
         $ocrLocations = @{}
         $ocrScans = @{}
+        $application = 2
+        $referenceId = [int]$templateRows[0].IDField
+        $barcodeDefinitions = @()
+        if ($barcodeFields) {
+            $application = [int]$id
+            $workflow = @{id=$application; ready='READY'; active='IN_VALIDATION'; paused='PAUSED'; done='DONE'; barcode=$true}
+            $definitions = @(New-ClonedDefinition -Application $application -Workflow $workflow)
+            $referenceId = [int]($definitions | Where-Object Name -CEQ 'REFERENCE').IDField
+            $barcodeDefinitions = @($definitions | Where-Object Name -CNE 'REFERENCE')
+        }
         $database = Join-Path $stage 'Data.mdb'
         Copy-Item -LiteralPath $template -Destination $database
         $jet = Open-Jet $database $true
@@ -622,7 +645,7 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
             $cmd.CommandText = 'INSERT INTO [Data] (RecNum,IDDoc,IDField,FieldName,FieldValue,Status,ImageName,OCRValue,OCRStatus) VALUES (?,?,?,?,?,?,?,?,?)'
             $record = $cmd.Parameters.AddWithValue('record',1)
             $document = $cmd.Parameters.AddWithValue('document',1)
-            $fieldId = $cmd.Parameters.AddWithValue('field',[int]$templateRows[0].IDField)
+            $fieldId = $cmd.Parameters.AddWithValue('field',$referenceId)
             $fieldName = $cmd.Parameters.Add('fieldName',[Data.OleDb.OleDbType]::VarWChar,255)
             $value = $cmd.Parameters.Add('value',[Data.OleDb.OleDbType]::VarWChar,255)
             $status = $cmd.Parameters.Add('status',[Data.OleDb.OleDbType]::Integer)
@@ -634,7 +657,7 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
                 $document.Value = $groups[$i]
                 $primary = $i -eq 0 -or $groups[$i] -ne $groups[$i-1]
                 $record.Value = if ($primary) { $groups[$i] } else { (++$extraScan) }
-                $fieldId.Value = if ($primary) { [int]$templateRows[0].IDField } else { 0 }
+                $fieldId.Value = if ($primary) { $referenceId } else { 0 }
                 $fieldName.Value = if ($primary) { 'REFERENCE' } else { 'PAGE' }
                 $status.Value = [int]$primary
                 $reference = if ($primary -and $null -ne $References) { $References[$groups[$i]-1] }
@@ -650,6 +673,21 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
                 $image.Value = 'import-page-{0}.tif' -f $record.Value
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
+                if ($primary) {
+                    foreach ($field in $barcodeDefinitions) {
+                        $fieldId.Value = [int]$field.IDField
+                        $fieldName.Value = [string]$field.Name
+                        $digits = $DocumentBarcodes[$groups[$i]-1]
+                        $value.Value = ''
+                        $ocrValue.Value = [DBNull]::Value
+                        $ocrStatus.Value = [DBNull]::Value
+                        if ($field.Name -ceq 'BARCODECOMPLETO') {
+                            if (-not $digits.Contains('|')) { $value.Value = $digits }
+                            $ocrValue.Value = $digits
+                        }
+                        if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not seed the imported barcode field.' }
+                    }
+                }
             }
             $cmd.Dispose()
         } finally { $jet.Dispose() }
@@ -666,9 +704,10 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
         $note = if ($null -eq $References) { $importMarker } else { $ocrImportMarker }
         $cmd = New-Command @'
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Path,NDoc,NPag,NImg,Note,DestUser)
-SELECT @id,IDApplication,Customer,Job,@name,N'READY',@path,@documents,@count,@count,@note,DestUser
+SELECT @id,@app,Customer,CASE WHEN @app=2 THEN Job ELSE N'Barcode review fixture' END,@name,N'READY',
+       @path,@documents,@count,@count,@note,DestUser
 FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
-'@ @{id=$id; path="$directory\"; documents=$documentCount; count=$scans.Count; note=$note;
+'@ @{id=$id; app=$application; path="$directory\"; documents=$documentCount; count=$scans.Count; note=$note;
      name=$(if ($null -eq $ArchiveHash) { 'Imported TIFF batch' } else { 'Imported ZIP batch' })}
         try {
             if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not register the imported batch.' }
@@ -878,7 +917,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
 
     if ($Request.action -eq 'import-tiff-folder') {
-        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256 $Request.archive
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256 $Request.archive $Request.document_barcodes
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
@@ -1071,7 +1110,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         throw [ArgumentException]::new('The Jet batch fields do not match the job definition.')
     }
     $hasOcrResults = $ocrImported -or ($imported -and ($rows | Where-Object {
-        $_.IDField -ne 0 -and $_.OCRValue -isnot [DBNull] -and $_.OCRValue
+        $_.FieldName -ceq 'REFERENCE' -and $_.OCRValue -isnot [DBNull] -and $_.OCRValue
     } | Select-Object -First 1))
     # The standalone fixture reserves field ID 0 for additional scans of an existing document.
     $pageRows = @($rows | Where-Object IDField -eq 0)

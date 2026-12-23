@@ -298,6 +298,14 @@ class ValidationApp:
             queue, text="Import TIFFs by Barcode", command=lambda: self.import_folder(by_barcode=True)
         )
         self.barcode_import_button.pack(anchor="w", pady=(0, 12))
+        self.barcode_fields_import_button = ttk.Button(
+            queue, text="Import TIFFs for Barcode Review",
+            command=lambda: self.import_folder(by_barcode=True, barcode_fields=True),
+        )
+        self.recognize_barcodes_button = ttk.Button(
+            queue, text="Recognize Barcodes and Import TIFFs",
+            command=lambda: self.import_folder(barcode_fields=True),
+        )
         document_header = ttk.Frame(queue)
         document_header.pack(fill="x", pady=(0, 8))
         ttk.Label(document_header, text="Documents", style="Section.TLabel").pack(
@@ -703,7 +711,9 @@ class ValidationApp:
         self.file_menu.add_separator()
         for label, control in (("Import TIFF Folder", self.import_button),
                                ("Import TIFF Files", self.import_files_button),
-                               ("Import TIFFs by Barcode", self.barcode_import_button)):
+                               ("Import TIFFs by Barcode", self.barcode_import_button),
+                               ("Import TIFFs for Barcode Review", self.barcode_fields_import_button),
+                               ("Recognize Barcodes and Import TIFFs", self.recognize_barcodes_button)):
             action(self.file_menu, label, control)
         action(self.tools_menu, "Review preferences…", self.preferences_button)
         self.tools_menu.add_checkbutton(label="Windows OCR for imports", variable=self.windows_ocr)
@@ -895,7 +905,7 @@ class ValidationApp:
             state="normal" if selection else "disabled",
         )
 
-    def import_folder(self, *, by_barcode=False):
+    def import_folder(self, *, by_barcode=False, barcode_fields=False):
         if self.import_pending is not None:
             return
         folder = filedialog.askdirectory(
@@ -911,7 +921,8 @@ class ValidationApp:
             )
             if not barcode_results:
                 return
-        self.begin_import(LegacyWorkspace.import_tiff_folder, folder, barcode_results=barcode_results)
+        self.begin_import(LegacyWorkspace.import_tiff_folder, folder, barcode_results=barcode_results,
+                          barcode_fields=barcode_fields)
 
     def import_files(self):
         if self.import_pending is not None:
@@ -927,8 +938,15 @@ class ValidationApp:
         self.import_button.configure(state="disabled")
         self.import_files_button.configure(state="disabled")
         self.barcode_import_button.state(("disabled",))
+        self.barcode_fields_import_button.state(("disabled",))
+        self.recognize_barcodes_button.state(("disabled",))
         self.ocr_checkbox.state(("disabled",))
-        self.import_status.configure(text="Importing TIFFs" + (" and running Windows OCR" if self.windows_ocr.get() else "") + "... Please wait.")
+        steps = ["Importing TIFFs"]
+        if options.get("barcode_fields") and not options.get("barcode_results"):
+            steps.append("recognizing barcodes")
+        if self.windows_ocr.get():
+            steps.append("running Windows OCR")
+        self.import_status.configure(text=", ".join(steps) + "…")
         self.import_status.pack(anchor="w", pady=(4, 0))
         worker = ThreadPoolExecutor(max_workers=1)
         self.import_pending = worker.submit(importer, source, windows_ocr=self.windows_ocr.get(), **options)
@@ -943,6 +961,8 @@ class ValidationApp:
         self.import_button.configure(state="normal")
         self.import_files_button.configure(state="normal")
         self.barcode_import_button.state(("!disabled",))
+        self.barcode_fields_import_button.state(("!disabled",))
+        self.recognize_barcodes_button.state(("!disabled",))
         self.ocr_checkbox.state(("!disabled",))
         try:
             workspace = pending.result()
@@ -2036,6 +2056,8 @@ class ValidationApp:
             status = "Blank" if optional and field["value"] == "" else (
                 {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
             )
+            if field.get("barcode_target") and status == "Pending" and "|" in field.get("ocr_value", ""):
+                status = "Check scan"
             if field.get("options") or field.get("dependent_list"):
                 options = field.get("options") or ()
                 choices = ("", *options) if optional else options

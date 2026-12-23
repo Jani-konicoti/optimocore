@@ -9,7 +9,7 @@ from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from datavalidation_app.barcode_import import read_document_ids
+from datavalidation_app.barcode_import import read_barcode_groups, read_document_ids, recognize_barcode_groups
 from datavalidation_app.legacy_bridge import bridge
 from datavalidation_app.store import WorkflowError
 
@@ -75,7 +75,7 @@ class LegacyWorkspace:
 
     @classmethod
     def import_tiff_folder(cls, folder, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
-                           barcode_results=None):
+                           barcode_results=None, barcode_fields=False):
         path = Path(folder)
         try:
             scans = [file for file in path.iterdir() if file.is_file()
@@ -86,14 +86,16 @@ class LegacyWorkspace:
             raise WorkflowError('The selected folder contains no TIFF files.')
         return cls.import_tiff_files(scans, ocr_results=ocr_results,
                                      ocr_results_format=ocr_results_format, windows_ocr=windows_ocr,
-                                     barcode_results=barcode_results)
+                                     barcode_results=barcode_results, barcode_fields=barcode_fields)
 
     @classmethod
     def import_tiff_files(cls, files, *, ocr_results=None, ocr_results_format='reference', windows_ocr=False,
-                          barcode_results=None, archive_sha256=None, archive_observation=None):
+                          barcode_results=None, barcode_fields=False, archive_sha256=None, archive_observation=None):
         """Validate the complete selection before creating a disposable fixture batch."""
         if windows_ocr and ocr_results is not None:
             raise WorkflowError('Choose Windows OCR or an existing OCR results file.')
+        if barcode_fields and archive_sha256 is not None:
+            raise WorkflowError('Choose TIFF files or a folder for barcode field review.')
         try:
             from PIL import Image
         except ImportError as error:
@@ -126,7 +128,14 @@ class LegacyWorkspace:
         from datavalidation_app.ocr_import import (
             grouped_scan_references, read_reference_results, recognize_references, summarize_grouped_references,
         )
-        document_ids = read_document_ids(barcode_results, scans) if barcode_results is not None else None
+        document_ids = document_barcodes = None
+        if barcode_fields:
+            if barcode_results is None:
+                document_ids, document_barcodes = recognize_barcode_groups(scans, frame_counts)
+            else:
+                document_ids, document_barcodes = read_barcode_groups(barcode_results, scans)
+        elif barcode_results is not None:
+            document_ids = read_document_ids(barcode_results, scans)
         workspace = cls(10_000_000 + secrets.randbelow(90_000_000))
         with ExitStack() as stack:
             references = None
@@ -153,7 +162,7 @@ class LegacyWorkspace:
                 for reference in references:
                     reference.setdefault('missing', False)
             arguments = dict(scan_paths=[str(scan.resolve()) for scan in scans], references=references,
-                             document_ids=document_ids, scan_ocr=scan_ocr)
+                             document_ids=document_ids, scan_ocr=scan_ocr, document_barcodes=document_barcodes)
             if archive_sha256 is None:
                 workspace.request('import-tiff-folder', **arguments)
             else:

@@ -19,14 +19,15 @@ from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.ui import ValidationApp
 
 
-def import_with_controls(root, folder, *, files=False, barcode_results=None):
+def import_with_controls(root, folder, *, files=False, barcode_results=None, barcode_fields=False, windows_ocr=True):
     parent = ValidationApp(root, Workspace(folder / 'desktop' / 'workspace.sqlite'))
     assert not parent.windows_ocr.get()
     with patch('datavalidation_app.ui.filedialog.askdirectory', return_value=''):
         parent.import_button.invoke()
     assert parent.import_button.instate(('!disabled',))
-    parent.ocr_checkbox.invoke()
-    assert parent.windows_ocr.get()
+    if windows_ocr:
+        parent.ocr_checkbox.invoke()
+    assert parent.windows_ocr.get() == windows_ocr
     opened = []
 
     def capture_review(*args, **kwargs):
@@ -39,13 +40,17 @@ def import_with_controls(root, folder, *, files=False, barcode_results=None):
     with (patch(f'datavalidation_app.ui.filedialog.{dialog}', return_value=selection),
           patch('datavalidation_app.ui.filedialog.askopenfilename', return_value=str(barcode_results or '')),
           patch('datavalidation_app.ui.ValidationApp', side_effect=capture_review)):
-        button = parent.barcode_import_button if barcode_results else parent.import_files_button if files else parent.import_button
-        button.invoke()
+        if barcode_fields:
+            parent.file_menu.invoke('Import TIFFs for Barcode Review' if barcode_results
+                                    else 'Recognize Barcodes and Import TIFFs')
+        else:
+            button = parent.barcode_import_button if barcode_results else parent.import_files_button if files else parent.import_button
+            button.invoke()
         deadline = monotonic() + 120
         while parent.import_button.instate(('disabled',)) and monotonic() < deadline:
             root.update()
             sleep(0.025)
-    assert len(opened) == 1, parent.note.cget('text')
+    assert len(opened) == 1, parent.import_status.cget('text')
     assert parent.import_button.instate(('!disabled',)) and parent.ocr_checkbox.instate(('!disabled',))
     assert parent.batch_id is None and parent.queue.selection() == ('1001',)
     return opened[0]
