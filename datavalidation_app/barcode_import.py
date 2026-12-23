@@ -55,7 +55,24 @@ def group_barcode_reads(rows):
     return document_ids, barcodes
 
 
-def recognize_barcode_groups(scans, frame_counts):
+def group_frame_reads(rows, frame_counts):
+    """Retain physical frame identity before grouping TIFFs into documents."""
+    rows = iter(rows)
+    locations = []
+    for count in frame_counts:
+        hits = []
+        for frame in range(count):
+            hits.extend({'value': code, 'frame': frame}
+                        for code in dict.fromkeys(next(rows)) if BARCODE.fullmatch(code))
+        locations.append(hits)
+    ids, values = group_barcode_reads([hit['value'] for hit in hits] for hits in locations)
+    # Match the bounded candidate set retained in Jet, including its twelve-value limit.
+    locations = [[hit for hit in hits if hit['value'] in values[doc - 1].split('|')]
+                 for hits, doc in zip(locations, ids, strict=True)]
+    return ids, values, locations
+
+
+def recognize_barcode_groups(scans, frame_counts, *, include_locations=False):
     from PIL import Image
 
     if not (ROOT / '.local/runtime/codereader-new/4SERVICE_CodeReader.exe').is_file():
@@ -77,10 +94,8 @@ def recognize_barcode_groups(scans, frame_counts):
                 cwd=directory, capture_output=True, check=True, timeout=60 + 10 * len(frames),
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            rows = iter(read_barcode_rows(Path(directory) / '4ServiceBarcodeRecognition.txt', frames))
-            return group_barcode_reads(
-                [code for _ in range(count) for code in next(rows) if BARCODE.fullmatch(code)]
-                for count in frame_counts
-            )
+            rows = read_barcode_rows(Path(directory) / '4ServiceBarcodeRecognition.txt', frames)
+            result = group_frame_reads(rows, frame_counts)
+            return result if include_locations else result[:2]
         except (OSError, EOFError, ValueError, subprocess.SubprocessError) as error:
             raise WorkflowError('CodeReader could not read the TIFFs. Check the local reader runtime or import saved results.') from error

@@ -190,6 +190,8 @@ class ValidationApp:
         self.field_entries = {}
         self.confirmable_fields = set()
         self.refresh_dependent_choices = None
+        self.barcode_candidates = None
+        self.barcode_choices = []
         self.value = tk.StringVar(master=root)
         root.title("Optimo Data Validation")
         root.geometry("1120x720")
@@ -1986,6 +1988,8 @@ class ValidationApp:
         self.field_entries.clear()
         self.confirmable_fields.clear()
         self.refresh_dependent_choices = None
+        self.barcode_candidates = None
+        self.barcode_choices = []
         self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
         self.lookup_targets = {field["id"]: tuple(field["lookup_targets"]) for field in fields if field.get("lookup_targets")}
         self.lookup_field_id = (
@@ -2112,6 +2116,29 @@ class ValidationApp:
             self.field_entries[field_id] = entry
             if field.get("dependent_list"):
                 dependent = field, status_label
+        barcode_field = next((field for field in fields if field.get("barcode_target")), None)
+        if barcode_field and "|" in barcode_field.get("ocr_value", ""):
+            page_indices = {(str(path), frame): index for index, (path, frame) in enumerate(self.scan_pages)}
+            for hit in self.records[self.position - 1].get("barcode_locations") or ():
+                page = page_indices.get((hit["image"], hit["frame"]))
+                if page is not None and hit["value"] in barcode_field["ocr_value"].split("|"):
+                    choice = (hit["value"], page)
+                    if choice not in self.barcode_choices:
+                        self.barcode_choices.append(choice)
+            self.barcode_choices.sort(key=lambda choice: (choice[1], choice[0]))
+            if self.barcode_choices:
+                chooser = ttk.Frame(self.multi_editor)
+                chooser.grid(row=2 * len(fields) + 1 if self.customer_review else len(fields) + 1,
+                             column=0, columnspan=2 if self.customer_review else 4, sticky="ew", pady=4)
+                chooser.columnconfigure(0, weight=1)
+                ttk.Label(chooser, text="Barcode candidates — select to view source page").grid(sticky="w")
+                self.barcode_candidates = ttk.Combobox(
+                    chooser, state="readonly", width=24,
+                    values=[f"{value} · Page {page + 1}" for value, page in self.barcode_choices])
+                self.barcode_candidates.grid(sticky="ew")
+                self.barcode_candidates.bind(
+                    "<<ComboboxSelected>>",
+                    lambda event: self.pick_barcode_candidate(barcode_field["id"], editable))
         self.apply_field_font()
         if self.customer_review:
             def wrap_labels(event):
@@ -2162,6 +2189,16 @@ class ValidationApp:
     def confirm_field_from_entry(self, field_id):
         self.run(lambda: self.confirm_field(field_id))
         return "break"
+
+    def pick_barcode_candidate(self, field_id, editable):
+        index = self.barcode_candidates.current()
+        if not 0 <= index < len(self.barcode_choices):
+            return
+        value, page = self.barcode_choices[index]
+        if editable:
+            self.field_inputs[field_id].set(value)
+        self.review_tabs.select(self.scan_tab)
+        self.show_scan_page(page)
 
     def confirm_field(self, field_id):
         if field_id not in self.confirmable_fields:

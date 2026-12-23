@@ -8,6 +8,12 @@ Set up the supplied **CodeReader.NEW** copy under ignored `.local/runtime/codere
 
 DataValidation combines the reads across all frames of each TIFF. Repeated copies of a value count once. One distinct 12- or 20-digit code can prefill **Complete barcode** as pending. A blank continues the current group and a leading blank requires manual entry. A TIFF with multiple eligible values starts a separate pending document. It keeps its complete barcode blank and retains the candidate values in Jet for review. This is the standalone policy for ambiguous reads. Reviewers confirm the full barcode to derive the related value and confirm that result separately.
 
+Conflicting reads from new recognition imports have a **Barcode candidates** chooser below the fields. Each choice shows its current document page. Selecting it opens that exact TIFF frame and fills only the complete-barcode draft. It does not confirm a field or calculate the derived value. Confirm the complete value, then review and confirm the derived value separately. Completed batches allow source-page preview without changing their values.
+
+The importer preserves each retained value's source scan ID and zero-based TIFF frame in an immutable `barcode-locations.json` sidecar in the disposable batch. The bridge validates the frame bounds and candidate membership before creating the fixture. Reads resolve those IDs to copied batch scans and filter them against the current page grouping; the UI labels them using the current page order. Duplicate reads on one frame collapse; the same value on different frames keeps each location. The existing twelve-distinct-value cap matches Jet's 255-character candidate field. The sidecar is replacement provenance, not a vendor output format or a barcode bounding box.
+
+Existing `filename|value1|value2` results do not identify frames. Older batches and those saved results still permit manual correction but have no invented source links. Re-import through recognition to obtain frame provenance.
+
 Run `python -m datavalidation_app.test_barcode_intake_legacy --recognize` on the marked local SQL/Jet fixture. The version for existing results files runs without `--recognize`.
 
 ## Disposable rule 02 batch

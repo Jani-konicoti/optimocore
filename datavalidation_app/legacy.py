@@ -128,10 +128,11 @@ class LegacyWorkspace:
         from datavalidation_app.ocr_import import (
             grouped_scan_references, read_reference_results, recognize_references, summarize_grouped_references,
         )
-        document_ids = document_barcodes = None
+        document_ids = document_barcodes = barcode_locations = None
         if barcode_fields:
             if barcode_results is None:
-                document_ids, document_barcodes = recognize_barcode_groups(scans, frame_counts)
+                document_ids, document_barcodes, barcode_locations = recognize_barcode_groups(
+                    scans, frame_counts, include_locations=True)
             else:
                 document_ids, document_barcodes = read_barcode_groups(barcode_results, scans)
         elif barcode_results is not None:
@@ -162,7 +163,8 @@ class LegacyWorkspace:
                 for reference in references:
                     reference.setdefault('missing', False)
             arguments = dict(scan_paths=[str(scan.resolve()) for scan in scans], references=references,
-                             document_ids=document_ids, scan_ocr=scan_ocr, document_barcodes=document_barcodes)
+                             document_ids=document_ids, scan_ocr=scan_ocr, document_barcodes=document_barcodes,
+                             barcode_locations=barcode_locations)
             if archive_sha256 is None:
                 workspace.request('import-tiff-folder', **arguments)
             else:

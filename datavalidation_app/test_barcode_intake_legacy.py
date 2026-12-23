@@ -61,8 +61,10 @@ def exercise(*, recognize=False):
                 draw_barcode(frame, long, 145, code128=True)
             if recognize and index == 5:
                 draw_barcode(frame, short, 145)
-                draw_barcode(frame, conflict, 300, code128=True)
-            if index == 3:
+                second = Image.new('RGB', frame.size, 'white')
+                draw_barcode(second, conflict, 145, code128=True)
+                frame.save(scan, save_all=True, append_images=[second])
+            elif index == 3:
                 frame.save(scan, save_all=True, append_images=[Image.new('RGB', frame.size, 'lavender')])
             else:
                 frame.save(scan)
@@ -111,6 +113,26 @@ def exercise(*, recognize=False):
                            if 'text' in widget.keys())
                 field = next(field for field in app.records[3]['fields'] if field['name'] == 'BARCODECOMPLETO')
                 assert set(field['ocr_value'].split('|')) == {short, conflict}
+                locations = app.records[3]['barcode_locations']
+                assert {(hit['value'], hit['frame']) for hit in locations} == {(short, 0), (conflict, 1)}
+                app.root.geometry('900x620')
+                root.update()
+                chooser = app.barcode_candidates
+                assert chooser.winfo_viewable()
+                assert chooser.winfo_rootx() + chooser.winfo_width() <= app.root.winfo_rootx() + app.root.winfo_width()
+                assert chooser.winfo_rooty() + chooser.winfo_height() <= app.root.winfo_rooty() + app.root.winfo_height()
+                app.field_inputs[ids['REFERENCE']].set('3456')
+                app.barcode_candidates.current(1)
+                app.barcode_candidates.event_generate('<<ComboboxSelected>>')
+                assert app.page_index == 1 and app.scan_pages[1][1] == 1
+                assert 'Page 2/2' in app.scan_status.cget('text'), app.scan_status.cget('text')
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == conflict
+                assert app.field_inputs[ids['REFERENCE']].get() == '3456'
+                assert app.field_inputs[ids['BARCODE']].get() == ''
+                assert values(workspace.request('read')) == initial, 'Preview must not confirm either field.'
+                app.barcode_candidates.current(0)
+                app.barcode_candidates.event_generate('<<ComboboxSelected>>')
+                assert app.page_index == 0 and app.field_inputs[ids['BARCODECOMPLETO']].get() == short
             review = [(2, '5678', short), (3, '9012', long)]
             if not recognize:
                 review.insert(0, (1, '1234', manual))
@@ -147,8 +169,16 @@ def exercise(*, recognize=False):
                 expect_rejected(lambda: reopened.finish(batch_id), 'Confirm every document')
                 field = next(field for field in app.records[3]['fields'] if field['name'] == 'BARCODECOMPLETO')
                 assert set(field['ocr_value'].split('|')) == {short, conflict}
+                assert app.records[3]['barcode_locations'] == locations
+                app.barcode_candidates.current(1)
+                app.barcode_candidates.event_generate('<<ComboboxSelected>>')
+                assert app.page_index == 1
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == conflict
+                assert app.field_inputs[ids['BARCODE']].get() == ''
                 confirm('REFERENCE', '3456')
                 confirm('BARCODECOMPLETO', conflict)
+                row = values(reopened.request('read'))[3]
+                assert row['BARCODECOMPLETO'] == (conflict, 0) and row['BARCODE'] == (conflict[3:], 1)
                 expected_barcodes.append(conflict[3:])
             for position, expected in enumerate(expected_barcodes, 1):
                 if app.position != position:
@@ -163,6 +193,12 @@ def exercise(*, recognize=False):
             assert snapshot['batch']['sql_state'] == 'EXPORTED' and not snapshot['batch']['locked']
             assert snapshot['batch']['declared_documents'] == len(expected_barcodes)
             assert [row['BARCODE'] for row in values(snapshot)] == [(code, 0) for code in expected_barcodes]
+            if recognize:
+                app.show_document(4)
+                app.barcode_candidates.current(0)
+                app.barcode_candidates.event_generate('<<ComboboxSelected>>')
+                assert app.page_index == 0
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == conflict, 'Read-only preview changed a value.'
             assert [sha256(scan.read_bytes()).digest() for scan in scans] == digests
         finally:
             root.destroy()

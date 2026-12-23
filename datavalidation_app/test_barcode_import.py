@@ -2,11 +2,29 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from datavalidation_app.barcode_import import read_barcode_groups, read_document_ids
+from datavalidation_app.barcode_import import group_frame_reads, read_barcode_groups, read_document_ids
 from datavalidation_app.store import WorkflowError
 
 
 class BarcodeImportTest(unittest.TestCase):
+    def test_frame_identity_survives_deduplication_and_grouping(self):
+        short, long = '000000123456', '00123456789012345679'
+        ids, codes, hits = group_frame_reads(
+            [[short, short, 'invalid'], [long], [''], [long]], [2, 1, 1])
+        self.assertEqual(ids, [1, 1, 2])
+        self.assertEqual(codes, [f'{short}|{long}', long])
+        self.assertEqual(hits, [[{'value': short, 'frame': 0}, {'value': long, 'frame': 1}],
+                                [], [{'value': long, 'frame': 0}]])
+
+    def test_repeated_code_keeps_each_frame_and_candidate_limit_matches_jet(self):
+        codes = [f'{index:012d}' for index in range(13)]
+        ids, values, hits = group_frame_reads([codes, [codes[0]]], [2])
+        self.assertEqual(ids, [1])
+        self.assertEqual(values, ['|'.join(codes[:12])])
+        self.assertEqual(len(hits[0]), 13)
+        self.assertEqual(hits[0][-1], {'value': codes[0], 'frame': 1})
+        self.assertNotIn(codes[12], [hit['value'] for hit in hits[0]])
+
     def test_nonempty_changes_start_new_documents_at_the_current_page(self):
         with tempfile.TemporaryDirectory() as directory:
             results = Path(directory) / 'barcodes.txt'

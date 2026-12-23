@@ -542,7 +542,7 @@ function Record-Export($Batch, $Phase, $Documents) {
     return @{state='EXPORTED'}
 }
 
-function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash, $Archive, $DocumentBarcodes) {
+function Import-TiffFolder($ScanPaths, $References, $DocumentIds, $ScanOcr, $ArchiveHash, $Archive, $DocumentBarcodes, $BarcodeLocations) {
     $barcodeFields = $null -ne $DocumentBarcodes
     if ($barcodeFields -and $null -ne $ArchiveHash) {
         throw [ArgumentException]::new('Barcode field review is available for TIFF imports with CodeReader results.')
@@ -593,6 +593,26 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
         }).Count)) {
         throw [ArgumentException]::new('Barcode field review requires one valid or blank barcode per document.')
     }
+    if ($null -ne $BarcodeLocations) {
+        if (-not $barcodeFields -or @($BarcodeLocations).Count -ne $scans.Count) {
+            throw [ArgumentException]::new('Barcode locations must identify every source TIFF.')
+        }
+        Add-Type -AssemblyName System.Drawing
+        for ($i=0; $i -lt $scans.Count; $i++) {
+            Assert-LocalItem $scans[$i]
+            $scan = [Drawing.Image]::FromFile($scans[$i])
+            try {
+                $frameCount = $scan.GetFrameCount([Drawing.Imaging.FrameDimension]::Page)
+                foreach ($hit in $BarcodeLocations[$i]) {
+                    if ($hit.frame -isnot [int] -or $hit.frame -lt 0 -or $hit.frame -ge $frameCount -or
+                        $hit.value -isnot [string] -or $hit.value -cnotmatch '\A(?:[0-9]{12}|[0-9]{20})\z' -or
+                        $hit.value -cnotin $DocumentBarcodes[$groups[$i]-1].Split('|')) {
+                        throw [ArgumentException]::new('Invalid barcode source frame.')
+                    }
+                }
+            } finally { $scan.Dispose() }
+        }
+    }
     $combined = $null -ne $DocumentIds -and $null -ne $References
     if (($combined -and ($null -eq $ScanOcr -or @($ScanOcr).Count -ne $scans.Count)) -or
         (-not $combined -and $null -ne $ScanOcr)) {
@@ -625,6 +645,7 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
     try {
         $ocrLocations = @{}
         $ocrScans = @{}
+        $barcodeLocationsByScan = @{}
         $application = 2
         $referenceId = [int]$templateRows[0].IDField
         $barcodeDefinitions = @()
@@ -671,6 +692,9 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
                     $ocrScans[[string]$record.Value] = $ScanOcr[$i]
                 }
                 $image.Value = 'import-page-{0}.tif' -f $record.Value
+                if ($null -ne $BarcodeLocations) {
+                    $barcodeLocationsByScan[[string]$record.Value] = @($BarcodeLocations[$i])
+                }
                 Copy-Item -LiteralPath $scans[$i] -Destination (Join-Path $stage $image.Value)
                 if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Could not create the imported Jet document.' }
                 if ($primary) {
@@ -691,6 +715,10 @@ IF OBJECT_ID(N'dbo.ReaStandaloneZipIntake', N'U') IS NULL
             }
             $cmd.Dispose()
         } finally { $jet.Dispose() }
+        if ($barcodeLocationsByScan.Count) {
+            ConvertTo-Json -InputObject $barcodeLocationsByScan -Depth 6 -Compress |
+                Set-Content -LiteralPath (Join-Path $stage 'barcode-locations.json') -Encoding UTF8
+        }
         if ($ocrLocations.Count) {
             ConvertTo-Json -InputObject $ocrLocations -Depth 6 -Compress |
                 Set-Content -LiteralPath (Join-Path $stage 'ocr-locations.json') -Encoding UTF8
@@ -917,7 +945,7 @@ FROM dbo.Batches WHERE IDBatch=N'1001' AND IDApplication=2
     }
 
     if ($Request.action -eq 'import-tiff-folder') {
-        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256 $Request.archive $Request.document_barcodes
+        return Import-TiffFolder $Request.scan_paths $Request.references $Request.document_ids $Request.scan_ocr $Request.archive_sha256 $Request.archive $Request.document_barcodes $Request.barcode_locations
     }
     $batch = @(Read-Rows (New-Command @'
 SELECT b.Name,b.Status,b.Path,b.LockUser,b.LockStation,b.NDoc,b.NPag,b.NImg,b.IDApplication,b.Note,
@@ -1124,6 +1152,15 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             $ocrLocations[$property.Name] = @($property.Value)
         }
     }
+    $barcodeLocations = @{}
+    $barcodeFile = Join-Path $directory 'barcode-locations.json'
+    if ($imported -and (Test-Path -LiteralPath $barcodeFile -PathType Leaf)) {
+        Assert-LocalItem $barcodeFile
+        $locations = Get-Content -LiteralPath $barcodeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($property in $locations.PSObject.Properties) {
+            $barcodeLocations[$property.Name] = @($property.Value)
+        }
+    }
     $scanCount = $initialDocuments + $pageRows.Count
     if ($initialDocuments -lt 1 -or $batch.NPag -ne $scanCount -or $batch.NImg -ne $scanCount) {
         throw [ArgumentException]::new('The fixture scan count does not match its Jet records.')
@@ -1261,9 +1298,19 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 $scan
             })
         }
+        $barcodeHits = @(foreach ($scanKey in $barcodeLocations.Keys) {
+            $scan = $scanPaths[$scanKey]
+            if ($scan -and $scan -cin $images) {
+                foreach ($hit in $barcodeLocations[$scanKey]) {
+                    if ($null -eq $group -or ($scanKey + ':' + $hit.frame) -cin $group) {
+                        @{value=[string]$hit.value; image=$scan; frame=[int]$hit.frame}
+                    }
+                }
+            }
+        })
         @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; deleted=$deleted; image=$images[0];
           images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
-          page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group);
+          page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group); barcode_locations=$barcodeHits;
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
     $referenceErrors = @($rows | Where-Object {
