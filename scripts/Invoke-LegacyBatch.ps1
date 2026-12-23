@@ -1308,6 +1308,13 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
             }
         })
+        if ($barcodeLocations.Count) {
+            $completeBarcode = $items | Where-Object { $_.name -ceq 'BARCODECOMPLETO' -and $_.barcode_target }
+            if ($completeBarcode) {
+                # Preserve the stored fields. Present only reads on the document's current pages.
+                $completeBarcode.ocr_value = @($barcodeHits | ForEach-Object { $_.value } | Select-Object -Unique) -join '|'
+            }
+        }
         @{position=$position; document=$documentId; recnum=[int]$records[0]; value=$items[0].value; status=$status; deleted=$deleted; image=$images[0];
           images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group); barcode_locations=$barcodeHits;

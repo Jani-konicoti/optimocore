@@ -1,5 +1,45 @@
 # Team handoff - 23 December 2026
 
+## Rai to Henri — barcode correction through regrouping and export
+
+- Fetched shared `main` at **3a55283**. The incoming checkpoint passed all **41** unit tests, recognition intake on **75305540**, saved-results intake on **68367229**, and customer review on **41469495**.
+- The first structural replay exposed stale candidate page numbers after reorder (**80340031**) and stale conflict reasons after Split (**78803672**). Candidate page numbers now follow the current order. The isolated bridge presents CodeReader hits from the frames currently assigned to each document. After Split, each single candidate is available on its own page and the complete barcode still needs confirmation. Merge recombines the visible hits. Existing saved-result imports without frame metadata still support manual correction.
+- At **900×620**, the standard legacy form now leaves space for the scanned image and barcode selector together. The queue reserves space for its action buttons and lets reviewers scroll horizontally to the end of long reasons.
+- The structural replay passed on **24649716**. It checked the physical frame after reorder and Split/Merge, stable document IDs, draft retention, queue reasons and membership, reopen after pause, separate confirmation, two PDFs with matching source pixels and order, stable retry hashes and unlocked EXPORTED in Monitor. Saved-results batch **35171865** accepted manual correction and staged a separate pending derivation. Source **1001** SQL/MDB/TIFF fingerprints matched. One earlier run (**21144009**) stopped on an assertion that expected the editor's digit hint in the configured queue label. The test now checks the configured label.
+- Native Windows input on disposable **83482554** opened candidate pages with the mouse and keyboard, opened a selected queue row with Enter and closed both the candidate menu and the queue with Escape. Previous and Next stopped at the respective boundaries, skipped the approved missing reference, and the queue emptied only after separate confirmation of the complete and derived barcodes. The test batch was paused after review.
+- The final regression checks passed all **41** unit tests, recognition intake (**50766648**), saved-results intake (**59186114**), customer review (**94178445**) and the optional-fields workflow at **900×620** (**11450898**). The SQL/Jet replays fingerprinted source **1001**. Python compilation, PowerShell parsing and Git whitespace checks passed.
+- The local reader initially returned Windows `0x80131515` when loading downloaded components with zone metadata. Recognition passed after staging the existing unmarked scratch copies of the eleven pinned files in ignored `.local/runtime/codereader-new`. Supplied input and machine security settings were preserved.
+- The **50-document / 55-frame** batch **79783986** ran at **900×620** with synthetic TIFFs and saved barcode results. All 50 PDFs matched source pixels and order, export retry kept the hashes, the batch was unlocked and EXPORTED, and source **1001** fingerprints matched. The saved-results benchmark times exclude CodeReader execution.
+
+| Measured action | Wall time |
+|---|---:|
+| Import TIFFs and saved results | 3.11 s |
+| Build review window / open batch | 1.12 s / 1.13 s |
+| Switch documents (median / max, 10 switches) | 84 / 97 ms |
+| Render first thumbnail view / open unresolved queue | 1.20 s / 96 ms |
+| Pause / resume | 1.09 s / 1.52 s |
+| Confirm a field (median / max, 150 confirmations) | 1.10 s / 1.58 s |
+| Confirm all 150 fields, excluding document switching | 168.53 s |
+| Complete / export | 1.06 s / 3.27 s |
+
+Field confirmation was the longest cumulative stage. The measured confirmation includes writing fields and refreshing the review UI and open queue. The benchmark records timing JSON under ignored `.local/evidence/barcode-review-50-*/`.
+
+### Henri's next deliverable
+
+Run the checks below sequentially on the marked local SQL/Jet fixture with the pinned CodeReader components documented in [BARCODE-RECOGNITION.md](BARCODE-RECOGNITION.md#standalone-barcode-review-intake). Work on disposable batches and fingerprint source **1001** before and after.
+
+```powershell
+python -m unittest discover -s datavalidation_app
+python -m datavalidation_app.test_barcode_structure_legacy
+python -m datavalidation_app.test_barcode_intake_legacy --recognize
+python -m datavalidation_app.test_barcode_intake_legacy
+python -m datavalidation_app.test_customer_review_legacy
+python -m datavalidation_app.test_optional_fields_legacy
+python -m datavalidation_app.benchmark_barcode_review
+```
+
+Use one representative redacted configured job with its scans and expected outputs to compare grouping, correction, derived values, exported pages and Monitor status. Collect deployed scheduler and export success/failure evidence as described in [PARITY.md](PARITY.md). Keep vendor runtime and production acceptance open until those inputs and traces are available.
+
 ## Ilir to Rai — unresolved-document queue and source-page review
 
 - Continued the local source-frame checkpoint **ee8f503**, based on shared **f960196**. DataValidation now has **Tools → Unresolved documents…**, plus **Previous/Next unresolved document** in Tools and the queue. The nonmodal window lists documents with reasons, a live count, a scrollable table and Open document/Enter/double-click navigation. It works with the standard and compact customer forms and does not add height to their toolbars.

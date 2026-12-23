@@ -193,6 +193,7 @@ class ValidationApp:
         self.refresh_dependent_choices = None
         self.barcode_candidates = None
         self.barcode_choices = []
+        self.barcode_status = None
         self.exceptions_window = None
         self.value = tk.StringVar(master=root)
         root.title("Optimo Data Validation")
@@ -227,7 +228,7 @@ class ValidationApp:
         if self.customer_review:
             header = ttk.Frame(frame, style=frame_style)
             header.pack(fill="x")
-        else:
+        elif not legacy:
             ttk.Label(frame, text="Data Validation", style="Title.TLabel").pack(anchor="w")
         self.review_description = (
             "Isolated SQL Server and Jet fixture"
@@ -236,12 +237,13 @@ class ValidationApp:
         )
         if not self.customer_review:
             self.batch_header = ttk.Label(frame, width=1)
-            self.batch_header.pack(fill="x", pady=(3, 16))
+            self.batch_header.pack(fill="x", pady=(3, 8 if legacy else 16))
         ttk.Separator(frame).pack(fill="x")
 
         content = ttk.Panedwindow(frame, orient="horizontal")
         self.review_content = content
-        content.pack(fill="both", expand=True, pady=4 if self.customer_review else 14)
+        content_padding = 8 if legacy else 14
+        content.pack(fill="both", expand=True, pady=4 if self.customer_review else content_padding)
         queue = ttk.Frame(content, padding=(0, 4, 16, 0))
         self.queue_panel = queue
         if not self.customer_review:
@@ -1878,6 +1880,10 @@ class ValidationApp:
         self.scan_pages = self.record_scan_pages(current)
         self.page_count = len(self.scan_pages)
         self.update_ocr_choices(current, self.confirm_button.instate(("!disabled",)))
+        self.update_barcode_candidates(current.get("fields", []))
+        if self.barcode_candidates is not None:
+            self.apply_field_font()
+        self.update_exceptions()
         index = (
             self.scan_pages.index(displayed)
             if displayed in self.scan_pages
@@ -2049,6 +2055,7 @@ class ValidationApp:
         self.refresh_dependent_choices = None
         self.barcode_candidates = None
         self.barcode_choices = []
+        self.barcode_status = None
         self.setright_targets = {field["id"]: field.get("setright_targets") or () for field in fields}
         self.lookup_targets = {field["id"]: tuple(field["lookup_targets"]) for field in fields if field.get("lookup_targets")}
         self.lookup_field_id = (
@@ -2119,8 +2126,6 @@ class ValidationApp:
             status = "Blank" if optional and field["value"] == "" else (
                 {0: "Confirmed", -1: "Lookup error"}.get(field["status"], "Pending")
             )
-            if field.get("barcode_target") and status == "Pending" and "|" in field.get("ocr_value", ""):
-                status = "Check scan"
             if field.get("options") or field.get("dependent_list"):
                 options = field.get("options") or ()
                 choices = ("", *options) if optional else options
@@ -2154,6 +2159,8 @@ class ValidationApp:
                 self.multi_editor, text=status,
                 style="ReviewState.TLabel" if self.customer_review else "TLabel",
             )
+            if field.get("barcode_target"):
+                self.barcode_status = status_label
             if self.customer_review:
                 status_label.grid(row=label_row, column=1, sticky="e", padx=(4, 0))
                 compact_labels.append(label_widget)
@@ -2175,29 +2182,7 @@ class ValidationApp:
             self.field_entries[field_id] = entry
             if field.get("dependent_list"):
                 dependent = field, status_label
-        barcode_field = next((field for field in fields if field.get("barcode_target")), None)
-        if barcode_field and "|" in barcode_field.get("ocr_value", ""):
-            page_indices = {(str(path), frame): index for index, (path, frame) in enumerate(self.scan_pages)}
-            for hit in self.records[self.position - 1].get("barcode_locations") or ():
-                page = page_indices.get((hit["image"], hit["frame"]))
-                if page is not None and hit["value"] in barcode_field["ocr_value"].split("|"):
-                    choice = (hit["value"], page)
-                    if choice not in self.barcode_choices:
-                        self.barcode_choices.append(choice)
-            self.barcode_choices.sort(key=lambda choice: (choice[1], choice[0]))
-            if self.barcode_choices:
-                chooser = ttk.Frame(self.multi_editor)
-                chooser.grid(row=2 * len(fields) + 1 if self.customer_review else len(fields) + 1,
-                             column=0, columnspan=2 if self.customer_review else 4, sticky="ew", pady=4)
-                chooser.columnconfigure(0, weight=1)
-                ttk.Label(chooser, text="Barcode candidates — select to view source page").grid(sticky="w")
-                self.barcode_candidates = ttk.Combobox(
-                    chooser, state="readonly", width=24,
-                    values=[f"{value} · Page {page + 1}" for value, page in self.barcode_choices])
-                self.barcode_candidates.grid(sticky="ew")
-                self.barcode_candidates.bind(
-                    "<<ComboboxSelected>>",
-                    lambda event: self.pick_barcode_candidate(barcode_field["id"], editable))
+        self.update_barcode_candidates(fields)
         self.apply_field_font()
         if self.customer_review:
             def wrap_labels(event):
@@ -2248,6 +2233,48 @@ class ValidationApp:
     def confirm_field_from_entry(self, field_id):
         self.run(lambda: self.confirm_field(field_id))
         return "break"
+
+    def update_barcode_candidates(self, fields):
+        if self.barcode_candidates is not None:
+            self.barcode_candidates.master.destroy()
+            self.barcode_candidates = None
+        self.barcode_choices = []
+        field = next((field for field in fields if field.get("barcode_target")), None)
+        if not field:
+            return
+        observed = field.get("ocr_value", "")
+        conflict = "|" in observed
+        if self.barcode_status is not None and field["status"] == 1:
+            if not field.get("required", True) and not field["value"]:
+                status = "Blank"
+            else:
+                status = "Check scan" if conflict else "Pending"
+            self.barcode_status.configure(text=status)
+        if not conflict and field["value"]:
+            return
+        page_indices = {(str(path), frame): index for index, (path, frame) in enumerate(self.scan_pages)}
+        locations = self.records[self.position - 1].get("barcode_locations") or ()
+        codes = set(observed.split("|"))
+        self.barcode_choices = sorted({
+            (hit["value"], page_indices[(hit["image"], hit["frame"])])
+            for hit in locations
+            if hit["value"] in codes and (hit["image"], hit["frame"]) in page_indices
+        }, key=lambda choice: (choice[1], choice[0]))
+        if not self.barcode_choices:
+            return
+        chooser = ttk.Frame(self.multi_editor)
+        chooser.grid(row=2 * len(fields) + 1 if self.customer_review else len(fields) + 1,
+                     column=0, columnspan=2 if self.customer_review else 4, sticky="ew", pady=4)
+        chooser.columnconfigure(0, weight=1)
+        ttk.Label(chooser, text="Barcode candidates — select to view source page").grid(sticky="w")
+        self.barcode_candidates = ttk.Combobox(
+            chooser, state="readonly", width=24,
+            values=[f"{value} · Page {page + 1}" for value, page in self.barcode_choices])
+        self.barcode_candidates.grid(sticky="ew")
+        field_id = field["id"]
+        self.barcode_candidates.bind(
+            "<<ComboboxSelected>>",
+            lambda _: self.pick_barcode_candidate(field_id, field_id in self.confirmable_fields))
 
     def pick_barcode_candidate(self, field_id, editable):
         index = self.barcode_candidates.current()

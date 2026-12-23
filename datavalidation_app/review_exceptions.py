@@ -1,7 +1,7 @@
 """Read-only triage of the fields that still require operator review."""
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font, ttk
 
 
 def review_issues(record):
@@ -20,7 +20,7 @@ def review_issues(record):
             issue = 'Reference missing'
         elif field.get('barcode_target') and '|' in field.get('ocr_value', ''):
             issue = 'Conflicting barcodes'
-        elif field.get('barcode_target') and not field['value']:
+        elif field.get('barcode_target') and not field['value'] and not record.get('barcode_locations'):
             issue = 'Barcode missing'
         elif field['name'] == 'REFERENCE' and record.get('ocr_outcome') == 'Ambiguous':
             issue = 'Ambiguous reference'
@@ -50,8 +50,9 @@ class ExceptionsWindow(tk.Toplevel):
                   wraplength=400).pack(
             anchor='w', pady=(2, 8))
         content = ttk.Frame(panel)
-        content.pack(fill='both', expand=True)
         self.table = ttk.Treeview(content, columns=('issues',), show='tree headings', selectmode='browse')
+        tree_font = ttk.Style(self).lookup('Treeview', 'font') or 'TkDefaultFont'
+        self.issue_font = font.Font(root=self, font=tree_font)
         self.table.heading('#0', text='Document')
         self.table.heading('issues', text='Needs attention')
         self.table.column('#0', width=100, minwidth=90, stretch=False)
@@ -65,7 +66,8 @@ class ExceptionsWindow(tk.Toplevel):
         vertical.grid(row=0, column=1, sticky='ns')
         horizontal.grid(row=1, column=0, sticky='ew')
         actions = ttk.Frame(panel)
-        actions.pack(fill='x', pady=(8, 0))
+        actions.pack(side='bottom', fill='x', pady=(8, 0))
+        content.pack(fill='both', expand=True)
         self.previous = ttk.Button(actions, text='Previous unresolved', command=lambda: app.run(lambda: app.move_exception(-1)))
         self.previous.pack(side='left')
         self.next = ttk.Button(actions, text='Next unresolved', command=lambda: app.run(lambda: app.move_exception(1)))
@@ -85,13 +87,17 @@ class ExceptionsWindow(tk.Toplevel):
         selected = self.table.selection()
         self.table.delete(*self.table.get_children())
         self.positions.clear()
+        issue_width = 450
         for record in self.app.records:
             issues = review_issues(record)
             if not issues:
                 continue
             key = str(record.get('document', record['position']))
             self.positions[key] = record['position']
-            self.table.insert('', 'end', iid=key, text=f"Document {record['position']}", values=('; '.join(issues),))
+            reason = '; '.join(issues)
+            issue_width = max(issue_width, self.issue_font.measure(reason) + 16)
+            self.table.insert('', 'end', iid=key, text=f"Document {record['position']}", values=(reason,))
+        self.table.column('issues', width=issue_width)
         self.summary.configure(text=f'{len(self.positions)} of {len(self.app.records)} documents need review'
                                if self.positions else 'No unresolved documents.')
         current = next((key for key, position in self.positions.items() if position == self.app.position), None)
