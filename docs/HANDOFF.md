@@ -1,5 +1,30 @@
 # Team handoff - 23 December 2026
 
+## Ilir to Rai — unresolved-document queue and source-page review
+
+- Continued the local source-frame checkpoint **ee8f503**, based on shared **f960196**. DataValidation now has **Tools → Unresolved documents…**, plus **Previous/Next unresolved document** in Tools and the queue. The nonmodal window lists documents with reasons, a live count, a scrollable table and Open document/Enter/double-click navigation. It works with the standard and compact customer forms and does not add height to their toolbars.
+- Reasons come from the existing saved review states: missing references, ambiguous references, missing or conflicting complete barcodes, and required or populated optional fields awaiting confirmation. A rejected pending field remains in the queue. Blank optional fields, deleted documents, accepted error exits and confirmed corrections do not create new unresolved items. Approved missing references stop being reported as missing; other pending fields on that document still require review. This view does not inspect scan pixels, validate unsaved drafts or introduce a vendor parity claim.
+- Navigation skips resolved documents, stops at the first/last unresolved document, preserves document and shared drafts through the existing navigation path, and opens the Scan view. It focuses the first pending field or the missing-reference approval control. Confirmation updates/removes rows immediately. Closing and reopening the queue is safe; after pause and app reopen it is rebuilt from persisted states. No batch status, reviewer, publication, completion or export rule was relaxed.
+- The expanded recognition replay passed on disposable **23868955**. It checked missing/conflicting reasons, a fully confirmed document disappearing from the queue, skipping that document in both directions, draft retention, pending derivations and source-frame links after pause/reopen, the empty queue after completion, four pixel-matched PDFs, unchanged retry hashes and Monitor EXPORTED/unlocked. Source **1001** SQL/MDB/TIFF fingerprints matched.
+- All **41** unit tests passed, including queue keyboard activation, nonmodal behavior, live counts/removal, empty/closed/reopened states, optional/deleted/approved exclusions and unchanged saved values during draft navigation. The first keyboard test generated Return without focus on the queue table; explicitly focusing the table corrected the harness. No product workaround was needed.
+- The customer-review replay passed on **55845901**, then the expanded queue replay passed on **30972094**. At **900×620**, the queue and controls were visible, navigation preserved a customer-field draft and left Jet values unchanged, and the existing full review/pause/reopen/completion/export workflow passed. These are Tk event/callback and geometry checks; real mouse dropdown/menu acceptance remains separate. Source **1001** fingerprints matched. See the preceding entry for barcode build identity, REA evidence and candidate-frame tests.
+- The expanded saved-results intake also passed on **19412581**, with the queue rebuilding after reopen and emptying on completion, three source-matched PDFs, stable retry hashes and unlocked EXPORTED. Source **1001** matched. Final unit-suite rerun, Python compilation and Git whitespace checks passed.
+
+### Rai's next deliverable: close the document-correction workflow
+
+1. Read `AGENTS.md`, this entry, `docs/PARITY.md` and `docs/BARCODE-RECOGNITION.md`. Use only the marked local Windows SQL/Jet fixture, disposable batches and pinned `.local/runtime/codereader-new` files. Keep source **1001** intact. Run sequentially:
+
+   ```powershell
+   python -m unittest discover -s datavalidation_app
+   python -m datavalidation_app.test_barcode_intake_legacy --recognize
+   python -m datavalidation_app.test_barcode_intake_legacy
+   python -m datavalidation_app.test_customer_review_legacy
+   ```
+
+2. Add one structural acceptance replay using the conflicting multi-frame TIFF: reorder frames, split the document, merge it back, pause/reopen and export. Verify candidate links open the physical frame in its current document; queue membership/reasons follow the pending fields; drafts and stable document identities survive; and no link opens a page belonging to another document. Confirm both complete and derived values explicitly. Check PDF page pixels/order and final unlocked Monitor status. Fix only evidenced failures and preserve reviewer/recovery rules.
+3. Check the real candidate dropdown and unresolved queue with mouse and keyboard at 900×620, including Enter, Escape, long reason text, both navigation boundaries, an approved missing reference and an empty queue. Saved results without frame metadata must keep manual correction without invented links.
+4. Record import, open, document-switch, confirmation and export times on a disposable 50-document case. Report measured slow stages before choosing a performance change. Representative redacted customer inputs/expected output and deployed scheduler/export success/failure evidence are still needed for broader business parity.
+
 ## Ilir to Rai — conflicting barcode candidates open their source frames
 
 - Pulled `main` at **f960196**. Staged the supplied CodeReader.NEW runtime and all ten required DLLs under ignored `.local/runtime/codereader-new`, matching the eleven pinned file hashes. The original files were not changed. The baseline recognition replay passed on disposable **14100247**.

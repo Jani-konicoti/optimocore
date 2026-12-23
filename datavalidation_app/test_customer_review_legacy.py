@@ -62,6 +62,22 @@ def exercise():
         assert len(app.field_inputs) == 15
         assert not app.field_buttons
         ids = {field['name']: field['id'] for field in app.records[0]['fields']}
+        invoke(app, 'Unresolved documents…')
+        exceptions = app.exceptions_window
+        assert len(exceptions.positions) == 2 and root.grab_current() is None
+        original_name = app.field_inputs[ids['CONTACT_NAME']].get()
+        app.field_inputs[ids['CONTACT_NAME']].set('Queue navigation draft')
+        exceptions.next.invoke()
+        assert app.position == 2
+        exceptions.previous.invoke()
+        assert app.position == 1 and app.field_inputs[ids['CONTACT_NAME']].get() == 'Queue navigation draft'
+        app.field_inputs[ids['CONTACT_NAME']].set(original_name)
+        assert values(app.workspace.request('read')) == initial
+        root.update()
+        for control in (exceptions.table, exceptions.previous, exceptions.next, exceptions.open_button):
+            assert control.winfo_viewable()
+            assert control.winfo_rooty() + control.winfo_height() <= exceptions.winfo_rooty() + exceptions.winfo_height()
+        exceptions.destroy()
         viewport = app.field_viewport.canvas
         assert viewport.winfo_viewable() and app.preview.winfo_viewable() and app.scan_preview
         assert viewport.winfo_rootx() + viewport.winfo_width() < app.preview.winfo_rootx()

@@ -96,6 +96,10 @@ def exercise(*, recognize=False):
             assert [row['BARCODECOMPLETO'] for row in initial] == expected_initial, initial
             assert [row['BARCODE'] for row in initial] == [('', 1)] * len(expected_initial)
             ids = {field['name']: field['id'] for field in app.records[0]['fields']}
+            invoke(app, 'Unresolved documents…')
+            queue = app.exceptions_window
+            assert len(queue.positions) == len(expected_initial)
+            assert root.grab_current() is None
 
             def confirm(name, value):
                 field = ids[name]
@@ -113,6 +117,8 @@ def exercise(*, recognize=False):
                            if 'text' in widget.keys())
                 field = next(field for field in app.records[3]['fields'] if field['name'] == 'BARCODECOMPLETO')
                 assert set(field['ocr_value'].split('|')) == {short, conflict}
+                assert 'Conflicting barcodes' in queue.table.item('4', 'values')[0]
+                assert 'Barcode missing' in queue.table.item('1', 'values')[0]
                 locations = app.records[3]['barcode_locations']
                 assert {(hit['value'], hit['frame']) for hit in locations} == {(short, 0), (conflict, 1)}
                 app.root.geometry('900x620')
@@ -141,13 +147,32 @@ def exercise(*, recognize=False):
                     app.show_document(position)
                 confirm('REFERENCE', reference)
                 confirm('BARCODECOMPLETO', barcode)
+            if recognize:
+                app.show_document(2)
+                confirm('BARCODE', short)
             staged = values(workspace.request('read'))
             unresolved = [('', 1)] if recognize else []
             first_full = ('', 1) if recognize else (manual, 0)
             first_derived = ('', 1) if recognize else (manual, 1)
             assert [row['BARCODECOMPLETO'] for row in staged] == [first_full, (short, 0), (long, 0)] + unresolved
-            assert [row['BARCODE'] for row in staged] == [first_derived, (short, 1), (long[3:], 1)] + unresolved
+            assert [row['BARCODE'] for row in staged] == [first_derived, (short, 0 if recognize else 1), (long[3:], 1)] + unresolved
             assert values(workspace.request('published')) == initial
+            if recognize:
+                assert set(queue.positions.values()) == {1, 3, 4}
+                app.show_document(1)
+                app.field_inputs[ids['REFERENCE']].set('1234')
+                queue.next.invoke()
+                assert app.position == 3, 'The queue should skip fully confirmed document 2.'
+                queue.next.invoke()
+                assert app.position == 4 and app.field_inputs[ids['REFERENCE']].get() == '3456'
+                assert app.field_inputs[ids['BARCODECOMPLETO']].get() == short
+                assert queue.next.instate(('disabled',))
+                queue.previous.invoke()
+                assert app.position == 3
+                queue.previous.invoke()
+                assert app.position == 1 and app.field_inputs[ids['REFERENCE']].get() == '1234'
+                assert queue.previous.instate(('disabled',))
+                assert values(workspace.request('read')) == staged
             expect_rejected(lambda: workspace.finish(batch_id), 'Confirm every document')
             invoke(app, 'Pause batch')
             app.root.destroy()
@@ -159,6 +184,9 @@ def exercise(*, recognize=False):
             app = ValidationApp(Toplevel(root), reopened, legacy=True)
             app.open_batch()
             assert values(reopened.request('read')) == staged
+            invoke(app, 'Unresolved documents…')
+            queue = app.exceptions_window
+            assert set(queue.positions.values()) == ({1, 3, 4} if recognize else {1, 2, 3})
             expected_barcodes = [manual, short, long[3:]]
             if recognize:
                 app.show_document(1)
@@ -186,6 +214,7 @@ def exercise(*, recognize=False):
                 assert app.field_inputs[ids['BARCODE']].get() == expected
                 confirm('BARCODE', expected)
             invoke(app, 'Complete batch')
+            assert not queue.positions and queue.summary.cget('text') == 'No unresolved documents.'
             assert reopened.request('published')['batch']['state'] == 'DONE'
             invoke(app, 'Export PDFs')
             check_export(reopened)

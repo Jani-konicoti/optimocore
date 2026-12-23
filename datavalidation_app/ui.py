@@ -13,6 +13,7 @@ from datavalidation_app.ocr_import import (
 )
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_toolbar import ReviewToolbar
+from datavalidation_app.review_exceptions import ExceptionsWindow, review_issues
 from datavalidation_app.review_preferences import (
     IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences,
 )
@@ -192,6 +193,7 @@ class ValidationApp:
         self.refresh_dependent_choices = None
         self.barcode_candidates = None
         self.barcode_choices = []
+        self.exceptions_window = None
         self.value = tk.StringVar(master=root)
         root.title("Optimo Data Validation")
         root.geometry("1120x720")
@@ -663,6 +665,11 @@ class ValidationApp:
                 footer, text="Rerun OCR", command=self.start_ocr_rerun
             )
             self.rerun_ocr_button.pack(side="right", padx=(0, 6))
+        self.exceptions_button = ttk.Button(frame, text="Unresolved documents", command=self.show_exceptions)
+        self.previous_exception_button = ttk.Button(
+            frame, text="Previous unresolved document", command=lambda: self.run(lambda: self.move_exception(-1)))
+        self.next_exception_button = ttk.Button(
+            frame, text="Next unresolved document", command=lambda: self.run(lambda: self.move_exception(1)))
         self.create_review_menus()
         self.refresh(batches=initial_batches)
         self.apply_field_font()
@@ -718,6 +725,11 @@ class ValidationApp:
                                ("Recognize Barcodes and Import TIFFs", self.recognize_barcodes_button)):
             action(self.file_menu, label, control)
         action(self.tools_menu, "Review preferences…", self.preferences_button)
+        self.tools_menu.add_separator()
+        action(self.tools_menu, "Unresolved documents…", self.exceptions_button)
+        action(self.tools_menu, "Previous unresolved document", self.previous_exception_button)
+        action(self.tools_menu, "Next unresolved document", self.next_exception_button)
+        self.tools_menu.add_separator()
         self.tools_menu.add_checkbutton(label="Windows OCR for imports", variable=self.windows_ocr)
         self.ocr_checkbox.pack_forget()
         if self.legacy:
@@ -1233,6 +1245,7 @@ class ValidationApp:
         self.show_field_message("")
         self.update_scan_page_controls()
         self.update_thumbnail_selection()
+        self.update_exceptions()
         if (
             record
             and self.is_completed_review()
@@ -1240,6 +1253,52 @@ class ValidationApp:
         ):
             return
         self.draw_document()
+
+    def exception_target(self, direction):
+        positions = [record['position'] for record in self.records if review_issues(record)]
+        if direction < 0:
+            return next((position for position in reversed(positions)
+                         if self.position is None or position < self.position), None)
+        return next((position for position in positions if self.position is None or position > self.position), None)
+
+    def update_exceptions(self):
+        self.exceptions_button.configure(state='normal' if self.records else 'disabled')
+        for direction, button in ((-1, self.previous_exception_button), (1, self.next_exception_button)):
+            button.configure(state='normal' if self.exception_target(direction) is not None else 'disabled')
+        if self.exceptions_window is not None and self.exceptions_window.winfo_exists():
+            self.exceptions_window.refresh()
+        self.sync_review_menus()
+
+    def show_exceptions(self):
+        if not self.records:
+            return
+        if self.exceptions_window is None or not self.exceptions_window.winfo_exists():
+            self.exceptions_window = ExceptionsWindow(self)
+        self.exceptions_window.refresh()
+        self.exceptions_window.deiconify()
+        self.exceptions_window.lift()
+        self.exceptions_window.table.focus_set()
+
+    def open_exception(self, position):
+        if not any(record['position'] == position and review_issues(record) for record in self.records):
+            self.update_exceptions()
+            return
+        if position != self.position:
+            self.show_document(position)
+        self.review_tabs.select(self.scan_tab)
+        self.root.lift()
+        record = next(record for record in self.records if record['position'] == position)
+        pending_field = next((field['id'] for field in record.get('fields', ())
+                              if field['status'] == 1 and (field.get('required', True) or field['value'] != '')), None)
+        entry = self.field_entries.get(pending_field, self.entry)
+        if self.active and self.reference_missing(record) and not self.missing_approved(record):
+            entry = self.approve_missing_button
+        entry.focus_set()
+
+    def move_exception(self, direction):
+        position = self.exception_target(direction)
+        if position is not None:
+            self.open_exception(position)
 
     def show_saved_ocr_reference(self, saved_value):
         match = min(
