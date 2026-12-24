@@ -1647,7 +1647,9 @@ class ValidationApp:
     def open_sticky_note(self, _=None):
         if not self.legacy or self.scan is None:
             return
-        record = self.records[self.position - 1]
+        batch_id, position = self.batch_id, self.position
+        record = self.records[position - 1]
+        document = record["document"]
         page = self.scan_pages[self.page_index]
         key = rotation_key(*page)
         previous = record.get("scan_notes", {}).get(key, "")
@@ -1657,20 +1659,23 @@ class ValidationApp:
             return "break"
 
         def save(text):
-            self.workspace.save_sticky_note(self.batch_id, self.position, page, text, previous)
-            record.setdefault("scan_notes", {})[key] = text
+            self.workspace.save_sticky_note(batch_id, position, page, text, previous, document=document)
+            self.records[position - 1]["scan_notes"][key] = text
             self.draw_document()
             self.set_note(text="Sticky note saved to the working copy. Pause or complete to publish.",
                           foreground="#36504a")
 
         def delete():
-            self.workspace.delete_sticky_note(self.batch_id, self.position, page, previous)
-            record.setdefault("scan_notes", {}).pop(key, None)
+            self.workspace.delete_sticky_note(batch_id, position, page, previous, document=document)
+            self.records[position - 1]["scan_notes"].pop(key, None)
             self.draw_document()
             self.set_note(text="Sticky note deleted from the working copy. Pause or complete to publish.",
                           foreground="#36504a")
 
+        previous_focus = self.root.focus_get()
         StickyNoteDialog(self.root, previous, save, delete)
+        if previous_focus is not None and previous_focus.winfo_exists() and previous_focus.winfo_viewable():
+            previous_focus.focus_set()
         return "break"
 
     def update_scan_page_controls(self):

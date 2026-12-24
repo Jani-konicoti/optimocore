@@ -1382,6 +1382,11 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
         }
         { $_ -in 'save-page-rotation','save-sticky-note','delete-sticky-note' } {
             $document = $positionDocument
+            $stickyNote = $_ -in 'save-sticky-note','delete-sticky-note'
+            if ($stickyNote -and $null -ne $Request.document -and
+                (-not $document -or $Request.document -isnot [int] -or $document.document -ne $Request.document)) {
+                throw [ArgumentException]::new('This document changed. Reopen the sticky note before editing it.')
+            }
             $scanId = [string]$Request.scan_id
             $frame = $Request.frame
             $key = "${scanId}:$frame"
@@ -1398,7 +1403,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
             } finally { $scan.Dispose() }
             $pageKey = '{0}:{1}' -f [IO.Path]::GetFileName($image),$frame
-            if ($_ -in 'save-sticky-note','delete-sticky-note') {
+            if ($stickyNote) {
                 $text = $Request.text
                 if ($_ -eq 'save-sticky-note' -and ($text -isnot [string] -or [string]::IsNullOrWhiteSpace($text) -or
                     $text.Length -gt 255 -or $text -match '[\x00-\x08\x0B-\x1F\x7F]')) {

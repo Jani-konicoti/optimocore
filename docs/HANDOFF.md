@@ -1,5 +1,28 @@
 # Team handoff - 24 December 2026
 
+## Rai to Henri — sticky notes through page organization
+
+- Based this checkpoint on shared **8a1dde2**. Its baseline page organization (**31722840**), sticky-note (**72358175**) and saved rotation (**50441498**) replays passed.
+- Expanded the page-organization replay to give two frames of the same TIFF distinct notes. The first attempt (**58086395**) could not open Organize pages after saving a note because the workspace had cleared the grouping snapshot. Note writes now update the cached note and keep the grouping snapshot available.
+- The next reproduction (**80393687**) showed an open note editor could save to the frame's new document after a move and document reorder. The editor now sends the batch, position and stable document ID captured when it opened. The bridge checks the document ID and current frame membership before either save or delete. Both stale actions keep the dialog open with feedback and leave the working MDB unchanged.
+- Disposable **82700853** passed frame reorder, a cross-document move, document reorder, Split/Merge, field draft retention, pause and fresh reopen. Each note followed its physical frame. Deleting the moved frame's note left the other frame's note intact. The two exported PDFs matched the source pixels and order, and retry kept their hashes. Monitor showed **EXPORTED** and unlocked. Source **1001** SQL/MDB/TIFF fingerprints matched. The replay also passed after the focus fix on **40649554**.
+- Windows input at **900×620** on **87117454** opened the editor from the frame marker, opened the native Delete confirmation and cancelled it. The note and editor stayed visible. Escape closed the editor but left focus on the review window itself. Closing the editor now restores the previously focused visible control. Replay **79708195** verified focus returned to the reference field. A native rerun of the focus fix remained blocked by the desktop helper error `foreground window did not report a process id`.
+- All **41** unit tests and the saved-rotation replay (**50654516**) passed after the focus fix. Python compilation, PowerShell parsing and Git whitespace checks passed.
+- The interrupted disposable runs **58086395**, **38876759** and **80393687** were unlocked through Monitor. Their working copies remain available for inspection.
+
+### Henri's next deliverable
+
+Reproduce the fixture checks sequentially with the marked Windows SQL/Jet fixture. Keep source **1001** intact.
+
+```powershell
+python -m unittest discover -s datavalidation_app
+python -m datavalidation_app.test_page_organization_legacy
+python -m datavalidation_app.test_sticky_note_legacy
+python -m datavalidation_app.test_saved_scan_rotation_legacy
+```
+
+Use one representative redacted configured job to verify grouping, corrections, expected page output and final Monitor status. For original annotation and export parity, obtain matching-runtime XMP round-trip and deployed exporter evidence. Reuse the exact build anchors in [Sticky notes](DATAVALIDATION.md#sticky-notes).
+
 ## Ilir to Rai - sticky-note deletion and last-annotation trace
 
 - Pulled shared main **f4a2501**. Rehashed the supplied DataValidation **3.4.9.76** and reused its complete REA extraction. `ToolStripButtonEraseSelectedHighlight_Click` (`0x06000365`) deletes the selected annotation and calls the viewer's XMP save in both viewers. New selected-type REA records trace the supplied GdPicture **9.4.0.3** viewer, annotation manager and serializer. The zero-annotation loop still serializes an empty XMP wrapper through the same file writer. Exact SHA-256, MVID, evidence IDs, method tokens and offsets are in [Sticky notes](DATAVALIDATION.md#sticky-notes). This is static original-code evidence, not a native viewer execution or XMP interoperability claim.

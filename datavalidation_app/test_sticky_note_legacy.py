@@ -98,7 +98,10 @@ def exercise():
         edit_note(app, 'Review note')
         text = 'Check the recipient\nConfirmed against the second scan page.'
         edit_note(app, text, expected='Review note')
+        app.entry.focus_force()
+        root.update()
         edit_note(app, '', expected=text, cancel=True)
+        assert root.focus_get() == app.entry
         assert app.value.get() == '1234'
         assert app.preview.find_withtag('sticky-note')
         assert workspace.request('read')['documents'][0]['scan_notes'] == {key: text}
@@ -137,8 +140,9 @@ def exercise():
         delete_note(app, text, cancel=True)
         assert reopened.request('read')['documents'][0]['scan_notes'][key] == text
         app.value.set('4321')
-        # Another save invalidates the dialog snapshot; deletion must not erase it.
-        reopened.save_sticky_note(batch_id, 1, (str(scan), 1), 'Changed note', text)
+        # Write through the bridge so this view still holds the previous note.
+        reopened.request('save-sticky-note', position=1, scan_id=reopened.page_scan_id(str(scan)),
+                         frame=1, text='Changed note', previous=text)
         delete_note(app, text, stale=True)
         assert reopened.request('read')['documents'][0]['scan_notes'][key] == 'Changed note'
         app.records[0]['scan_notes'][key] = 'Changed note'
