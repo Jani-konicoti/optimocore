@@ -1,4 +1,28 @@
-# Team handoff - 23 December 2026
+# Team handoff - 24 December 2026
+
+## Ilir to Rai - sticky-note deletion and last-annotation trace
+
+- Pulled shared main **f4a2501**. Rehashed the supplied DataValidation **3.4.9.76** and reused its complete REA extraction. `ToolStripButtonEraseSelectedHighlight_Click` (`0x06000365`) deletes the selected annotation and calls the viewer's XMP save in both viewers. New selected-type REA records trace the supplied GdPicture **9.4.0.3** viewer, annotation manager and serializer. The zero-annotation loop still serializes an empty XMP wrapper through the same file writer. Exact SHA-256, MVID, evidence IDs, method tokens and offsets are in [Sticky notes](DATAVALIDATION.md#sticky-notes). This is static original-code evidence, not a native viewer execution or XMP interoperability claim.
+- Open **Tools > Sticky note...** on a frame with a saved note, then choose **Delete note**. The confirmation's Cancel keeps the note and editor. Confirm removes only that frame's saved note from the working Jet copy and clears its marker. Pause or Complete publishes the deletion. Deleting the last note leaves an empty note table; adding a note afterwards works. Published PDFs still contain source images without note annotations; completed review remains read-only.
+- The delete action uses existing reviewer ownership, SQL review version, current document/frame membership and previous-note text checks. Its Jet DELETE also includes the previous text and must affect exactly one row. A stale failure keeps the dialog and error visible. Field drafts are preserved. Blank Save remains invalid; deleting is explicit.
+- Baseline `python -m datavalidation_app.test_sticky_note_legacy` passed on **82834879**. The expanded replay passed on **91867343** at **900x620**: add/edit/Cancel, delete-confirmation Cancel, stale-text and unowned-session rejection, unpublished/published separation, another frame's surviving note, pause/fresh reopen, last-note deletion and a second reopen, adding after deletion, completed read-only viewing, two pixel-matched PDFs, unchanged retry hashes, EXPORTED/unlocked and unchanged source **1001** SQL/MDB/TIFF fingerprints.
+- All **41** unit tests passed with `python -m unittest discover -s datavalidation_app`. Python compilation, both changed PowerShell parser checks and `git diff --check` passed. `python -m datavalidation_app.test_saved_scan_rotation_legacy` passed on **96479716**, preserving saved rotation through pause/reopen and source-matched PDF export.
+- Test corrections: Delete-button geometry needed completed child layout; reopen selected the next pending document, so the harness now explicitly navigates to document 1. A no-note rejection initially received the bridge's generic provider message because the new throw shared an `if` line; placing the approved validation throw on its own line restored the intended message. No review or publication safeguard was bypassed. Interrupted disposable batches **14716260**, **75177338**, **34127298** and **70522297** were recovered through authorized unlock/resume and left PAUSED/unlocked.
+- Scope: one saved review note per physical TIFF frame in Optimo's Jet table. Native mouse confirmation acceptance, vendor XMP round-trip compatibility and vendor export annotations remain separate gates. No client inputs or original files were changed.
+
+### Rai's next deliverable
+
+1. Read `AGENTS.md`, this entry and `docs/DATAVALIDATION.md`. Run the marked Windows SQL/Jet fixture checks sequentially:
+
+   ```powershell
+   python -m unittest discover -s datavalidation_app
+   python -m datavalidation_app.test_sticky_note_legacy
+   python -m datavalidation_app.test_saved_scan_rotation_legacy
+   python -m datavalidation_app.test_page_organization_legacy
+   ```
+
+2. Extend the page-organization replay with two notes on different frames of one TIFF. Move/reorder those frames across documents, split and merge, pause and reopen. Verify each note follows its physical `(scan, frame)`, deleting one leaves the other, and a stale dialog after regrouping cannot write to a foreign document. Preserve grouping, field drafts, reviewer recovery and source **1001**.
+3. Complete/export that disposable batch; verify PDF pixels/order, repeat-export hashes and Monitor EXPORTED/unlocked. Manually check the note editor, Delete confirmation Cancel, Escape and focus return at 900x620. Keep native original-XMP and vendor export behavior explicitly unverified until tested with the matching runtime.
 
 ## Henri — Sticky notes in DataValidation
 

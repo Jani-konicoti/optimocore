@@ -31,9 +31,10 @@ FIXTURE_IMAGES = Path(__file__).resolve().parents[1] / ".local" / "documents" / 
 
 
 class StickyNoteDialog(simpledialog.Dialog):
-    def __init__(self, parent, text, save):
+    def __init__(self, parent, text, save, delete=None):
         self.text = text
         self.save_note = save
+        self.delete_note = delete
         super().__init__(parent, title="Sticky note")
 
     def body(self, parent):
@@ -48,9 +49,23 @@ class StickyNoteDialog(simpledialog.Dialog):
     def buttonbox(self):
         actions = ttk.Frame(self, padding=(8, 0, 8, 8))
         actions.pack(fill="x")
+        if self.text and self.delete_note:
+            self.delete_button = ttk.Button(actions, text="Delete note", command=self.delete)
+            self.delete_button.pack(side="left")
         ttk.Button(actions, text="Cancel", command=self.cancel).pack(side="right")
         ttk.Button(actions, text="Save note", command=self.ok).pack(side="right", padx=(0, 6))
         self.bind("<Escape>", self.cancel)
+
+    def delete(self):
+        if not messagebox.askokcancel("Delete note", "Delete the saved note for this TIFF page?",
+                                      parent=self):
+            return
+        try:
+            self.delete_note()
+        except WorkflowError as error:
+            self.feedback.configure(text=str(error))
+            return
+        self.cancel()
 
     def validate(self):
         try:
@@ -1648,7 +1663,14 @@ class ValidationApp:
             self.set_note(text="Sticky note saved to the working copy. Pause or complete to publish.",
                           foreground="#36504a")
 
-        StickyNoteDialog(self.root, previous, save)
+        def delete():
+            self.workspace.delete_sticky_note(self.batch_id, self.position, page, previous)
+            record.setdefault("scan_notes", {}).pop(key, None)
+            self.draw_document()
+            self.set_note(text="Sticky note deleted from the working copy. Pause or complete to publish.",
+                          foreground="#36504a")
+
+        StickyNoteDialog(self.root, previous, save, delete)
         return "break"
 
     def update_scan_page_controls(self):

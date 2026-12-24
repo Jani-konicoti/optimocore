@@ -300,6 +300,13 @@ class LegacyWorkspace:
                      frame=frame, text=text, previous=previous)
         self.snapshot = None
 
+    def delete_sticky_note(self, batch_id, position, page, previous):
+        self.require_batch(batch_id)
+        path, frame = page
+        self.request('delete-sticky-note', position=position, scan_id=self.page_scan_id(path),
+                     frame=frame, previous=previous)
+        self.snapshot = None
+
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
                 correction_reason=None, setright_drafts=None, selection_version=None):
         from datavalidation_app.ocr_import import reference_differs_from_ocr

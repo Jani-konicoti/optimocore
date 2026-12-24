@@ -46,3 +46,17 @@ function Write-ScanNote($Path, [int]$ScanId, [int]$Frame, [string]$Text, [string
         } finally { $cmd.Dispose() }
     } finally { $jet.Dispose() }
 }
+
+function Remove-ScanNote($Path, [int]$ScanId, [int]$Frame, [string]$Previous) {
+    $jet = Open-Jet $Path $true
+    try {
+        $cmd = $jet.CreateCommand()
+        try {
+            $cmd.CommandText = 'DELETE FROM [StandaloneScanNote] WHERE ScanId=? AND FrameIndex=? AND NoteText=?'
+            $null = $cmd.Parameters.AddWithValue('scan',$ScanId)
+            $null = $cmd.Parameters.AddWithValue('frame',$Frame)
+            $null = $cmd.Parameters.AddWithValue('previous',$Previous)
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'The saved sticky note changed. Refresh the batch before editing it.' }
+        } finally { $cmd.Dispose() }
+    } finally { $jet.Dispose() }
+}

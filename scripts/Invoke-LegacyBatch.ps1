@@ -1380,7 +1380,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             } finally { $jet.Dispose() }
             return @{}
         }
-        { $_ -in 'save-page-rotation','save-sticky-note' } {
+        { $_ -in 'save-page-rotation','save-sticky-note','delete-sticky-note' } {
             $document = $positionDocument
             $scanId = [string]$Request.scan_id
             $frame = $Request.frame
@@ -1398,17 +1398,22 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 }
             } finally { $scan.Dispose() }
             $pageKey = '{0}:{1}' -f [IO.Path]::GetFileName($image),$frame
-            if ($_ -eq 'save-sticky-note') {
+            if ($_ -in 'save-sticky-note','delete-sticky-note') {
                 $text = $Request.text
-                if ($text -isnot [string] -or [string]::IsNullOrWhiteSpace($text) -or
-                    $text.Length -gt 255 -or $text -match '[\x00-\x08\x0B-\x1F\x7F]') {
+                if ($_ -eq 'save-sticky-note' -and ($text -isnot [string] -or [string]::IsNullOrWhiteSpace($text) -or
+                    $text.Length -gt 255 -or $text -match '[\x00-\x08\x0B-\x1F\x7F]')) {
                     throw [ArgumentException]::new('Enter a sticky note of up to 255 characters.')
                 }
                 $previous = [string]$document.scan_notes[$pageKey]
                 if ($Request.previous -isnot [string] -or $previous -cne $Request.previous) {
                     throw [ArgumentException]::new('The saved sticky note changed. Refresh the batch before editing it.')
                 }
-                if ($previous -cne $text) { Write-ScanNote $work $scanId $frame $text $previous }
+                if ($_ -eq 'delete-sticky-note') {
+                    if (-not $previous) {
+                        throw [ArgumentException]::new('There is no saved sticky note on this page.')
+                    }
+                    Remove-ScanNote $work $scanId $frame $previous
+                } elseif ($previous -cne $text) { Write-ScanNote $work $scanId $frame $text $previous }
                 return @{}
             }
             if ($Request.turns -isnot [int] -or $Request.turns -notin 0,1,2,3) {
@@ -1905,7 +1910,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

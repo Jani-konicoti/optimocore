@@ -16,7 +16,7 @@ proof that every deployed job behaves the same way.
 | Monitor and control work | Filtered/paged queue and CSV, counts, published explorer, histories, bounded authorized status/priority/reviewer/site/line changes and recovery guards. | Full profile/permission combinations, production/statistics views, wider archives, bulk actions and processing-log integration need separate evidence. |
 | Application Setup | Read-only inspection of SQL fields, process configuration and status definitions. | Editable job/field/process configuration is a substantial missing application. Establish schema, validation, permissions, audit and safe test-job creation before implementing a write surface. |
 | Automatic release/export | Independent PDF export, log/hash checks, EXPORTED transition and failure/retry recovery on the fixture. | The demo's job-specific exporter, linked scheduler/service registration and paired success/failure traces were not supplied. Do not label fixture PDF output as vendor exporter parity. |
-| Image tools | Fit/zoom, per-page rotation, reading ruler, OCR overlays, page navigation and one review sticky note per frame. | Original XMP interoperability, other annotation tools, vendor export behavior, printing, processed image variants and scanner/cleanup workflows need evidence and acceptance. |
+| Image tools | Fit/zoom, per-page rotation, reading ruler, OCR overlays, page navigation and one review sticky note per frame with guarded deletion and publication. | Original XMP interoperability, other annotation tools, vendor export behavior, printing, processed image variants and scanner/cleanup workflows need evidence and acceptance. |
 
 ## Keep handoffs outcome-based
 
