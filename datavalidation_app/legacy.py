@@ -254,9 +254,10 @@ class LegacyWorkspace:
         self.require_batch(batch_id)
         return self.request('reorder-pages', position=position, order=order, previous_order=previous_order)['page_order']
 
-    def regroup_pages(self, batch_id, groups, previous_groups):
+    def regroup_pages(self, batch_id, groups, previous_groups, *, document_order=None):
         self.require_batch(batch_id)
-        self.request('regroup-pages', groups=groups, previous_groups=previous_groups)
+        self.request('regroup-pages', groups=groups, previous_groups=previous_groups,
+                     document_order=document_order)
         self.snapshot = self.request('read')
         return self.snapshot['documents']
 
@@ -277,15 +278,26 @@ class LegacyWorkspace:
         self.request('delete-document' if deleted else 'restore-document', position=position, document=document)
         self.snapshot = None
 
-    def save_page_rotation(self, batch_id, position, page, turns, previous):
-        self.require_batch(batch_id)
-        path, frame = page
+    def page_scan_id(self, path):
         snapshot = self.snapshot or self.request('read')
         scan_id = next((key for key, source in snapshot['scan_paths'].items() if source == path), None)
         if scan_id is None:
             raise WorkflowError('Choose a page from the isolated batch.')
+        return scan_id
+
+    def save_page_rotation(self, batch_id, position, page, turns, previous):
+        self.require_batch(batch_id)
+        path, frame = page
+        scan_id = self.page_scan_id(path)
         self.request('save-page-rotation', position=position, scan_id=scan_id, frame=frame,
                      turns=turns, previous=previous)
+        self.snapshot = None
+
+    def save_sticky_note(self, batch_id, position, page, text, previous):
+        self.require_batch(batch_id)
+        path, frame = page
+        self.request('save-sticky-note', position=position, scan_id=self.page_scan_id(path),
+                     frame=frame, text=text, previous=previous)
         self.snapshot = None
 
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,

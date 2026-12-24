@@ -2,14 +2,20 @@
 
 from argparse import ArgumentParser
 from hashlib import sha256
+import os
 from pathlib import Path
+from shutil import copyfile
+import subprocess
 from tempfile import TemporaryDirectory
 from tkinter import Tk, Toplevel
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from reportlab.graphics.barcode.code128 import Code128
 from reportlab.graphics.barcode.code39 import Standard39
 
+from datavalidation_app.barcode_import import (
+    BARCODE, group_frame_reads, read_barcode_frames, read_barcode_rows, write_codereader_results,
+)
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
 from datavalidation_app.test_field_scopes_legacy import values
@@ -19,6 +25,33 @@ from datavalidation_app.test_ocr_legacy import import_with_controls
 from datavalidation_app.test_review_workspace import invoke
 from datavalidation_app.test_text_fields_legacy import expect_rejected
 from datavalidation_app.ui import ValidationApp
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_original_reader(directory, scan_count):
+    powershell = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
+    subprocess.run(
+        [str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+         '-File', str(ROOT / 'scripts/Read-CodeReader.ps1'), '-FrameDirectory', str(directory)],
+        cwd=directory, capture_output=True, check=True, timeout=60 + 10 * scan_count,
+    )
+    return Path(directory) / '4ServiceBarcodeRecognition.txt'
+
+
+def read_original_barcode_frames(scans):
+    """Adapt the original's one-row-per-file output for per-frame comparison."""
+    with TemporaryDirectory(prefix='barcode-reference-', dir=ROOT / '.local') as directory:
+        frames = []
+        for scan in scans:
+            with Image.open(scan) as source:
+                for index in range(source.n_frames):
+                    source.seek(index)
+                    frame = Path(directory) / f'{len(frames):08d}.tif'
+                    with source.convert('RGB') as image:
+                        image.save(frame)
+                    frames.append(frame)
+        return read_barcode_rows(run_original_reader(directory, len(frames)), frames)
 
 
 def draw_barcode(image, digits, y, *, code128=False):
@@ -39,7 +72,72 @@ def draw_barcode(image, digits, y, *, code128=False):
         x += width
 
 
-def exercise(*, recognize=False):
+def compare_readers(scans, short, long, conflict):
+    frame_counts = [1, 1, 2, 1, 2]
+    with TemporaryDirectory() as directory:
+        combined = Path(directory) / 'two-codes.tif'
+        with Image.new('RGB', (1120, 485), 'white') as image:
+            draw_barcode(image, short, 145)
+            draw_barcode(image, conflict, 300, code128=True)
+            image.save(combined)
+        inputs = [*scans, combined]
+        original = read_original_barcode_frames(inputs)
+        replacement = read_barcode_frames(inputs, [*frame_counts, 1])
+    expected = [set(), {short}, set(), set(), {long}, {short}, {conflict}, {short, conflict}]
+    for rows in (original, replacement):
+        eligible = [{code for code in row if BARCODE.fullmatch(code)} for row in rows]
+        assert eligible == expected, eligible
+    assert group_frame_reads(original[:-1], frame_counts) == group_frame_reads(replacement[:-1], frame_counts)
+    print('PASS: both readers agreed on all eight TIFF frames, document groups and candidate locations.', flush=True)
+
+
+def compare_native_rows(short, long):
+    with TemporaryDirectory(dir=ROOT / '.local', prefix='barcode-native-') as directory:
+        original, replacement = Path(directory) / 'original', Path(directory) / 'replacement'
+        original.mkdir()
+        replacement.mkdir()
+        with Image.new('RGB', (1120, 485), 'white') as blank, blank.copy() as first, blank.copy() as second:
+            draw_barcode(first, short, 145)
+            draw_barcode(second, long, 145, code128=True)
+            blank.save(original / '10-blank.tif')
+            with blank.copy() as legacy:
+                draw_barcode(legacy, '111111', 145)
+                legacy.save(original / '01-legacy-code39.tif')
+            first.save(original / '02-code39.TIF')
+            second.save(original / '03-code128.tif')
+            with first.copy() as two, second.copy() as reversed_two:
+                draw_barcode(two, long, 300, code128=True)
+                two.save(original / '04-two.tif')
+                with two.crop((0, 270, two.width, two.height)) as lower, ImageOps.invert(lower) as inverse:
+                    two.paste(inverse, (0, 270))
+                    two.save(original / '12-mixed.tif')
+                draw_barcode(reversed_two, short, 300)
+                reversed_two.save(original / '05-reversed.tif')
+            with first.transpose(Image.Transpose.ROTATE_90) as rotated, ImageOps.invert(first) as inverted:
+                rotated.save(original / '06-rotate.tif')
+                inverted.save(original / '07-invert.tif')
+            first.save(original / '08-other-extension.tiff')
+            blank.save(original / '09-first-blank.tif', save_all=True, append_images=[first])
+            second.save(original / '11-first-code.tif', save_all=True, append_images=[first])
+        for scan in original.iterdir():
+            copyfile(scan, replacement / scan.name)
+        vendor = run_original_reader(original, 12).read_bytes()
+        output = write_codereader_results(replacement)
+        expected = (
+            f'01-legacy-code39.tif|111111\r\n02-code39.TIF|{short}\r\n03-code128.tif|{long}\r\n'
+            f'04-two.tif|{short}|{long}\r\n05-reversed.tif|{long}|{short}\r\n'
+            f'06-rotate.tif|{short}\r\n07-invert.tif|{short}\r\n'
+            f'09-first-blank.tif|\r\n10-blank.tif|\r\n11-first-code.tif|{long}\r\n'
+            f'12-mixed.tif|{short}|{long}\r\n'
+        ).encode('utf-8')
+        assert vendor == expected, vendor
+        assert output.read_bytes() == vendor, output.read_bytes()
+        expect_rejected(lambda: write_codereader_results(replacement), 'already exists')
+        assert output.read_bytes() == vendor
+    print('PASS: eleven native CodeReader result rows matched byte for byte.', flush=True)
+
+
+def exercise(*, recognize=False, compare_original=False):
     source = fingerprint_source()
     manual = '000000345678'
     short = '000000123456'
@@ -70,6 +168,9 @@ def exercise(*, recognize=False):
                 frame.save(scan)
             scans.append(scan)
         digests = [sha256(scan.read_bytes()).digest() for scan in scans]
+        if compare_original:
+            compare_readers(scans, short, long, conflict)
+            compare_native_rows(short, long)
         results = None
         if not recognize:
             results = folder / 'CodeReader.txt'
@@ -237,5 +338,7 @@ def exercise(*, recognize=False):
 
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('--recognize', action='store_true', help='Decode the synthetic TIFFs with local CodeReader.')
-    exercise(recognize=parser.parse_args().recognize)
+    parser.add_argument('--recognize', action='store_true', help='Decode the synthetic TIFFs with the replacement reader.')
+    parser.add_argument('--compare-original', action='store_true', help='Compare both readers before running recognition intake.')
+    args = parser.parse_args()
+    exercise(recognize=args.recognize or args.compare_original, compare_original=args.compare_original)
