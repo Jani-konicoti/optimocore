@@ -3,10 +3,12 @@
 import tkinter as tk
 from tkinter import ttk
 
+from datavalidation_app.classic_review import CHROME, ICON_DIRECTORY
+
 try:
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import Image, ImageDraw, ImageOps, ImageTk
 except ImportError:
-    Image = ImageDraw = ImageTk = None
+    Image = ImageDraw = ImageOps = ImageTk = None
 
 
 # Original Optimo line icons, drawn on a 20 × 20 grid.
@@ -76,13 +78,20 @@ TOOL_ICONS = {
         ((3, 6), (17, 6), (17, 14), (3, 14), (3, 6)),
         ((6, 6), (6, 10)), ((9, 6), (9, 9)), ((12, 6), (12, 10)), ((15, 6), (15, 9)),
     ),
+    "split": (((6, 3), (6, 17)), ((14, 3), (14, 17)), ((4, 10), (16, 10))),
+    "merge": (((4, 5), (10, 10), (16, 10)), ((4, 15), (10, 10))),
+    "delete": (((4, 4), (16, 16)), ((16, 4), (4, 16))),
+    "organize": (((4, 3), (4, 17)), ((4, 4), (15, 4)), ((4, 10), (13, 10)), ((4, 16), (15, 16))),
+    "note": (((4, 3), (16, 3), (16, 13), (12, 17), (4, 17), (4, 3)), ((12, 17), (12, 13), (16, 13))),
 }
 
 
 class ReviewToolbar(ttk.Frame):
-    def __init__(self, parent):
-        super().__init__(parent)
+    def __init__(self, parent, *, classic=False):
+        super().__init__(parent, style='ClassicToolbar.TFrame' if classic else 'TFrame')
+        self.classic = classic
         self.groups = []
+        self.group_order = {}
         self.layout_key = None
         self.icons = {}
         self.tooltip_timer = None
@@ -92,29 +101,53 @@ class ReviewToolbar(ttk.Frame):
         style.configure('ReviewIcon.TButton', padding=(4, 0))
         style.configure('ReviewIcon.TMenubutton', padding=(3, 0))
         style.configure('ReviewIcon.TCheckbutton', padding=(2, 0))
+        if classic:
+            style.configure('ClassicToolbar.TFrame', background=CHROME)
+            style.configure('ClassicIcon.Toolbutton', padding=(2, 1), background=CHROME,
+                            font=('Tahoma', 9))
+            style.configure('ClassicIcon.TMenubutton', padding=(2, 0))
+            style.configure('ClassicIcon.TCheckbutton', padding=(1, 0), background=CHROME)
         self.bind('<Configure>', self.arrange)
         self.bind('<Unmap>', lambda _: self.hide_tooltip())
 
-    def label_tool(self, control, name, *, icon=None):
+    def label_tool(self, control, name, *, icon=None, caption=False):
         if icon and Image is not None:
-            images = []
-            for color in ('#24566d', '#8796a2'):
-                picture = Image.new('RGBA', (20, 20))
-                draw = ImageDraw.Draw(picture)
-                for stroke in TOOL_ICONS[icon]:
-                    draw.line(stroke, fill=color, width=2, joint='curve')
-                picture = picture.resize((16, 16), Image.Resampling.LANCZOS)
-                images.append(ImageTk.PhotoImage(picture, master=self))
-            enabled, disabled = images
-            self.icons[icon] = images
-            control.configure(image=(enabled, 'disabled', disabled), compound='image',
-                              style=f'ReviewIcon.{control.winfo_class()}')
+            if icon not in self.icons:
+                self.icons[icon] = self.load_icon(icon)
+            enabled, disabled = self.icons[icon]
+            style = f'ReviewIcon.{control.winfo_class()}'
+            if self.classic:
+                style = ('ClassicIcon.Toolbutton' if isinstance(control, ttk.Button)
+                         else f'ClassicIcon.{control.winfo_class()}')
+            control.configure(image=(enabled, 'disabled', disabled),
+                              compound='left' if caption else 'image', style=style)
             if isinstance(control, ttk.Button):
                 control.configure(width=0)
         for sequence in ('<Enter>', '<FocusIn>'):
             control.bind(sequence, lambda _, widget=control: self.schedule_tooltip(widget, name), add='+')
         for sequence in ('<Leave>', '<FocusOut>', '<ButtonPress>', '<Escape>', '<Unmap>'):
             control.bind(sequence, lambda _, widget=control: self.hide_tooltip(widget), add='+')
+
+    def load_icon(self, icon):
+        if self.classic and icon not in ("zoom-in", "zoom-out", "delete"):
+            try:
+                with Image.open(ICON_DIRECTORY / f'{icon}.png') as source:
+                    color = source.convert('RGBA').resize((24, 24), Image.Resampling.LANCZOS)
+                gray = ImageOps.colorize(ImageOps.grayscale(color), '#9d9d9d', '#dddddd').convert('RGBA')
+                gray.putalpha(color.getchannel('A'))
+                return [ImageTk.PhotoImage(picture, master=self) for picture in (color, gray)]
+            except OSError:
+                pass
+        colors = ('#ce3d37' if icon == "delete" else '#3273aa', '#a0a0a0') if self.classic else ('#24566d', '#8796a2')
+        size = 24 if self.classic else 16
+        images = []
+        for color in colors:
+            picture = Image.new('RGBA', (20, 20))
+            draw = ImageDraw.Draw(picture)
+            for stroke in TOOL_ICONS[icon]:
+                draw.line(stroke, fill=color, width=2, joint='curve')
+            images.append(ImageTk.PhotoImage(picture.resize((size, size), Image.Resampling.LANCZOS), master=self))
+        return images
 
     def schedule_tooltip(self, control, name):
         self.hide_tooltip()
@@ -157,22 +190,28 @@ class ReviewToolbar(ttk.Frame):
             self.tooltip = None
         self.tooltip_target = None
 
-    def group(self):
-        group = ttk.Frame(self, padding=(0, 0, 6, 0))
+    def group(self, *, row=0, order=0):
+        style = 'ClassicToolbar.TFrame' if self.classic else 'TFrame'
+        group = ttk.Frame(self, padding=(0, 0, 6, 0), style=style)
         self.groups.append(group)
+        self.group_order[group] = (row, order)
         self.layout_key = None
         return group
 
     def arrange(self, _event=None):
-        sizes = tuple((group.winfo_reqwidth(), group.winfo_reqheight()) for group in self.groups)
+        groups = sorted(self.groups, key=self.group_order.get) if self.classic else self.groups
+        sizes = tuple((group.winfo_reqwidth(), group.winfo_reqheight()) for group in groups)
         key = self.winfo_width(), sizes
         if key == self.layout_key:
             return
         self.layout_key = key
         y, used, row_height = 0, 0, 0
-        for group, (width, height) in zip(self.groups, sizes):
-            if used and used + width > self.winfo_width():
+        current_row = 0
+        for group, (width, height) in zip(groups, sizes):
+            row, _ = self.group_order[group]
+            if used and (row != current_row or used + width > self.winfo_width()):
                 y, used, row_height = y + row_height + 2, 0, 0
+            current_row = row
             group.place(x=used, y=y, width=width, height=height)
             used += width
             row_height = max(row_height, height)

@@ -1,5 +1,15 @@
 # Team handoff - 28 December 2026
 
+## DataValidation Italian reference layout
+
+- Reviewed the supplied Video 1 at **13:02** and **16:00** for Inserimento, **26:00** for Miniature, **33:00** for customer lookup and **39:20** for Opzioni. Videos 2 and 3 supplied Monitor and configured-job context. Original frames and recordings remain in ignored `.local`.
+- Added `--classic-review` to the DataValidation window, picker and import launch paths. The layout uses the Italian menu and tabs, a scrollable classic form, a gray scan viewport, a continuous thumbnail grid with red document-start borders, and classic options and lookup dialogs. It uses the existing validators, page operations, reviewer guards and publication rules. Classic settings are stored separately.
+- Optional toolbar artwork is read from the supplied **DataValidation 3.4.9.76** resources after verifying SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6` and resource view `ev_bc90f1a213323148e61a5039c38c54cb8dd76acb1117c9a97483ce24cdd532e5`. Main-form resources are scoped to token `0x2800000e`. The extractor reads embedded PNG data from the indexed build without starting DataValidation. The artwork and screenshots are ignored.
+- The manager preview used disposable **36336035** with seven synthetic TIFF frames. Captured **Inserimento**, **Miniature**, **Opzioni**, and two-result barcode lookup from the running app. Reviewed all four window-only screenshots and verified their Desktop copies. Source **1001** SQL/MDB/TIFF fingerprints matched. The preview batch is paused.
+- The final classic replay (**19775815**) passed at **900×620** and **1330×698**, including the thumbnail round trip with an unsaved draft, real lookup results, and pause publication. The standard lookup (**30975787**), customer review and PDF export (**94563727**), and all **43** unit tests passed. An earlier standard lookup regression exposed an unexpected classic-only dialog argument. The standard call signature was restored and disposable **13759062** was unlocked.
+- Merged the screenshot checkpoint **59502b0** with Monitor statistics **8d4624d**. The classic UI source and toolbar artwork extractor match the screenshot checkpoint byte for byte. The combined tree passed all **45** unit tests, classic review (**95917966**), standard customer lookup (**29378217**), standard customer review and PDF export (**79115523**), and Monitor statistics and CSV export (**51035259/23543039**). Source batch **1001** matched its starting fingerprints.
+- Launch the same mode with the command in [README.md](../README.md#standalone-datavalidation-for-windows). Printing, vendor XMP annotations, and original export dispatch remain open for separate acceptance; the captured workflow uses the fixture's existing review operations.
+
 ## Rai — export the displayed Statistiche snapshot
 
 - Based this checkpoint on **cdc357e**. The pinned Windows SQL/Jet fixture passed the initial **44** unit tests, selected statistics (**42398182/94811514**), site filter (**54871802** and its companion batches), and batch CSV (**43126148**).
