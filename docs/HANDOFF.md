@@ -1,4 +1,4 @@
-# Team handoff - 24 December 2026
+# Team handoff - 28 December 2026
 
 ## Ilir to Rai - selected-batch read-only Statistiche
 
@@ -10,6 +10,8 @@
 - Re-ran `test_monitor_site_filter_legacy` after implementation on **66454626**, **57315548**, **99937761**, **29115308**, **53699097**; exported batch **66454626** passed menu/catalog/site checks. `test_monitor_batch_export_legacy` passed on grouped **61584841**, verifying published split counts **(2,3,3) -> (3,3,3)**, both sort directions across pages, configured catalogs and filtered CSV against SQL. Source **1001** matched. All **44** unit tests passed; Python compilation, PowerShell parsing and Git whitespace checks passed.
 - Native Windows checks at **900x620** on existing exported disposable **19105938** opened the same batch context menu by right-click and Shift+F10, opened Statistiche, displayed `document-0001.pdf` in the PDF viewer, opened the selected batch folder and opened the output root through Strumenti. Tk callback tests separately verify the exact launch arguments and data fingerprints. The report opens centered over Monitor. The final statistics replay **67037460/15300078** also passed the new multi-selection right-click and Shift+F10 checks, with complete stored SQL/file fingerprints unchanged.
 - Test setup fixes: the new seed helper needed an explicit PowerShell string cast for the Jet path; mixed-state expectations must separate shared batch rows from document fields, and must inspect normal review definitions before seeding historical states. Early disposable runs **33811464/61461305**, **67655864/72940461**, and **29427268/82110927** exposed those harness assumptions. No source or reviewer safeguard was relaxed. Temporary permission accounts are removed by the replay.
+- Independent recheck: the Monitor hash, evidence ID, cited tokens, IL offsets and getter queries were compared with the raw REA anchor report and matched. Statistics passed on **36267985/16888055**, site filter and menus on **72863261**, **12117721**, **57910323**, **68499726**, **26200845**, batch CSV on **17470659**, and customer review on **57419050**. All **44** unit tests, compilation, PowerShell parsing and `git diff --check` passed. The native window checks above were not repeated in this recheck.
+- **Existing failure, not from this change:** `python -m datavalidation_app.test_monitor_legacy` stops at line 46 because `MonitorPanel.refresh_button` was removed in `8a15044`. The test also still uses the old English menu label **Open export log**, now **Apri log export**. The same mismatch is on `bcc9f89`. The checks after line 46, including the log viewer, status filter and paging, therefore do not currently run in this test.
 
 ### Rai's next deliverable
 
@@ -22,8 +24,9 @@
    python -m datavalidation_app.test_monitor_batch_export_legacy
    ```
 
-2. Trace the original statistics form's Excel/export handler `frmStatistiche.Button1_Click` (`0x0600099f`) in the pinned Monitor build. Confirm its format, columns, selection scope and file behavior. If bounded, add a local CSV export of the displayed read-only statistics snapshot, with explicit field/file/frame labels and selection provenance. Keep output outside input/batch folders, preserve Unicode and quoted values, and verify the file matches the displayed snapshot without changing SQL/MDB/TIFFs or exports.
-3. Keep source **1001** intact. Original statistics SQL writeback, DATA.4DB, custom statistics, native production/profile combinations and representative redacted-job acceptance remain open. Do not enable vendor write actions or claim complete 4Service parity from this fixture report.
+2. Repair `test_monitor_legacy` for the current Monitor controls and labels without dropping its assertions.
+3. Trace the original statistics form's Excel/export handler `frmStatistiche.Button1_Click` (`0x0600099f`) in the pinned Monitor build. Confirm its format, columns, selection scope and file behavior. If bounded, add a local CSV export of the displayed read-only statistics snapshot, with explicit field/file/frame labels and selection provenance. Keep output outside input/batch folders, preserve Unicode and quoted values, and verify the file matches the displayed snapshot without changing SQL/MDB/TIFFs or exports.
+4. Keep source **1001** intact. Original statistics SQL writeback, DATA.4DB, custom statistics, native production/profile combinations and representative redacted-job acceptance remain open. Do not enable vendor write actions or claim complete 4Service parity from this fixture report.
 
 ## Henri to Ilir — Monitor catalogs and batch context actions
 
