@@ -20,6 +20,8 @@ The latest screenshots were used as the visual source. Batches now has the six v
 
 The running local fixture displayed 469 rows; the first 14 columns and far-right metadata were visually inspected, along with the footer totals. Source batch 1001 was not modified. Python compilation and `git diff --check` passed; no test suite or state-changing batch actions were run. Delete, new-batch and merge icons remain disabled, and Postazioni, Utenti and Produzione are empty tab shells. The supplied screenshots identify 2.4.9.50, while the available executable inspected by REA is 3.4.9.73. Therefore layout coverage is screenshot-based, but unshown screens and behavior remain unverified.
 
+The later filter reference prompted compact labeled controls for Cliente, Lavoro, Stato and Sede. The grid now draws horizontal and vertical dividers around visible cells and was visually checked in the live Monitor window. Filter values and rows still come from synthetic local data; no test suite or batch mutation was run for this follow-up.
+
 
 Working review: 22 December 2026, starting at `e5175a8` (includes `f085131`).
 This is a workflow map, not a percentage-complete claim. The videos demonstrate

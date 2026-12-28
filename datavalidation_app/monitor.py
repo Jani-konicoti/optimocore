@@ -499,21 +499,21 @@ class MonitorPanel(ttk.Frame):
         filters = ttk.Frame(toolbar)
         filters.pack(side='left', fill='x', expand=True)
 
-        self.client_filter = ttk.Combobox(filters, state='readonly', width=13, values=(ALL_CLIENTS,))
-        self.job_filter = ttk.Combobox(filters, state='readonly', width=13, values=(ALL_JOBS,))
+        self.client_filter = ttk.Combobox(filters, state='readonly', width=8, values=(ALL_CLIENTS,))
+        self.job_filter = ttk.Combobox(filters, state='readonly', width=8, values=(ALL_JOBS,))
         self.status = tk.StringVar(value=ALL_STATUSES)
-        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=13,
+        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=10,
                                          values=(ALL_STATUSES, 'EXPORTED'))
         self.site_lines = (None, '')
-        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=12,
+        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=8,
                                             values=(ALL_SITE_LINES, UNASSIGNED))
         for column, (caption, control) in enumerate((
             ('Cliente', self.client_filter), ('Lavoro', self.job_filter),
             ('Stato', self.status_filter), ('Sede', self.site_line_filter),
         )):
-            label_column = 3 + column * 2
-            control.grid(row=0, column=column, padx=(2, 4), sticky='ew')
-            filters.columnconfigure(column, weight=1)
+            ttk.Label(filters, text=caption).grid(row=0, column=column * 2, padx=(2, 2), sticky='w')
+            control.grid(row=0, column=column * 2 + 1, padx=(0, 5), sticky='ew')
+            filters.columnconfigure(column * 2 + 1, weight=1)
             control.bind('<Return>', lambda _: self.refresh())
             if control in (self.status_filter, self.site_line_filter, self.client_filter, self.job_filter):
                 control.bind('<<ComboboxSelected>>', lambda _: self.refresh())
@@ -539,6 +539,7 @@ class MonitorPanel(ttk.Frame):
         display_columns = tuple(key for key, _, _ in BATCH_GRID_COLUMNS)
         self.table = ttk.Treeview(grid, columns=columns, displaycolumns=display_columns,
                                   show='headings', selectmode='extended')
+        self.grid_rule_widgets = []
         for column, label, width in BATCH_GRID_COLUMNS:
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=width, stretch=False)
@@ -546,16 +547,22 @@ class MonitorPanel(ttk.Frame):
             if column not in display_columns:
                 self.table.column(column, width=0, minwidth=0, stretch=False)
         self.table.heading('id', text='IDBatch', command=self.toggle_batch_sort)
-        horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
-        self.table.configure(xscrollcommand=horizontal.set)
+        horizontal = ttk.Scrollbar(grid, orient='horizontal')
+        self._horizontal_scrollbar = horizontal
+        horizontal.configure(command=self._scroll_table_x)
+        self.table.configure(xscrollcommand=self._set_table_xscroll)
         horizontal.pack(side='bottom', fill='x')
         self.table.pack(side='left', fill='both', expand=True)
-        scrollbar = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
+        scrollbar = ttk.Scrollbar(grid, orient='vertical')
+        self._vertical_scrollbar = scrollbar
+        scrollbar.configure(command=self._scroll_table_y)
         scrollbar.pack(side='right', fill='y')
-        self.table.configure(yscrollcommand=scrollbar.set)
+        self.table.configure(yscrollcommand=self._set_table_yscroll)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
         self.table.bind('<Double-1>', lambda _: self.explore_batch())
         self.table.bind('<Return>', lambda _: self.explore_batch())
+        self.table.bind('<Configure>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
+        self.table.bind('<Expose>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
 
         footer = ttk.Frame(self.batches_tab, relief='sunken', padding=(5, 2))
         footer.grid(row=2, column=0, sticky='ew', pady=(2, 0))
@@ -576,6 +583,49 @@ class MonitorPanel(ttk.Frame):
         self.batches_tab.grid_columnconfigure(0, weight=1)
         self.batches_tab.grid_rowconfigure(1, weight=1)
         self.refresh()
+
+    def _scroll_table_x(self, *args):
+        self.table.xview(*args)
+        self.after_idle(self._draw_grid_rules)
+
+    def _scroll_table_y(self, *args):
+        self.table.yview(*args)
+        self.after_idle(self._draw_grid_rules)
+
+    def _set_table_xscroll(self, *args):
+        self._horizontal_scrollbar.set(*args)
+        self.after_idle(self._draw_grid_rules)
+
+    def _set_table_yscroll(self, *args):
+        self._vertical_scrollbar.set(*args)
+        self.after_idle(self._draw_grid_rules)
+
+    def _grid_rule_click(self, event):
+        x = event.x_root - self.table.winfo_rootx()
+        y = event.y_root - self.table.winfo_rooty()
+        sequence = '<ButtonRelease-1>' if event.type == tk.EventType.ButtonRelease else '<Button-1>'
+        self.table.event_generate(sequence, x=x, y=y, state=event.state)
+
+    def _draw_grid_rules(self):
+        if not self.winfo_exists() or not self.table.winfo_exists():
+            return
+        for rule in self.grid_rule_widgets:
+            rule.destroy()
+        self.grid_rule_widgets.clear()
+        for item in self.table.get_children(''):
+            for column, _, _ in BATCH_GRID_COLUMNS:
+                box = self.table.bbox(item, column)
+                if not box:
+                    continue
+                x, y, width, height = box
+                for rx, ry, rw, rh in ((x, y + height - 1, width, 1), (x + width - 1, y, 1, height)):
+                    rule = tk.Frame(self.table.master, background='#b7b7b7', takefocus=0,
+                                    borderwidth=0, highlightthickness=0)
+                    rule.place(x=self.table.winfo_x() + rx, y=self.table.winfo_y() + ry,
+                               width=rw, height=rh)
+                    rule.bind('<Button-1>', self._grid_rule_click)
+                    rule.bind('<ButtonRelease-1>', self._grid_rule_click)
+                    self.grid_rule_widgets.append(rule)
 
     def _toolbar_image(self, name):
         if name not in self.toolbar_images:
@@ -934,6 +984,7 @@ class MonitorPanel(ttk.Frame):
             retained_selection = [batch_id for batch_id in selected if batch_id in self.visible_batches]
             if retained_selection:
                 self.table.selection_set(retained_selection)
+            self.after_idle(self._draw_grid_rules)
             self.note.configure(text='', foreground='#36504a')
         except WorkflowError as error:
             # Clear stale rows on failure rather than presenting old state as current.
