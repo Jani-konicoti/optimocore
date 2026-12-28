@@ -4,7 +4,13 @@
 
 The review canvas used to take focus when clicking a saved note marker. The marker now preserves the previously focused field while opening the note editor. The 900x620 regression clicks the marker, opens the real Windows Delete confirmation, cancels it, sends Escape and checks the reference entry has focus. This uses Windows messages and a Tk-generated key event with an isolated SQL/Jet batch.
 
-Monitor now offers **Batch > Compare published counts** for one selected fixture batch. It compares stored counts with published active documents, physical TIFF frames and distinct scan files. Missing scans and duplicate or invalid frame references show an error. The action is read-only. The original **Conteggia totali batch** supports selected rows and writes counts back. The standalone comparison does not implement that write or its permission and audit contract. Static REA evidence for the original handler is recorded in [Monitor](MONITOR.md#selected-batch-totals), including the distinction between its image and page counters. The standalone physical-page count can differ from the vendor file-based count.
+The temporary **Compare published counts** action was removed from Monitor to keep its Batches workflow within the supplied 4Service reference.
+
+## 28 December 2026 - Batches screen alignment
+
+The Batches view now presents the reference's four filters (client, job, status, site/line), ten visible columns (Customer, Job, Name, Status, Box, Supporto, Dimensione, InsDate, Note, Message), and a selection footer with found and selected totals. The SQL bridge now returns the total row count and the fields shown by the grid. The existing fixture-safe inspect, export, status, priority and assignment behavior remains available through the current app's controls.
+
+This is a partial UI match, not complete 4Service parity. The screenshot identifies Monitor **2.4.9.50**, while the available decompiled Monitor is **3.4.9.73**. The current standalone app still has only Batches, Sessioni and Storici tabs; the reference also shows Postazioni, Processi and Produzione. Delete, merge, new-batch and vendor-specific assignment/export actions are not recreated because the available build evidence and safe replacement workflows do not establish their behavior. Manual UI inspection showed the new grid, filter strip and bottom footer. The isolated SQL Server or Jet fixture was not running, so populated field values and footer totals still need a disposable fixture replay.
 
 Full parity remains open. Application setup editing, production/statistics views, wider archives, bulk actions, direct scanner and image cleanup integration, vendor annotations and automatic exporter scheduling need additional evidence and isolated acceptance. The configured delivery-note replay and barcode TIFF intake replay use synthetic fixture data. They do not establish acceptance against a representative redacted customer job.
 

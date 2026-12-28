@@ -1699,3 +1699,9 @@ git push -u origin main
 ```
 
 Obtain the original ZIP separately and follow README reproduction instructions. The local SQL fixture is running and the Monitor test copy was left at its login screen at this checkpoint; those are local session state, not part of the bundle.
+# Henri — Monitor Batches alignment
+
+- Matched the visible Batches grid to the supplied 4Service screenshot: four filters and the ten displayed fields Customer, Job, Name, Status, Box, Supporto, Dimensione, InsDate, Note and Message. Added the found/selected footer values and passed SQL total count through the PowerShell bridge.
+- Removed the temporary **Compare published counts** action and its standalone-only module/tests. The Batches page retains existing supported actions; no unsafe delete or merge behavior was inferred.
+- Opened the local Monitor and inspected the new filter strip, grid headers and bottom footer. The app reported that the isolated SQL Server or Jet fixture was not running, so populated SQL mapping and footer totals remain unverified. No tests were run.
+- Parity remains incomplete: the screenshot is Monitor 2.4.9.50; the available REA source is 3.4.9.73. The reference has six tabs while this app has three, and vendor delete/merge/new-batch actions remain open. Details are in [PARITY.md](PARITY.md#28-december-2026---batches-screen-alignment).

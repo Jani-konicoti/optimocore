@@ -8,17 +8,16 @@ from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from datavalidation_app.legacy import LegacyWorkspace
-from datavalidation_app.monitor_counts import count_comparison
 from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.store import WorkflowError
 
-ALL_STATUSES = 'All statuses'
-ALL_CLIENTS = 'All clients'
-ALL_JOBS = 'All jobs'
-ALL_SITE_LINES = 'All sites / lines'
+ALL_STATUSES = 'Tutti gli stati'
+ALL_CLIENTS = 'Tutti i clienti'
+ALL_JOBS = 'Tutti i lavori'
+ALL_SITE_LINES = 'Tutte le sedi / linee'
 PAGE_SIZE = 25
 PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
-UNASSIGNED = '— Unassigned —'
+UNASSIGNED = '— Non assegnato —'
 PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
 BATCH_EXPORT_COLUMNS = (
@@ -374,7 +373,7 @@ class ReviewLoginDialog(MonitorActionDialog):
 
 class MonitorPanel(ttk.Frame):
     def __init__(self, parent, monitor=None):
-        super().__init__(parent, padding=(8, 6))
+        super().__init__(parent, padding=(2, 2))
         self.monitor = monitor or LegacyMonitor()
         self.log_window = None
         self.explorer_window = None
@@ -386,102 +385,110 @@ class MonitorPanel(ttk.Frame):
         self.descending = False
         self.applied_filters = None
         self.visible_batches = {}
+        self.total_batches = 0
         from datavalidation_app.monitor_sessions import SessionsPanel, StoriciPanel
 
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill='both', expand=True)
-        self.batches_tab = ttk.Frame(self.tabs, padding=(2, 4))
+        self.batches_tab = ttk.Frame(self.tabs, padding=(3, 3))
         self.tabs.add(self.batches_tab, text='Batches')
         self.sessions_view = SessionsPanel(self.tabs, self.monitor)
-        self.tabs.add(self.sessions_view, text='Sessions')
+        self.tabs.add(self.sessions_view, text='Sessioni')
         self.storici_view = StoriciPanel(self.tabs, self.monitor)
         self.tabs.add(self.storici_view, text='Storici')
-        toolbar = ttk.Frame(self.batches_tab)
-        toolbar.pack(fill='x', pady=(0, 6))
-        batch_actions = ttk.Menubutton(toolbar, text='Batch')
-        batch_actions.pack(side='left', padx=(0, 4))
-        self.batch_menu = tk.Menu(batch_actions, tearoff=False)
-        batch_actions.configure(menu=self.batch_menu)
-        for label, command in (
-            ('Inspect job', self.inspect_job),
-            ('Compare published counts', self.compare_published_counts),
-            ('Status history', self.show_status_history),
-            ('Batch history', self.show_batch_history),
-            ('Open export log', self.open_export_log),
-            ('Change priority', self.change_priority),
-            ('Change status', self.change_status),
-            ('Unlock batch', self.unlock_batch),
-            ('Assign reviewer', self.assign_batch),
-            ('Assign site/line', self.route_batch),
-        ):
-            if label == 'Change priority':
-                self.batch_menu.add_separator()
-            self.batch_menu.add_command(label=label, command=command, state='disabled')
-        tools = ttk.Menubutton(toolbar, text='Tools')
-        tools.pack(side='left', padx=(0, 8))
-        self.tools_menu = tk.Menu(tools, tearoff=False)
-        tools.configure(menu=self.tools_menu)
-        self.tools_menu.add_command(label='Sessions', command=self.open_sessions)
-        self.tools_menu.add_command(label='Storici', command=self.open_storici)
-        self.tools_menu.add_separator()
-        self.tools_menu.add_command(label='ZIP intake', command=self.open_zip_intake)
-        self.explore_button = ttk.Button(toolbar, text='Explore batch', command=self.explore_batch, state='disabled')
-        self.explore_button.pack(side='left')
-        self.clear_filters_button = ttk.Button(toolbar, text='Clear filters', command=self.clear_filters)
-        self.clear_filters_button.pack(side='right')
-        self.refresh_button = ttk.Button(toolbar, text='Refresh', command=self.refresh)
-        self.refresh_button.pack(side='right', padx=4)
-        self.batch_export_button = ttk.Button(toolbar, text='Export CSV', command=self.export_batch_list, state='disabled')
-        self.batch_export_button.pack(side='right')
 
-        filters = ttk.Frame(self.batches_tab)
-        filters.pack(fill='x', pady=(0, 8))
-        self.client_filter = ttk.Combobox(filters, width=14, values=(ALL_CLIENTS,))
-        self.job_filter = ttk.Combobox(filters, width=14, values=(ALL_JOBS,))
+        root = parent.winfo_toplevel()
+        menubar = tk.Menu(root)
+        file_menu = tk.Menu(menubar, tearoff=False)
+        file_menu.add_command(label='Esci', command=root.destroy)
+        menubar.add_cascade(label='File', menu=file_menu)
+        view_menu = tk.Menu(menubar, tearoff=False)
+        view_menu.add_command(label='Aggiorna', command=self.refresh)
+        menubar.add_cascade(label='Visualizza', menu=view_menu)
+        self.batch_menu = tk.Menu(menubar, tearoff=False)
+        for label, command in (
+            ('Modifica campi', self.explore_batch),
+            ('Storico stato', self.show_status_history),
+            ('Storico batch', self.show_batch_history),
+            ('Apri log export', self.open_export_log),
+            ('Cambia priorità', self.change_priority),
+            ('Cambia stato', self.change_status),
+            ('Sblocca batch', self.unlock_batch),
+            ('Assegna operatore', self.assign_batch),
+            ('Assegna sede/linea', self.route_batch),
+        ):
+            self.batch_menu.add_command(label=label, command=command, state='disabled')
+        menubar.add_cascade(label='Batch', menu=self.batch_menu)
+        tools_menu = tk.Menu(menubar, tearoff=False)
+        tools_menu.add_command(label='Sessioni', command=self.open_sessions)
+        tools_menu.add_command(label='Storici', command=self.open_storici)
+        menubar.add_cascade(label='Strumenti', menu=tools_menu)
+        menubar.add_cascade(label='?', menu=tk.Menu(menubar, tearoff=False))
+        root.configure(menu=menubar)
+        self.menubar = menubar
+
+        toolbar = ttk.Frame(self.batches_tab)
+        toolbar.grid(row=0, column=0, sticky='ew', pady=(0, 3))
+        actions = ttk.Frame(toolbar)
+        actions.pack(side='left')
+        self.explore_button = ttk.Button(actions, text='Apri', command=self.explore_batch, state='disabled')
+        self.explore_button.pack(side='left', padx=(0, 3))
+        self.batch_export_button = ttk.Button(actions, text='Esporta', command=self.export_batch_list,
+                                              state='disabled')
+        self.batch_export_button.pack(side='left', padx=(0, 3))
+        self.refresh_button = ttk.Button(actions, text='Aggiorna', command=self.refresh)
+        self.refresh_button.pack(side='left', padx=(0, 7))
+        filters = ttk.Frame(toolbar)
+        filters.pack(side='left', fill='x', expand=True)
+
+        self.client_filter = ttk.Combobox(filters, state='readonly', width=13, values=(ALL_CLIENTS,))
+        self.job_filter = ttk.Combobox(filters, state='readonly', width=13, values=(ALL_JOBS,))
         self.status = tk.StringVar(value=ALL_STATUSES)
-        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=16,
+        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=13,
                                          values=(ALL_STATUSES, 'EXPORTED'))
         self.site_lines = (None, '')
-        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=14,
+        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=12,
                                             values=(ALL_SITE_LINES, UNASSIGNED))
-        self.batch_search = ttk.Entry(filters, width=11)
-        self.date_from = ttk.Entry(filters, width=12)
-        self.date_to = ttk.Entry(filters, width=12)
-        self.date_label = ttk.Label(filters, text='Insertion date from')
-        for column, (label, control) in enumerate((
-            ('Client', self.client_filter), ('Job', self.job_filter), ('Status', self.status_filter),
-            ('Site / line', self.site_line_filter), ('Batch ID contains', self.batch_search),
-            ('', self.date_from), ('Through (YYYY-MM-DD)', self.date_to),
+        for column, (caption, control) in enumerate((
+            ('Cliente', self.client_filter), ('Lavoro', self.job_filter),
+            ('Stato', self.status_filter), ('Sede', self.site_line_filter),
         )):
-            caption = ttk.Label(filters, text=label) if label else self.date_label
-            padding = (0, 6) if column < 6 else 0
-            caption.grid(row=0, column=column, sticky='w', padx=padding)
-            control.grid(row=1, column=column, sticky='ew', padx=padding)
+            label_column = 3 + column * 2
+            ttk.Label(filters, text=caption).grid(row=0, column=label_column, padx=(2, 2), sticky='w')
+            control.grid(row=0, column=label_column + 1, padx=(0, 4), sticky='ew')
+            filters.columnconfigure(label_column + 1, weight=1)
             control.bind('<Return>', lambda _: self.refresh())
-            if isinstance(control, ttk.Combobox):
-                filters.columnconfigure(column, weight=1)
-                control.current(0)
+            if control in (self.status_filter, self.site_line_filter, self.client_filter, self.job_filter):
                 control.bind('<<ComboboxSelected>>', lambda _: self.refresh())
-        self.table_explorer = None
+        self.client_filter.current(0)
+        self.job_filter.current(0)
+        self.status_filter.current(0)
+        self.site_line_filter.current(0)
+
+        # Kept for compatibility with the filtered export API, outside the reference toolbar.
+        self.batch_search = ttk.Entry(toolbar, width=11)
+        self.date_from = ttk.Entry(toolbar, width=12)
+        self.date_to = ttk.Entry(toolbar, width=12)
+        self.date_label = ttk.Label(toolbar, text='InsDate from')
 
         grid = ttk.Frame(self.batches_tab)
-        grid.pack(fill='both', expand=True)
+        grid.grid(row=1, column=0, sticky='nsew')
         columns = ('id', 'name', 'client', 'job', 'status', 'documents', 'pages', 'images',
-                   'priority', 'assignee', 'site_line', 'date', 'note')
-        display_columns = ('id', 'name', 'status', 'priority', 'documents', 'pages', 'images',
-                           'job', 'client', 'assignee', 'site_line', 'date', 'note')
+                   'priority', 'assignee', 'site_line', 'date', 'note', 'box', 'support', 'dimension', 'message')
+        display_columns = ('client', 'job', 'name', 'status', 'box', 'support', 'dimension', 'date', 'note', 'message')
         self.table = ttk.Treeview(grid, columns=columns, displaycolumns=display_columns,
                                   show='headings', selectmode='extended')
-        for column, label, width in (('id', 'Batch ID', 86), ('name', 'Name', 174), ('client', 'Client', 145),
-                                     ('job', 'Job', 140), ('status', 'SQL status', 136), ('documents', 'Documents', 76),
-                                     ('pages', 'Pages', 58), ('images', 'Images', 60), ('priority', 'Priority', 64),
-                                     ('assignee', 'Assigned reviewer', 141), ('site_line', 'Site / line', 122),
-                                     ('date', 'Insertion date', 108), ('note', 'Note', 200)):
+        for column, label, width in (
+            ('client', 'Customer', 84), ('job', 'Job', 82), ('name', 'Name', 174), ('status', 'Status', 112),
+            ('box', 'Box', 62), ('support', 'Supporto', 72), ('dimension', 'Dimensione', 82),
+            ('date', 'InsDate', 104), ('note', 'Note', 60), ('message', 'Message', 98),
+        ):
             self.table.heading(column, text=label)
-            is_count = column in ('priority', 'documents', 'pages', 'images')
-            self.table.column(column, width=width, minwidth=width, stretch=False,
-                              anchor='e' if is_count else 'w')
-        self.table.heading('id', text='Batch ID ↑', command=self.toggle_batch_sort)
+            self.table.column(column, width=width, minwidth=width, stretch=False)
+        for column in columns:
+            if column not in display_columns:
+                self.table.column(column, width=0, minwidth=0, stretch=False)
+        self.table.heading('id', text='IDBatch', command=self.toggle_batch_sort)
         horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
         self.table.configure(xscrollcommand=horizontal.set)
         horizontal.pack(side='bottom', fill='x')
@@ -492,24 +499,26 @@ class MonitorPanel(ttk.Frame):
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
         self.table.bind('<Double-1>', lambda _: self.explore_batch())
         self.table.bind('<Return>', lambda _: self.explore_batch())
-        self.selection_totals = ttk.Label(self.batches_tab, text='Select batches to see totals')
-        self.selection_totals.pack(anchor='w', pady=(8, 0))
-        footer = ttk.Frame(self.batches_tab)
-        footer.pack(fill='x', pady=(12, 0))
-        self.next_page = ttk.Button(footer, text='Next', state='disabled', command=lambda: self.refresh(self.page + 1))
-        self.next_page.pack(side='right')
-        self.page_label = ttk.Label(footer, text='Page 1')
-        self.page_label.pack(side='right', padx=12)
-        self.previous_page = ttk.Button(footer, text='Previous', state='disabled',
-                                        command=lambda: self.refresh(self.page - 1))
-        self.previous_page.pack(side='right')
-        self.page_size_selector = ttk.Combobox(footer, state='readonly', width=5, values=PAGE_SIZES)
-        self.page_size_selector.set(str(PAGE_SIZE))
-        self.page_size_selector.pack(side='right', padx=(0, 16))
-        self.page_size_selector.bind('<<ComboboxSelected>>', lambda _: self.refresh())
-        ttk.Label(footer, text='Rows per page').pack(side='right', padx=(0, 8))
-        self.note = ttk.Label(footer, wraplength=300)
+
+        footer = ttk.Frame(self.batches_tab, relief='sunken', padding=(5, 2))
+        footer.grid(row=2, column=0, sticky='ew', pady=(2, 0))
+        self.note = ttk.Label(footer, text='')
         self.note.pack(side='left')
+        self.found_label = ttk.Label(footer, text='Trovati 0')
+        self.found_label.pack(side='left', padx=(12, 28))
+        self.selection_totals = ttk.Label(footer, text='Selezionate 0 / 0 (0 KB)')
+        self.selection_totals.pack(side='left')
+        self.next_page = ttk.Button(footer, text='>', width=3, state='disabled',
+                                    command=lambda: self.refresh(self.page + 1))
+        self.previous_page = ttk.Button(footer, text='<', width=3, state='disabled',
+                                        command=lambda: self.refresh(self.page - 1))
+        self.page_label = ttk.Label(footer, text='')
+        self.page_size_selector = ttk.Combobox(footer, state='readonly', width=5, values=PAGE_SIZES)
+        self.page_size_selector.set('100')
+        self.page_size_selector.bind('<<ComboboxSelected>>', lambda _: self.refresh())
+        self.batches_tab.grid_columnconfigure(0, weight=1)
+        self.batches_tab.grid_rowconfigure(1, weight=1)
+        self.refresh()
 
     def _selected_batch_id(self):
         selection = self.table.selection()
@@ -517,42 +526,29 @@ class MonitorPanel(ttk.Frame):
 
     def update_selection(self):
         selection = self.table.selection()
-        if selection:
-            rows = [self.visible_batches[batch_id] for batch_id in selection]
-            documents, pages, images = (sum(row[key] for row in rows) for key in ('documents', 'pages', 'images'))
-            batches = 'batch' if len(rows) == 1 else 'batches'
-            totals = f'{len(rows)} {batches} selected · {documents} documents · {pages} pages · {images} images'
-        else:
-            totals = 'Select batches to see totals'
-        self.selection_totals.configure(text=totals)
+        size_kb = 0
+        for batch_id in selection:
+            value = str(self.visible_batches.get(batch_id, {}).get('dimension', '')).replace('KB', '').strip()
+            try:
+                size_kb += int(round(float(value.replace(',', '.'))))
+            except (ValueError, OverflowError):
+                continue
+        self.selection_totals.configure(
+            text=f'Selezionate {len(selection)} / {self.total_batches} ({size_kb:,} KB)')
 
         batch_id = self._selected_batch_id()
         has_selection = 'normal' if batch_id else 'disabled'
         self.explore_button.configure(state=has_selection)
-        self.batch_menu.entryconfigure('Open export log', state=has_selection)
+        self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
+        self.batch_menu.entryconfigure('Apri log export', state=has_selection)
         inspection = 'normal' if batch_id and FIXTURE_BATCH_ID.fullmatch(batch_id) else 'disabled'
-        for label in ('Inspect job', 'Compare published counts', 'Status history', 'Batch history'):
+        for label in ('Modifica campi', 'Storico stato', 'Storico batch'):
             self.batch_menu.entryconfigure(label, state=inspection)
         batch = self.visible_batches.get(batch_id, {})
         editing = 'normal' if batch.get('priority_available') else 'disabled'
-        for label in ('Change priority', 'Change status', 'Assign reviewer', 'Assign site/line'):
+        for label in ('Cambia priorità', 'Cambia stato', 'Assegna operatore', 'Assegna sede/linea'):
             self.batch_menu.entryconfigure(label, state=editing)
-        self.batch_menu.entryconfigure('Unlock batch', state='normal' if batch.get('unlock_available') else 'disabled')
-
-    def compare_published_counts(self):
-        batch_id = self._selected_batch_id()
-        if not batch_id or not FIXTURE_BATCH_ID.fullmatch(batch_id):
-            return
-        try:
-            stored, calculated = count_comparison(self.monitor.batch_snapshot(batch_id))
-        except WorkflowError as error:
-            messagebox.showerror('Published counts', str(error), parent=self)
-            return
-        lines = [f'{key.capitalize()}: stored {stored[key]}, published {calculated[key]}'
-                 for key in ('documents', 'pages', 'images')]
-        result = 'Counts match.' if stored == calculated else 'Counts differ. No records were changed.'
-        messagebox.showinfo('Published counts', f'Batch {batch_id}\n\n' + '\n'.join(lines) + '\n\n' + result,
-                            parent=self)
+        self.batch_menu.entryconfigure('Sblocca batch', state='normal' if batch.get('unlock_available') else 'disabled')
 
     def change_priority(self):
         batch = self.visible_batches.get(self._selected_batch_id(), {})
@@ -810,9 +806,6 @@ class MonitorPanel(ttk.Frame):
         try:
             selected = self.table.selection()
             wanted = None if self.status.get() == ALL_STATUSES else self.status.get()
-            date_name = 'Export date' if wanted == 'EXPORTED' else 'Insertion date'
-            self.date_label.configure(text=f'{date_name} from')
-            self.table.heading('date', text=date_name)
             client = self.client_filter.get()
             job = self.job_filter.get()
             site_line = self.site_lines[max(0, self.site_line_filter.current())]
@@ -836,6 +829,8 @@ class MonitorPanel(ttk.Frame):
             self.client_filter.configure(values=(ALL_CLIENTS, *result['clients']))
             self.job_filter.configure(values=(ALL_JOBS, *result['jobs']))
             self.set_site_line_choices(result['site_lines'], site_line)
+            self.total_batches = result.get('total_count', len(result['batches']))
+            self.found_label.configure(text=f'Trovati {self.total_batches}')
             self.table.delete(*self.table.get_children())
             self.visible_batches = {str(batch['id']): batch for batch in result['batches']}
             for batch in result['batches']:
@@ -844,24 +839,31 @@ class MonitorPanel(ttk.Frame):
                                           batch['sql_status'], batch.get('documents', ''), batch.get('pages', ''),
                                           batch.get('images', ''), batch.get('priority', ''),
                                           batch.get('assignee', ''), batch.get('site_line', ''), batch['batch_date'],
-                                          batch.get('note', '')))
+                                          batch.get('note', ''), batch.get('box', ''), batch.get('support', ''),
+                                          batch.get('dimension', ''), batch.get('message', '')))
             retained_selection = [batch_id for batch_id in selected if batch_id in self.visible_batches]
             if retained_selection:
                 self.table.selection_set(retained_selection)
-            count = len(result['batches'])
-            message = '1 batch on this page' if count == 1 else f'{count} batches on this page' if count else '0 batches'
-            self.note.configure(text=message, foreground='#36504a')
+            self.note.configure(text='', foreground='#36504a')
         except WorkflowError as error:
             # Clear stale rows on failure rather than presenting old state as current.
             self.table.delete(*self.table.get_children())
             self.visible_batches = {}
+            self.total_batches = 0
+            self.found_label.configure(text='Trovati 0')
             self.note.configure(text=str(error), foreground='#94252f')
             page = 1
         self.page = page
-        self.page_label.configure(text=f'Page {page}')
-        self.previous_page.configure(state='normal' if page > 1 else 'disabled')
-        self.next_page.configure(state='normal' if has_next else 'disabled')
-        self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
+        self.previous_page.pack_forget()
+        self.page_label.pack_forget()
+        self.next_page.pack_forget()
+        if self.total_batches > int(self.page_size_selector.get()):
+            self.previous_page.configure(state='normal' if page > 1 else 'disabled')
+            self.next_page.configure(state='normal' if has_next else 'disabled')
+            self.previous_page.pack(side='right', padx=(2, 0))
+            self.page_label.configure(text=str(page))
+            self.page_label.pack(side='right', padx=3)
+            self.next_page.pack(side='right')
         self.update_selection()
 
     def export_batch_list(self):

@@ -840,9 +840,15 @@ function Invoke-Batch($Request) {
 '@
         }
         $query = @"
-SELECT IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
-       Status AS sql_status,NDoc AS documents,NPag AS pages,NImg AS images,Priority AS priority,COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
-       COALESCE(CONVERT(char(10), dates.batch_day, 23),'') AS batch_date$listFields
+SELECT COUNT(*) OVER() AS total_count,
+       IDBatch AS id,Name AS name,COALESCE(Customer,N'') AS client,COALESCE(Job,N'') AS job,
+       Status AS sql_status,NDoc AS documents,NPag AS pages,NImg AS images,Priority AS priority,
+       COALESCE(DestUser,N'') AS assignee,COALESCE(DestLine,N'') AS site_line,
+       COALESCE(CONVERT(nvarchar(255),Box),N'') AS box,
+       COALESCE(CONVERT(nvarchar(255),Supporto),N'') AS support,
+       COALESCE(CONVERT(nvarchar(50),Dimensione),N'') AS dimension,
+       COALESCE(CONVERT(char(10),InsDate,103) + ' ' + CONVERT(char(5),InsDate,108),N'') AS batch_date,
+       COALESCE(CONVERT(nvarchar(500),Message),N'') AS message$listFields
 FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
@@ -865,7 +871,8 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $filters.limit = $pageSize + 1
         $pagedQuery = $query + "`nOFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY"
         $rows = @(Read-Rows (New-Command $pagedQuery ($filters + @{clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker})))
-        $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize)}
+        $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize);
+            total_count=if ($rows.Count) { [int]$rows[0].total_count } else { 0 }}
         foreach ($option in @{statuses='Status'; clients='Customer'; jobs='Job'}.GetEnumerator()) {
             $column = $option.Value
             $choices = @(Read-Rows (New-Command "SELECT DISTINCT $column AS name FROM dbo.Batches WHERE $column <> N'' ORDER BY $column"))
