@@ -1,8 +1,10 @@
 """Opt-in read-only statistics acceptance on disposable SQL/Jet data."""
 
+import csv
 import json
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from tkinter import Tk
 from unittest.mock import patch
 from uuid import uuid4
@@ -143,11 +145,43 @@ def exercise():
         assert set(window.table.get_children()) == set(ids)
         assert window.grab_current() is None
         assert window.close_button.winfo_viewable()
+        assert window.export_button.winfo_viewable()
         assert window.close_button.winfo_rooty() + window.close_button.winfo_height() <= window.winfo_rooty() + window.winfo_height()
         assert window.winfo_width() <= 900 and window.winfo_height() <= 620
         window.table.xview_moveto(1)
         root.update()
         assert window.table.xview()[0] > 0
+        displayed = [list(map(str, window.table.item(row, 'values'))) for row in window.table.get_children()]
+        headers = [window.table.heading(column, 'text') for column in window.table['columns']]
+        assert headers[0] == 'Batch ID' and {'Scan files', 'TIFF frames', 'Field values'} <= set(headers)
+        # Export the loaded report even if either grid selection changes.
+        panel.table.selection_set(ids[0])
+        panel.update_selection()
+        window.table.selection_set(ids[1])
+        picker = 'datavalidation_app.monitor_sessions.filedialog.asksaveasfilename'
+        with TemporaryDirectory(dir=ROOT / '.local/evidence') as folder:
+            path = Path(folder) / 'statistics.csv'
+            with patch(picker, return_value=''):
+                window.export_button.invoke()
+                assert not list(Path(folder).iterdir())
+            with patch.object(monitor, 'statistics', side_effect=AssertionError('Export queried SQL')), patch(
+                picker, return_value=str(path)
+            ):
+                window.export_button.invoke()
+                with path.open(encoding='utf-8-sig', newline='') as stream:
+                    assert list(csv.reader(stream)) == [headers, *displayed]
+                original_csv = path.read_bytes()
+                window.export_button.invoke()
+                assert path.read_bytes() == original_csv
+                assert 'already exists' in window.export_feedback.cget('text')
+            for directory in (ROOT / '.local/documents/1001', ROOT / '.local/legacy-validation' / ids[1],
+                              ROOT / '.local/legacy-pdf'):
+                protected = directory / f'statistics-{uuid4().hex}.csv'
+                with patch(picker, return_value=str(protected)):
+                    window.export_button.invoke()
+                assert 'outside' in window.export_feedback.cget('text') and not protected.exists()
+        assert fingerprint(ids, ROOT / '.local/documents/1001') == before
+        print('PASS: statistics CSV matched the displayed snapshot, rejected protected paths and left SQL/files unchanged.', flush=True)
         window.close_button.invoke()
         panel.table.selection_set(ids[0])
         panel.update_selection()

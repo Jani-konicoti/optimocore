@@ -1,6 +1,7 @@
 """Read-only Monitor searches with CSV export."""
 
 import csv
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -27,7 +28,7 @@ def csv_cell(value):
         ('=', '+', '-', '@')) else value
 
 
-def save_csv(parent, initialfile, headers, rows):
+def save_csv(parent, initialfile, headers, rows, *, protected_folders=()):
     filename = filedialog.asksaveasfilename(parent=parent, title='Save CSV', defaultextension='.csv',
                                             initialfile=initialfile, filetypes=[('CSV files', '*.csv')])
     if not filename:
@@ -35,18 +36,24 @@ def save_csv(parent, initialfile, headers, rows):
     destination = Path(filename)
     if destination.suffix.lower() != '.csv':
         raise WorkflowError('Choose a filename ending in .csv.')
+    created = False
     try:
         local = Path(__file__).resolve().parents[1] / '.local'
-        if any(destination.resolve().is_relative_to(folder.resolve())
-               for folder in (local / 'input', local / 'documents/1001')):
+        resolved = destination.resolve()
+        if any(resolved.is_relative_to(folder.resolve())
+               for folder in (local / 'input', local / 'documents/1001', *protected_folders)):
             raise WorkflowError('Choose an export folder outside the protected fixture inputs.')
         with destination.open('x', encoding='utf-8-sig', newline='') as stream:
+            created = True
             writer = csv.writer(stream)
             writer.writerow(headers)
             writer.writerows([csv_cell(value) for value in row] for row in rows)
     except FileExistsError as error:
         raise WorkflowError('That CSV already exists. Choose a new filename.') from error
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
+        if created:
+            with suppress(OSError):
+                destination.unlink()
         raise WorkflowError('Could not write the CSV. Choose a writable folder and retry.') from error
     return True
 

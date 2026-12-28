@@ -4,6 +4,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
+from datavalidation_app.monitor_sessions import save_csv
 from datavalidation_app.scan_pages import Image
 from datavalidation_app.store import WorkflowError
 
@@ -18,6 +19,10 @@ STATISTICS_COLUMNS = (
     ('signature_files', '.tiff files', 90), ('users', 'Correction users', 160),
     ('field_types', 'Field types', 95), ('fields', 'Field values', 100),
     ('fields_forced', 'Fields forced', 105),
+)
+LOCAL_ROOT = Path(__file__).resolve().parents[1] / '.local'
+STATISTICS_PROTECTED_FOLDERS = tuple(
+    LOCAL_ROOT / name for name in ('documents', 'legacy-validation', 'legacy-pdf')
 )
 
 
@@ -86,10 +91,20 @@ class StatisticsWindow(tk.Toplevel):
         self.table.grid(row=0, column=0, sticky='nsew')
         vertical.grid(row=0, column=1, sticky='ns')
         horizontal.grid(row=1, column=0, sticky='ew')
-        for row in entries:
-            self.table.insert('', 'end', iid=str(row['id']), values=[row[key] for key, _, _ in STATISTICS_COLUMNS])
-        self.close_button = ttk.Button(body, text='Close', command=self.destroy)
-        self.close_button.pack(anchor='e', pady=(10, 0))
+        self.snapshot_rows = tuple(tuple(row[key] for key, _, _ in STATISTICS_COLUMNS) for row in entries)
+        for row in self.snapshot_rows:
+            self.table.insert('', 'end', iid=str(row[0]), values=row)
+        actions = ttk.Frame(body)
+        actions.pack(fill='x', pady=(10, 0))
+        self.close_button = ttk.Button(actions, text='Close', command=self.destroy)
+        self.close_button.pack(side='right')
+        self.export_button = ttk.Button(
+            actions, text='Esporta CSV…', command=self.export_csv,
+            state='normal' if self.snapshot_rows else 'disabled',
+        )
+        self.export_button.pack(side='right', padx=(0, 6))
+        self.export_feedback = ttk.Label(actions, wraplength=320)
+        self.export_feedback.pack(side='left', fill='x', expand=True)
         self.bind('<Escape>', lambda _: self.destroy())
         self.bind('<Configure>', lambda event: self.caption.configure(wraplength=max(300, event.width - 32))
                   if event.widget == self else None)
@@ -101,3 +116,19 @@ class StatisticsWindow(tk.Toplevel):
         y = max(0, min(y, self.winfo_screenheight() - self.winfo_height() - 40))
         self.geometry(f'+{x}+{y}')
         self.table.focus_set()
+
+    def export_csv(self):
+        if not self.snapshot_rows:
+            return
+        try:
+            written = save_csv(
+                self, 'monitor-published-statistics.csv',
+                [label for _, label, _ in STATISTICS_COLUMNS], self.snapshot_rows,
+                protected_folders=STATISTICS_PROTECTED_FOLDERS,
+            )
+        except WorkflowError as error:
+            self.export_feedback.configure(text=str(error), foreground='#94252f')
+        else:
+            if written:
+                self.export_feedback.configure(text=f'Batches exported: {len(self.snapshot_rows)}',
+                                               foreground='#36504a')
