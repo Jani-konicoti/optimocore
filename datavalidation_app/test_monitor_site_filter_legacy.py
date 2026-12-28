@@ -2,7 +2,9 @@
 
 import json
 import subprocess
+from datetime import datetime
 from tkinter import Tk
+from unittest.mock import patch
 from uuid import uuid4
 
 from datavalidation_app.legacy import LegacyWorkspace
@@ -49,10 +51,11 @@ def exercise():
         assert monitor.batches(site_line='', batch_search=ids[0])['batches'] == []
 
         root = Tk()
-        root.withdraw()
+        root.geometry('900x620')
         try:
             panel = MonitorPanel(root, monitor)
-            panel.refresh()
+            panel.pack(fill='both', expand=True)
+            root.update()
 
             def choose_site(index):
                 panel.site_line_filter.current(index)
@@ -75,7 +78,7 @@ def exercise():
             panel.batch_search.insert(0, ids[4])
             choose_site(1)
             assert panel.table.get_children() == (ids[4],)
-            panel.clear_filters_button.invoke()
+            panel.clear_filters()
             assert panel.site_line_filter.current() == 0 and panel.page == 1
             assert panel.applied_filters['site_line'] is None and not panel.batch_search.get()
 
@@ -84,15 +87,35 @@ def exercise():
             panel.batch_search.insert(0, ids[0][2:])
             panel.client_filter.set(selected['client'])
             panel.job_filter.set(selected['job'])
-            panel.date_from.insert(0, selected['batch_date'])
-            panel.date_to.insert(0, selected['batch_date'])
+            exported_day = datetime.strptime(selected['export_date'], '%d/%m/%Y %H:%M').date().isoformat()
+            panel.date_from.insert(0, exported_day)
+            panel.date_to.insert(0, exported_day)
             choose_site(panel.site_lines.index(line_b))
             assert not panel.table.get_children()
             choose_site(panel.site_lines.index(line_a))
             assert panel.table.get_children() == (ids[0],)
-            panel.table.selection_set(ids[0])
-            panel.update_selection()
-            panel.batch_menu.invoke('Open export log')
+            root.update()
+            x, y, width, _ = panel.table.bbox(ids[0], 'client')
+            with patch.object(panel.batch_context, 'tk_popup') as popup:
+                panel.table.event_generate('<Button-3>', x=x + width // 2, y=y + 3)
+                assert panel.table.selection() == (ids[0],)
+                edge = next(rule for rule in panel.grid_rule_widgets if rule.winfo_width() == 1)
+                edge.event_generate('<Button-3>', x=0, y=3)
+                panel.table.focus_force()
+                root.update()
+                panel.table.event_generate('<Shift-F10>')
+                assert popup.call_count == 3
+            for command in ('Cancella', 'Unisci', 'Esporta', 'Invia email'):
+                assert panel.batch_context.entrycget(command, 'state') == 'disabled'
+            assert panel.batch_context.entrycget('Apri cartella', 'state') == 'normal'
+            with patch('datavalidation_app.monitor.os.startfile') as open_file:
+                panel.batch_context.invoke('Apri cartella')
+                panel.populate_batch_views()
+                panel.batch_views.invoke('document-0001.pdf')
+                assert open_file.call_args_list[0].args == (ROOT / '.local/legacy-validation' / ids[0], 'open')
+                assert open_file.call_args_list[1].args == (ROOT / '.local/legacy-pdf' / ids[0] / 'document-0001.pdf', 'open')
+                assert open_file.call_count == 2
+            panel.batch_menu.invoke('Apri log export')
             assert str(json.loads(panel.log_text.get('1.0', 'end-1c'))['batch_id']) == ids[0]
             panel.explore_button.invoke()
             assert panel.explorer_window.winfo_exists() and ids[0] in panel.explorer_window.title()

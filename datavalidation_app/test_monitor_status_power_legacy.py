@@ -67,7 +67,7 @@ def exercise():
                             self.cancel()
 
             with patch('datavalidation_app.monitor.StatusDialog', ExerciseStatus):
-                panel.batch_menu.invoke('Change status')
+                panel.batch_context.invoke('Cambia stato')
             assert observed['initial'] == () and observed['disabled']
             return observed
 

@@ -8,7 +8,7 @@ from tkinter import Tk
 from unittest.mock import patch
 from uuid import uuid4
 
-from datavalidation_app.monitor import LegacyMonitor, MonitorPanel
+from datavalidation_app.monitor import BATCH_EXPORT_COLUMNS, LegacyMonitor, MonitorPanel
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.ui import ValidationApp
 from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint, run_script
@@ -72,7 +72,8 @@ def check_published_split():
         panel.update_selection()
         with TemporaryDirectory(dir=ROOT / '.local/evidence') as directory:
             result = export(panel, Path(directory) / 'split.csv')
-            assert tuple(map(int, result[1][5:8])) == after
+            row = dict(zip(result[0], result[1], strict=True))
+            assert tuple(int(row[key]) for key in ('NDoc', 'NPag', 'NImg')) == after
         assert fingerprint([batch_id], ROOT / '.local/documents/1001') == baseline
         assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob('*.tif')} == scans
         (ROOT / '.local/evidence/monitor-counts.json').write_text(json.dumps({
@@ -110,40 +111,46 @@ def exercise():
                 root.update()
                 assert panel.batch_export_button.winfo_ismapped()
                 assert panel.batch_export_button.winfo_width() == panel.batch_export_button.winfo_reqwidth()
+                for button in (panel.search_button, panel.filter_button):
+                    assert button.winfo_ismapped() and button.winfo_width() == button.winfo_reqwidth()
+                catalog = panel.monitor.batches(batch_search='no matching batch')
+                assert not catalog['batches']
+                assert tag + '-empty-job' in catalog['jobs'] and tag + '-inactive-job' not in catalog['jobs']
+                assert tag + '-empty-client' in catalog['clients'] and tag + '-inactive-client' not in catalog['clients']
+                assert tag + '-status' in catalog['statuses'] and tag + '-inactive-status' not in catalog['statuses']
+                assert tag not in catalog['jobs']
+                assert tag + '-empty-job' in panel.job_filter['values']
+                assert tag + '-status' in panel.status_filter['values']
 
                 panel.status.set('READY')
                 panel.client_filter.set('CSV fixture')
-                panel.job_filter.set(tag)
+                panel.job_filter.set(tag + '-job')
                 panel.site_line_filter.current(1)
-                panel.batch_search.insert(0, prefix)
-                panel.date_from.insert(0, '2024-01-10')
-                panel.date_to.insert(0, '2024-01-11')
                 panel.page_size_selector.set('2')
-                panel.refresh()
+                with patch('datavalidation_app.monitor.BatchSearchDialog') as search:
+                    search.return_value.result = (prefix, '2024-01-10', '2024-01-11')
+                    panel.search_button.invoke()
+                    search.assert_called_once_with(panel, ('', '', ''), 0)
                 assert panel.table.get_children() == tuple(ids[:2]), panel.note.cget('text')
                 assert panel.table.set(ids[0], 'note') == tag
                 root.update()
-                filter_controls = (panel.client_filter, panel.job_filter, panel.status_filter,
-                                   panel.site_line_filter, panel.batch_search, panel.date_from, panel.date_to)
+                filter_controls = (panel.client_filter, panel.job_filter, panel.status_filter, panel.site_line_filter)
                 assert len({control.winfo_rooty() for control in filter_controls}) == 1
                 for control in filter_controls:
                     assert control.winfo_viewable() and control.winfo_width() >= control.winfo_reqwidth()
                     assert control.winfo_rootx() + control.winfo_width() <= root.winfo_rootx() + 900
-                for column in ('status', 'priority', 'documents', 'pages', 'images'):
+                for column in ('client', 'job', 'name', 'status'):
                     x, _, width, _ = panel.table.bbox(ids[0], column)
                     assert x >= 0 and x + width <= panel.table.winfo_width(), column
-                assert panel.tools_menu.index('Sessions') is not None
-                assert panel.tools_menu.index('Storici') is not None
-                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
+                assert panel.selection_totals.cget('text') == 'Selezionate 0 / 5 (0 KB)'
                 panel.table.selection_set(ids[:2])
                 root.update()
-                documents, pages, images = map(sum, zip(counts[ids[0]], counts[ids[1]], strict=True))
-                totals = f'2 batches selected · {documents} documents · {pages} pages · {images} images'
+                totals = 'Selezionate 2 / 5 (0 KB)'
                 assert panel.selection_totals.cget('text') == totals
                 assert panel.selection_totals.winfo_width() == panel.selection_totals.winfo_reqwidth()
                 assert panel.explore_button.instate(('disabled',))
-                for action in ('Open export log', 'Inspect job', 'Status history', 'Batch history',
-                               'Change priority', 'Change status', 'Unlock batch', 'Assign reviewer', 'Assign site/line'):
+                for action in ('Apri log export', 'Storico stato', 'Storico batch', 'Cambia priorità',
+                               'Cambia stato', 'Sblocca batch', 'Assegna operatore', 'Assegna sede/linea'):
                     assert str(panel.batch_menu.entrycget(action, 'state')) == 'disabled'
                 with patch.object(panel.monitor, 'batch_snapshot') as snapshot:
                     panel.explore_batch()
@@ -154,33 +161,29 @@ def exercise():
                 check_grid_counts(panel, ids[:5], counts)
                 assert panel.page == 3 and panel.table.get_children() == (ids[4],)
                 assert not panel.table.selection()
-                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
+                assert panel.selection_totals.cget('text') == 'Selezionate 0 / 5 (0 KB)'
                 panel.table.selection_set(ids[4])
                 root.update()
-                documents, pages, images = counts[ids[4]]
-                assert panel.selection_totals.cget('text') == (
-                    f'1 batch selected · {documents} documents · {pages} pages · {images} images')
-                assert panel.explore_button.instate(('!disabled',))
-                assert str(panel.batch_menu.entrycget('Inspect job', 'state')) == 'normal'
-                priority_state = 'normal' if panel.visible_batches[ids[4]]['priority_available'] else 'disabled'
-                assert str(panel.batch_menu.entrycget('Change priority', 'state')) == priority_state
+                assert panel.selection_totals.cget('text') == 'Selezionate 1 / 5 (0 KB)'
+                assert panel.explore_button.instate(('disabled',))
+                assert str(panel.batch_context.entrycget('Apri cartella', 'state')) == 'disabled'
+                assert str(panel.batch_context.entrycget('Cambia priorità', 'state')) == 'disabled'
                 panel.job_filter.set('Unapplied edit')
 
                 directory = Path(folder)
-                headers = ['Batch ID', 'Name', 'Client', 'Job', 'SQL status', 'Documents', 'Pages', 'Images', 'Priority',
-                           'Assigned reviewer', 'Site / line']
+                headers = [label for _, label in BATCH_EXPORT_COLUMNS]
                 ascending = export(panel, directory / 'ascending.csv')
-                assert ascending[0] == [*headers, 'Insertion date']
-                assert [row[0] for row in ascending[1:]] == ids[:5]
-                assert ascending[1] == [ids[0], "'=Example", 'CSV fixture', tag, 'READY', *map(str, counts[ids[0]]), '1', '', '', '2024-01-10']
-                assert ascending[2] == [ids[1], 'Note, with comma', 'CSV fixture', tag, 'READY', *map(str, counts[ids[1]]), '2',
-                                        'Reviewer', '', '2024-01-10']
-                for record in ascending[1:]:
-                    assert tuple(map(int, record[5:8])) == counts[record[0]]
-                assert ascending[5][-1] == '2024-01-11'
+                assert ascending[0] == headers
+                rows = [dict(zip(headers, row, strict=True)) for row in ascending[1:]]
+                assert [row['IDBatch'] for row in rows] == ids[:5]
+                assert rows[0]['Name'] == "'=Example" and rows[1]['Name'] == 'Note, with comma'
+                for row in rows:
+                    assert (row['Customer'], row['Job'], row['Status']) == ('CSV fixture', tag, 'READY')
+                    assert tuple(int(row[key]) for key in ('NDoc', 'NPag', 'NImg')) == counts[row['IDBatch']]
+                assert rows[4]['InsDate'] == '11/01/2024 23:59'
                 assert panel.note.cget('text') == 'Batches exported: 5'
 
-                panel.job_filter.set(tag)
+                panel.job_filter.set(tag + '-job')
                 panel.toggle_batch_sort()
                 assert panel.page == 1 and panel.table.get_children() == tuple(ids[4:2:-1])
                 check_grid_counts(panel, list(reversed(ids[:5])), counts)
@@ -189,13 +192,13 @@ def exercise():
                 panel.status.set('EXPORTED')
                 panel.refresh()
                 assert panel.table.get_children() == (ids[7],)
-                assert export(panel, directory / 'exported.csv') == [
-                    [*headers, 'Export date'], [ids[7], 'Exported', 'CSV fixture', tag, 'EXPORTED',
-                                               *map(str, counts[ids[7]]), '0', '', '', '2024-01-10']]
+                header, result = export(panel, directory / 'exported.csv')
+                row = dict(zip(header, result, strict=True))
+                assert (row['IDBatch'], row['Status'], row['ExportDate']) == (ids[7], 'EXPORTED', '10/01/2024 00:00')
                 panel.job_filter.set('No matching job')
                 panel.refresh()
                 assert not panel.table.get_children() and panel.batch_export_button.instate(('disabled',))
-                assert panel.selection_totals.cget('text') == 'Select batches to see totals'
+                assert panel.selection_totals.cget('text') == 'Selezionate 0 / 0 (0 KB)'
             finally:
                 root.destroy()
         assert fingerprint(ids, inputs) == seeded, 'Totals or export changed fixture SQL or files.'

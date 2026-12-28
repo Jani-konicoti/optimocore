@@ -13,11 +13,27 @@ try {
     $null = $command.Parameters.AddWithValue('@tag', $Tag)
     $null = $command.Parameters.AddWithValue('@prefix', $IdPrefix)
     if ($Remove) {
-        $command.CommandText = "DELETE FROM dbo.Batches WHERE Note=@tag AND IDBatch LIKE @prefix+N'[1-9]'"
+        $command.CommandText = @'
+DELETE FROM dbo.Batches WHERE Note=@tag AND IDBatch LIKE @prefix+N'[1-9]';
+DELETE FROM dbo.Status WHERE Name IN (@tag+N'-status',@tag+N'-inactive-status') AND IDApplication IN
+  (SELECT IDApplication FROM dbo.Applications WHERE Description=@tag);
+DELETE FROM dbo.Applications WHERE Description=@tag AND Name IN (@tag+N'-job',@tag+N'-empty-job',@tag+N'-inactive-job');
+'@
     } else {
         $command.CommandText = @'
+DECLARE @active int=CONVERT(int,@prefix+N'1'), @empty int=CONVERT(int,@prefix+N'2'), @inactive int=CONVERT(int,@prefix+N'3');
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications ON;
+INSERT dbo.Applications (IDApplication,IDArea,Active,Name,Description,Customer)
+SELECT app,IDArea,is_active,@tag+suffix,@tag,cfg.customer FROM dbo.Applications
+CROSS JOIN (VALUES (@active,1,N'-job',N'CSV fixture'),(@empty,1,N'-empty-job',@tag+N'-empty-client'),
+                   (@inactive,0,N'-inactive-job',@tag+N'-inactive-client')) cfg(app,is_active,suffix,customer)
+WHERE IDApplication=2;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.Applications'),'IDApplication','IsIdentity')=1 SET IDENTITY_INSERT dbo.Applications OFF;
+INSERT dbo.Status (IDApplication,Name,MinPower,Color)
+VALUES (@empty,@tag+N'-status',999,0),(@inactive,@tag+N'-inactive-status',0,0);
 INSERT dbo.Batches (IDBatch,IDApplication,Customer,Job,Name,Status,Priority,DestUser,DestLine,InsDate,ExportDate,Note,NDoc,NPag,NImg)
-SELECT @prefix+suffix,2,customer,@tag,name,status,priority,reviewer,line,inserted,exported,@tag,CONVERT(int,suffix),10+CONVERT(int,suffix),20+CONVERT(int,suffix)
+SELECT @prefix+suffix,CASE WHEN customer=N'CSV fixture' THEN @active ELSE 2 END,
+       customer,@tag,name,status,priority,reviewer,line,inserted,exported,@tag,CONVERT(int,suffix),10+CONVERT(int,suffix),20+CONVERT(int,suffix)
 FROM (VALUES
     (N'1',N'CSV fixture',N'=Example',N'READY',1,N'',N'','20240110',NULL),
     (N'2',N'CSV fixture',N'Note, with comma',N'READY',2,N'Reviewer',N'','20240110',NULL),
@@ -31,5 +47,10 @@ FROM (VALUES
 ) AS sample(suffix, customer, name, status, priority, reviewer, line, inserted, exported);
 '@
     }
-    $null = $command.ExecuteNonQuery()
+    $transaction = $connection.BeginTransaction()
+    try {
+        $command.Transaction = $transaction
+        $null = $command.ExecuteNonQuery()
+        $transaction.Commit()
+    } finally { $transaction.Dispose() }
 } finally { $connection.Dispose() }

@@ -70,7 +70,7 @@ def exercise():
         root.deiconify()
         root.update()
         with patch('datavalidation_app.monitor.StatusDialog', SubmitStatus):
-            panel.batch_menu.invoke('Change status')
+            panel.batch_menu.invoke('Cambia stato')
         assert not panel.table.get_children(), panel.note.cget('text')
         assert len(status_audit(batch_id)) == 1
 
@@ -95,7 +95,7 @@ def exercise():
             panel.explore_button.invoke()
             assert panel.explorer_window.winfo_exists()
             if status == 'EXPORTED':
-                panel.batch_menu.invoke('Open export log')
+                panel.batch_menu.invoke('Apri log export')
                 assert json.loads(panel.log_text.get('1.0', 'end-1c'))['batch_id'] == batch_id
             assert fingerprint([batch_id], ROOT / '.local/documents/1001') == before
 

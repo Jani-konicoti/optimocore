@@ -15,7 +15,7 @@ from datavalidation_app.store import WorkflowError
 ALL_STATUSES = 'Tutti gli stati'
 ALL_CLIENTS = 'Tutti i clienti'
 ALL_JOBS = 'Tutti i lavori'
-ALL_SITE_LINES = 'Tutte le sedi / linee'
+ALL_SITE_LINES = 'Tutte le sedi'
 PAGE_SIZE = 25
 PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100, 1000)
 UNASSIGNED = '— Non assegnato —'
@@ -68,6 +68,13 @@ class LegacyMonitor:
 
     def batch_snapshot(self, batch_id):
         return self._inspect(batch_id, 'monitor-batch')
+
+    def open_batch_folder(self, batch_id):
+        folder = Path(self._inspect(batch_id, 'monitor-batch-folder')['directory'])
+        try:
+            os.startfile(folder, 'open')
+        except OSError as error:
+            raise WorkflowError('Could not open the local batch folder.') from error
 
     def export_batches(self, *, descending=False, **filters):
         return self.bridge.request('monitor-export-batches', descending=descending, **filters)['batches']
@@ -398,6 +405,41 @@ class ReviewLoginDialog(MonitorActionDialog):
     action = 'Sign in'
 
 
+class BatchSearchDialog(simpledialog.Dialog):
+    def __init__(self, parent, filters, initial_field):
+        self.filters = filters
+        self.initial_field = initial_field
+        super().__init__(parent, title='Cerca batch')
+
+    def body(self, parent):
+        self.entries = []
+        for row, (label, value) in enumerate(zip(('IDBatch', 'Dal (YYYY-MM-DD)', 'Al (YYYY-MM-DD)'),
+                                                  self.filters, strict=True)):
+            ttk.Label(parent, text=label).grid(row=row, column=0, sticky='w', padx=(4, 8), pady=3)
+            entry = ttk.Entry(parent, width=22)
+            entry.insert(0, value)
+            entry.grid(row=row, column=1, sticky='ew', padx=4, pady=3)
+            self.entries.append(entry)
+        return self.entries[self.initial_field]
+
+    def buttonbox(self):
+        actions = ttk.Frame(self, padding=(8, 2, 8, 8))
+        actions.pack(fill='x')
+        ttk.Button(actions, text='Annulla', command=self.cancel).pack(side='right')
+        ttk.Button(actions, text='Cerca', command=self.ok).pack(side='right', padx=5)
+        ttk.Button(actions, text='Pulisci', command=self.clear).pack(side='left')
+        self.bind('<Return>', self.ok)
+        self.bind('<Escape>', self.cancel)
+
+    def clear(self):
+        for entry in self.entries:
+            entry.delete(0, 'end')
+        self.entries[self.initial_field].focus_set()
+
+    def apply(self):
+        self.result = tuple(entry.get().strip() for entry in self.entries)
+
+
 class MonitorPanel(ttk.Frame):
     def __init__(self, parent, monitor=None):
         super().__init__(parent, padding=(2, 2))
@@ -437,6 +479,7 @@ class MonitorPanel(ttk.Frame):
         menubar.add_cascade(label='File', menu=file_menu)
         view_menu = tk.Menu(menubar, tearoff=False)
         view_menu.add_command(label='Aggiorna', command=self.refresh)
+        view_menu.add_command(label='Azzera filtri', command=self.clear_filters)
         menubar.add_cascade(label='Visualizza', menu=view_menu)
         self.batch_menu = tk.Menu(menubar, tearoff=False)
         for label, command in (
@@ -456,7 +499,7 @@ class MonitorPanel(ttk.Frame):
         tools_menu.add_command(label='Opzioni', state='disabled')
         tools_menu.add_command(label='Esporta in excel', state='disabled')
         tools_menu.add_command(label='Esporta in CSV', command=self.export_batch_list)
-        tools_menu.add_command(label='Apri output folder', command=self.open_output_folder)
+        tools_menu.add_command(label='Apri cartella di output', command=self.open_output_folder)
         tools_menu.add_command(label='Produttività', state='disabled')
         tools_menu.add_separator()
         tools_menu.add_command(label='Importa flussi aggiornamento', state='disabled')
@@ -477,8 +520,9 @@ class MonitorPanel(ttk.Frame):
             ('new', 'Nuovo batch', None, 'disabled'),
             ('status', 'Cambia stato', self.change_status, 'disabled'),
             ('priority', 'Cambia priorità', self.change_priority, 'disabled'),
-            ('export', 'Esporta batch', self.export_batch_list, 'disabled'),
+            ('export', 'Esporta in CSV', self.export_batch_list, 'disabled'),
             ('merge', 'Unisci batch', None, 'disabled'),
+            ('statistics', 'Statistiche', None, 'disabled'),
             ('assign', 'Assegna operatore', self.assign_batch, 'disabled'),
         )
         self.explore_button = None
@@ -487,9 +531,8 @@ class MonitorPanel(ttk.Frame):
         self.priority_button = None
         self.assign_button = None
         for icon_name, tooltip, command, state in toolbar_actions:
-            image = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{icon_name}.png'))
-            self.toolbar_images[icon_name] = image
-            button = ttk.Button(actions, image=image, command=command, state=state, width=3)
+            image = self._toolbar_image(icon_name)
+            button = ttk.Button(actions, image=image, command=command, state=state, width=0)
             button.pack(side='left', padx=(0, 1))
             if icon_name == 'edit': self.explore_button = button
             elif icon_name == 'export': self.batch_export_button = button
@@ -499,13 +542,13 @@ class MonitorPanel(ttk.Frame):
         filters = ttk.Frame(toolbar)
         filters.pack(side='left', fill='x', expand=True)
 
-        self.client_filter = ttk.Combobox(filters, state='readonly', width=8, values=(ALL_CLIENTS,))
-        self.job_filter = ttk.Combobox(filters, state='readonly', width=8, values=(ALL_JOBS,))
+        self.client_filter = ttk.Combobox(filters, state='readonly', width=11, values=(ALL_CLIENTS,))
+        self.job_filter = ttk.Combobox(filters, state='readonly', width=11, values=(ALL_JOBS,))
         self.status = tk.StringVar(value=ALL_STATUSES)
-        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=10,
-                                         values=(ALL_STATUSES, 'EXPORTED'))
+        self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=12,
+                                         values=(ALL_STATUSES,))
         self.site_lines = (None, '')
-        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=8,
+        self.site_line_filter = ttk.Combobox(filters, state='readonly', width=12,
                                             values=(ALL_SITE_LINES, UNASSIGNED))
         for column, (caption, control) in enumerate((
             ('Cliente', self.client_filter), ('Lavoro', self.job_filter),
@@ -515,8 +558,7 @@ class MonitorPanel(ttk.Frame):
             control.grid(row=0, column=column * 2 + 1, padx=(0, 5), sticky='ew')
             filters.columnconfigure(column * 2 + 1, weight=1)
             control.bind('<Return>', lambda _: self.refresh())
-            if control in (self.status_filter, self.site_line_filter, self.client_filter, self.job_filter):
-                control.bind('<<ComboboxSelected>>', lambda _: self.refresh())
+            control.bind('<<ComboboxSelected>>', lambda _: self.refresh())
         self.client_filter.current(0)
         self.job_filter.current(0)
         self.status_filter.current(0)
@@ -525,13 +567,13 @@ class MonitorPanel(ttk.Frame):
         self.batch_search = ttk.Entry(toolbar, width=16)
         self.date_from = ttk.Entry(toolbar, width=12)
         self.date_to = ttk.Entry(toolbar, width=12)
-        self.date_label = ttk.Label(toolbar, text='InsDate from')
-        self.search_button = ttk.Button(toolbar, image=self._toolbar_image('search'), command=self.toggle_batch_search,
-                                        width=3)
-        self.search_button.pack(side='right', padx=(1, 0))
-        self.filter_button = ttk.Button(toolbar, image=self._toolbar_image('filter'), command=self.toggle_date_filters,
-                                        width=3)
-        self.filter_button.pack(side='right', padx=(1, 0))
+        self.search_button = ttk.Button(toolbar, image=self._toolbar_image('search'), command=self.search_batches,
+                                        width=0)
+        self.search_button.pack(side='right', before=filters, padx=(1, 0))
+        self.filter_button = ttk.Button(toolbar, image=self._toolbar_image('filter'),
+                                        command=lambda: self.search_batches(1),
+                                        width=0)
+        self.filter_button.pack(side='right', before=filters, padx=(1, 0))
 
         grid = ttk.Frame(self.batches_tab)
         grid.grid(row=1, column=0, sticky='nsew')
@@ -540,6 +582,7 @@ class MonitorPanel(ttk.Frame):
         self.table = ttk.Treeview(grid, columns=columns, displaycolumns=display_columns,
                                   show='headings', selectmode='extended')
         self.grid_rule_widgets = []
+        self.grid_rule_geometry = []
         for column, label, width in BATCH_GRID_COLUMNS:
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=width, stretch=False)
@@ -561,6 +604,11 @@ class MonitorPanel(ttk.Frame):
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
         self.table.bind('<Double-1>', lambda _: self.explore_batch())
         self.table.bind('<Return>', lambda _: self.explore_batch())
+        self.build_batch_context_menu()
+        self.table.bind('<Button-3>', self.post_batch_context)
+        self.table.bind('<Shift-F10>', self.post_batch_context)
+        self.table.bind('<Menu>', self.post_batch_context)
+        self.table.bind('<F5>', lambda _: self.refresh())
         self.table.bind('<Configure>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
         self.table.bind('<Expose>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
 
@@ -609,58 +657,176 @@ class MonitorPanel(ttk.Frame):
     def _draw_grid_rules(self):
         if not self.winfo_exists() or not self.table.winfo_exists():
             return
+        table = self.table
+        width, height = table.winfo_width(), table.winfo_height()
+        left, top = table.winfo_x(), table.winfo_y()
+        rows = dict.fromkeys(table.identify_row(y) for y in range(height))
+        geometry = []
+        for item in rows:
+            if not item:
+                continue
+            for column, _, _ in BATCH_GRID_COLUMNS:
+                box = table.bbox(item, column)
+                if not box:
+                    continue
+                x, y, cell_width, cell_height = box
+                right, bottom = x + cell_width, y + cell_height
+                start, end = max(x, 0), min(right, width)
+                if start < end and 0 < bottom <= height:
+                    geometry.append((left + start, top + bottom - 1, end - start, 1))
+                if y < height and 0 < right <= width:
+                    geometry.append((left + right - 1, top + y, 1, min(cell_height, height - y)))
+        if geometry == self.grid_rule_geometry:
+            return
+        self.grid_rule_geometry = geometry
         for rule in self.grid_rule_widgets:
             rule.destroy()
         self.grid_rule_widgets.clear()
-        for item in self.table.get_children(''):
-            for column, _, _ in BATCH_GRID_COLUMNS:
-                box = self.table.bbox(item, column)
-                if not box:
-                    continue
-                x, y, width, height = box
-                for rx, ry, rw, rh in ((x, y + height - 1, width, 1), (x + width - 1, y, 1, height)):
-                    rule = tk.Frame(self.table.master, background='#b7b7b7', takefocus=0,
-                                    borderwidth=0, highlightthickness=0)
-                    rule.place(x=self.table.winfo_x() + rx, y=self.table.winfo_y() + ry,
-                               width=rw, height=rh)
-                    rule.bind('<Button-1>', self._grid_rule_click)
-                    rule.bind('<ButtonRelease-1>', self._grid_rule_click)
-                    self.grid_rule_widgets.append(rule)
+        for x, y, width, height in geometry:
+            rule = tk.Frame(table.master, background='#b7b7b7', takefocus=0, borderwidth=0, highlightthickness=0)
+            rule.place(x=x, y=y, width=width, height=height)
+            rule.bind('<Button-1>', self._grid_rule_click)
+            rule.bind('<ButtonRelease-1>', self._grid_rule_click)
+            rule.bind('<Button-3>', self.post_batch_context)
+            self.grid_rule_widgets.append(rule)
 
     def _toolbar_image(self, name):
         if name not in self.toolbar_images:
-            self.toolbar_images[name] = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{name}.png'))
+            image = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{name}.png'))
+            self.toolbar_images[name] = image.subsample(2, 2) if image.width() > 20 else image
         return self.toolbar_images[name]
 
-    def toggle_batch_search(self):
-        if self.batch_search.winfo_manager():
-            self.batch_search.pack_forget()
-        else:
-            self.batch_search.pack(side='right', padx=(2, 3))
-            self.batch_search.focus_set()
-        self.refresh()
-
-    def toggle_date_filters(self):
-        if self.date_from.winfo_manager():
-            self.date_label.pack_forget()
-            self.date_from.pack_forget()
-            self.date_to.pack_forget()
-        else:
-            self.date_label.pack(side='right', padx=(3, 1))
-            self.date_to.pack(side='right', padx=(2, 3))
-            self.date_from.pack(side='right', padx=(2, 3))
-        self.refresh()
+    def search_batches(self, initial_field=0):
+        entries = (self.batch_search, self.date_from, self.date_to)
+        dialog = BatchSearchDialog(self, tuple(entry.get() for entry in entries), initial_field)
+        if dialog.result is not None:
+            for entry, value in zip(entries, dialog.result, strict=True):
+                entry.delete(0, 'end')
+                entry.insert(0, value)
+            self.refresh()
 
     def open_output_folder(self):
         try:
+            self.monitor._check_export_path(OUTPUT_ROOT)
             OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
             os.startfile(OUTPUT_ROOT, 'open')
-        except OSError as error:
+        except (OSError, WorkflowError) as error:
             self.note.configure(text=f'Could not open output folder: {error}', foreground='#94252f')
 
     def _selected_batch_id(self):
         selection = self.table.selection()
         return selection[0] if len(selection) == 1 else None
+
+    def build_batch_context_menu(self):
+        self.batch_context = tk.Menu(self.table, tearoff=False)
+        self.batch_views = tk.Menu(self.batch_context, tearoff=False, postcommand=self.populate_batch_views)
+        self.context_actions = {}
+        for label, command, requirement in (
+            ('Modifica batch', self.explore_batch, 'inspect'),
+            ('Layout', None, None),
+            ('Modifica campi batch', self.explore_batch, 'inspect'),
+            ('Visualizza', self.batch_views, 'inspect'),
+            ('Rinomina', None, None),
+            ('Cancella', None, None),
+            ('Cancella da Alfresco', None, None),
+            ('Dividi', None, None),
+            ('Unisci', None, None),
+            ('Duplica', None, None),
+            ('Copia negli appunti', None, None),
+            ('Cambia stato', self.change_status, 'edit'),
+            ('Cambia priorità', self.change_priority, 'edit'),
+            ('Assegna Supporto', None, None),
+            ('Stampa Etichette', None, None),
+            ('Assegna a sede / utente', self.route_batch, 'edit'),
+            ('Assegna operatore', self.assign_batch, 'edit'),
+            ('Sposta in altra applicazione', None, None),
+            ('Importa', None, None),
+            ('Esporta', None, None),
+            ('Invia a', None, None),
+            ('Statistiche', None, None),
+            ('Statistiche personalizzate', None, None),
+            ('Verifica pubblicazione', None, None),
+            ('Apri cartella', self.open_selected_batch_folder, 'inspect'),
+            ('Sblocca', self.unlock_batch, 'unlock'),
+            ('Aggiorna', self.refresh, None),
+            ('Invia email', None, None),
+        ):
+            if label in ('Visualizza', 'Cambia stato', 'Assegna Supporto', 'Importa', 'Statistiche', 'Apri cartella'):
+                self.batch_context.add_separator()
+            state = 'normal' if command is not None and requirement is None else 'disabled'
+            if isinstance(command, tk.Menu):
+                self.batch_context.add_cascade(label=label, menu=command, state=state)
+            else:
+                self.batch_context.add_command(label=label, command=command, state=state)
+            if requirement:
+                self.context_actions[label] = requirement
+
+    def post_batch_context(self, event):
+        if event.type == tk.EventType.ButtonPress:
+            row = self.table.identify_row(event.y_root - self.table.winfo_rooty())
+            if not row:
+                return 'break'
+            if row not in self.table.selection():
+                self.table.selection_set(row)
+            self.table.focus(row)
+            self.table.focus_set()
+            x, y = event.x_root, event.y_root
+        else:
+            selection = self.table.selection()
+            if not selection:
+                return 'break'
+            row = self.table.focus()
+            if row not in selection:
+                row = selection[0]
+            self.table.see(row)
+            self.table.update_idletasks()
+            box = self.table.bbox(row)
+            if not box:
+                return 'break'
+            x, y = self.table.winfo_rootx() + 12, self.table.winfo_rooty() + box[1] + box[3]
+        self.update_selection()
+        try:
+            self.batch_context.tk_popup(x, y)
+        finally:
+            self.batch_context.grab_release()
+        return 'break'
+
+    def populate_batch_views(self):
+        menu = self.batch_views
+        menu.delete(0, 'end')
+        batch_id = self._selected_batch_id()
+        if not batch_id:
+            return
+        menu.add_command(label='Documenti e scansioni', command=self.explore_batch)
+        menu.add_command(label='Storico stato', command=self.show_status_history)
+        menu.add_command(label='Storico batch', command=self.show_batch_history)
+        try:
+            log = json.loads(self.monitor.export_log(batch_id))
+        except WorkflowError:
+            menu.add_command(label='Log di esportazione', state='disabled')
+            return
+        menu.add_command(label='Log di esportazione', command=self.open_export_log)
+        for entry in log['documents']:
+            filename = entry.get('pdf') if isinstance(entry, dict) else None
+            if isinstance(filename, str) and PDF_FILENAME.fullmatch(filename):
+                menu.add_command(label=filename, command=lambda name=filename: self.open_selected_pdf(batch_id, name))
+
+    def open_selected_pdf(self, batch_id, filename):
+        if self._selected_batch_id() != batch_id:
+            return
+        try:
+            self.monitor.open_export_pdf(batch_id, filename)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+
+    def open_selected_batch_folder(self):
+        batch_id = self._selected_batch_id()
+        if not batch_id:
+            return
+        try:
+            self.monitor.open_batch_folder(batch_id)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
 
     def update_selection(self):
         selection = self.table.selection()
@@ -676,20 +842,22 @@ class MonitorPanel(ttk.Frame):
 
         batch_id = self._selected_batch_id()
         batch = self.visible_batches.get(batch_id, {})
-        has_selection = 'normal' if batch_id else 'disabled'
-        self.explore_button.configure(state=has_selection)
+        states = {
+            'inspect': 'normal' if batch.get('inspection_available') else 'disabled',
+            'edit': 'normal' if batch.get('priority_available') else 'disabled',
+            'unlock': 'normal' if batch.get('unlock_available') else 'disabled',
+        }
+        self.explore_button.configure(state=states['inspect'])
         self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
-        self.status_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
-        self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
-        self.assign_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
-        self.batch_menu.entryconfigure('Apri log export', state=has_selection)
-        inspection = 'normal' if batch_id and FIXTURE_BATCH_ID.fullmatch(batch_id) else 'disabled'
-        for label in ('Modifica campi', 'Storico stato', 'Storico batch'):
-            self.batch_menu.entryconfigure(label, state=inspection)
-        editing = 'normal' if batch.get('priority_available') else 'disabled'
+        for button in (self.status_button, self.priority_button, self.assign_button):
+            button.configure(state=states['edit'])
+        for label in ('Modifica campi', 'Storico stato', 'Storico batch', 'Apri log export'):
+            self.batch_menu.entryconfigure(label, state=states['inspect'])
         for label in ('Cambia priorità', 'Cambia stato', 'Assegna operatore', 'Assegna sede/linea'):
-            self.batch_menu.entryconfigure(label, state=editing)
-        self.batch_menu.entryconfigure('Sblocca batch', state='normal' if batch.get('unlock_available') else 'disabled')
+            self.batch_menu.entryconfigure(label, state=states['edit'])
+        self.batch_menu.entryconfigure('Sblocca batch', state=states['unlock'])
+        for label, requirement in self.context_actions.items():
+            self.batch_context.entryconfigure(label, state=states[requirement])
 
     def change_priority(self):
         batch = self.visible_batches.get(self._selected_batch_id(), {})
@@ -797,7 +965,7 @@ class MonitorPanel(ttk.Frame):
         from datavalidation_app.monitor_explorer import BatchExplorer
 
         batch_id = self._selected_batch_id()
-        if not batch_id:
+        if not self.visible_batches.get(batch_id, {}).get('inspection_available'):
             return
         try:
             snapshot = self.monitor.batch_snapshot(batch_id)
@@ -965,8 +1133,7 @@ class MonitorPanel(ttk.Frame):
                 return
             has_next = result['has_next']
             self.applied_filters = filters
-            states = sorted(set(result['statuses']) | {'EXPORTED'})
-            self.status_filter.configure(values=(ALL_STATUSES, *states))
+            self.status_filter.configure(values=(ALL_STATUSES, *result['statuses']))
             self.client_filter.configure(values=(ALL_CLIENTS, *result['clients']))
             self.job_filter.configure(values=(ALL_JOBS, *result['jobs']))
             self.set_site_line_choices(result['site_lines'], site_line)

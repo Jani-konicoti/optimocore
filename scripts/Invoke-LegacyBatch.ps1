@@ -774,6 +774,14 @@ function Invoke-Batch($Request) {
         return @{}
     }
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
+    if ($Request.action -eq 'monitor-batch-folder') {
+        $folder = (Read-MonitorBatchHeader ([string]$Request.id)).directory
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            throw [ArgumentException]::new('The local batch folder is missing.')
+        }
+        Assert-LocalItem $folder
+        return @{directory=$folder}
+    }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-status-history') { return Read-MonitorStatusHistory ([string]$Request.id) }
     if ($Request.action -eq 'monitor-batch-history') { return Read-MonitorBatchHistory ([string]$Request.id) }
@@ -830,6 +838,9 @@ function Invoke-Batch($Request) {
         $listFields = if (-not $export) {
 @'
 , sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) AS row_version,
+  CONVERT(bit,CASE WHEN (IDBatch=N'1001' AND IDApplication=2) OR
+      (Note IN (@clone,@import,@ocrImport) AND IDApplication IN (2,TRY_CONVERT(int,IDBatch)))
+      THEN 1 ELSE 0 END) AS inspection_available,
   CASE WHEN Note IN (@clone,@import,@ocrImport) THEN N'' ELSE COALESCE(Note,N'') END AS note,
   CONVERT(bit,CASE WHEN LockUser=N'' AND LockStation=N'' AND
       (Note=@clone OR Note=@import OR Note=@ocrImport) THEN 1 ELSE 0 END) AS priority_available,
@@ -875,8 +886,10 @@ SELECT COUNT(*) OVER() AS total_count,
 FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
-  AND (@client IS NULL OR Customer=@client)
-  AND (@job IS NULL OR Job=@job)
+  AND ((@client IS NULL OR Customer=@client) AND (@job IS NULL OR Job=@job)
+       OR EXISTS (SELECT 1 FROM dbo.Applications a WHERE a.IDApplication=b.IDApplication AND a.Active=1
+          AND (@client IS NULL OR a.Customer=@client OR b.Customer=@client)
+          AND (@job IS NULL OR a.Name=@job OR b.Job=@job)))
   AND (@site_line IS NULL OR b.DestLine=@site_line OR (@site_line=N'' AND b.DestLine IS NULL))
   AND (@batch_search IS NULL OR CHARINDEX(@batch_search,IDBatch)>0)
   AND (@date_from IS NULL OR dates.batch_day>=CONVERT(date,@date_from,23))
@@ -896,13 +909,16 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         $rows = @(Read-Rows (New-Command $pagedQuery ($filters + @{clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker})))
         $result = @{batches=@($rows | Select-Object -First $pageSize); has_next=($rows.Count -gt $pageSize);
             total_count=if ($rows.Count) { [int]$rows[0].total_count } else { 0 }}
-        foreach ($option in @{statuses='Status'; clients='Customer'; jobs='Job'}.GetEnumerator()) {
-            $column = $option.Value
-            $choices = @(Read-Rows (New-Command "SELECT DISTINCT $column AS name FROM dbo.Batches WHERE $column <> N'' ORDER BY $column"))
-            $result[$option.Key] = @($choices | ForEach-Object { $_.name })
+        # Manual PDF export has a fixed fixture status even on jobs with no matching Status row.
+        $catalogs = @{
+            clients = "SELECT DISTINCT Customer AS name FROM dbo.Applications WHERE Active=1 AND Customer<>N'' ORDER BY name"
+            jobs = "SELECT DISTINCT Name AS name FROM dbo.Applications WHERE Active=1 AND Name<>N'' ORDER BY name"
+            statuses = "SELECT s.Name AS name FROM dbo.Status s JOIN dbo.Applications a ON a.IDApplication=s.IDApplication WHERE a.Active=1 AND s.Name<>N'' UNION SELECT N'EXPORTED' ORDER BY name"
+            site_lines = "SELECT DISTINCT Description AS name FROM dbo.Lines WHERE Description<>N'' ORDER BY name"
         }
-        $lines = @(Read-Rows (New-Command "SELECT DISTINCT Description AS name FROM dbo.Lines WHERE Description<>N'' ORDER BY Description"))
-        $result.site_lines = @($lines | ForEach-Object { $_.name })
+        foreach ($catalog in $catalogs.GetEnumerator()) {
+            $result[$catalog.Key] = @(Read-Rows (New-Command $catalog.Value) | ForEach-Object name)
+        }
         return $result
     }
     if ($Request.action -in 'create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review') {
@@ -1952,7 +1968,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-list','monitor-export-batches','monitor-sessions','monitor-storici','monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -1968,7 +1984,7 @@ try {
     Assert-LocalItem (Join-Path $local 'documents')
     $sourceDir = Join-Path $local 'documents\1001'
     $copies = Join-Path $local 'legacy-validation'
-    if (-not $withoutBatch -and $request.action -notin 'monitor-batch','monitor-job','monitor-status-history','monitor-batch-history','monitor-status-options') {
+    if (-not $withoutBatch -and $request.action -notin 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-status-options') {
         $null = New-Item -ItemType Directory -Path $copies -Force
     }
     if (Test-Path -LiteralPath $copies) { Assert-LocalItem $copies }

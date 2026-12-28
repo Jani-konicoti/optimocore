@@ -1,5 +1,11 @@
 # 4Service compatibility milestones
 
+## Monitor filter catalogs and batch actions
+
+Monitor reads client/job choices from active Applications, status choices from active jobs’ Status entries plus the fixture’s EXPORTED state, and site/line choices from Lines. The grid supports right-click and Shift+F10. Its menu uses existing fixture checks for status, priority, routing, assignment and unlock, and exposes published documents, logs, PDFs, both histories and the checked batch folder. Search uses one batch ID/date dialog. CSV remains a local report of the applied filter and sort.
+
+Recordings show Monitor **2.4.9.50**. Static REA evidence comes from the supplied **3.4.9.73** build. The vendor’s role-scoped filter catalogs, layout changes, destructive and bulk actions, vendor import/export, statistics, labels, publication checks, and external integrations remain open. Unsupported menu items stay disabled. [Monitor evidence and behavior](MONITOR.md#batches-catalogs-and-right-click-actions).
+
 ## 24 December 2026 - focus and Monitor counts
 
 The review canvas used to take focus when clicking a saved note marker. The marker now preserves the previously focused field while opening the note editor. The 900x620 regression clicks the marker, opens the real Windows Delete confirmation, cancels it, sends Escape and checks the reference entry has focus. This uses Windows messages and a Tk-generated key event with an isolated SQL/Jet batch.
