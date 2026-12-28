@@ -294,7 +294,8 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
                      editable_document_type=$(if ($documentType) {
                          @{id=[int]$documentType.parent.IDField; options=$documentType.options}
                      })
-                     declared_documents=[int]$batch.NDoc; row_version=[string]$batch.snapshot_version}
+                     declared_documents=[int]$batch.NDoc; declared_pages=[int]$batch.NPag
+                     declared_images=[int]$batch.NImg; row_version=[string]$batch.snapshot_version}
              documents=$documents; scan_paths=$scanPaths
              batch_fields=@(Convert-MonitorFields @($rows | Where-Object { $_.IDDoc -eq 0 -and $_.IDField -ne 0 }) $definitions)
              ocr_rerun=$ocr.ocr_rerun; ocr_import=$ocr.ocr_import}

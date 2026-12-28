@@ -1,5 +1,14 @@
 # 4Service compatibility milestones
 
+## 24 December 2026 - focus and Monitor counts
+
+The review canvas used to take focus when clicking a saved note marker. The marker now preserves the previously focused field while opening the note editor. The 900x620 regression clicks the marker, opens the real Windows Delete confirmation, cancels it, sends Escape and checks the reference entry has focus. This uses Windows messages and a Tk-generated key event with an isolated SQL/Jet batch.
+
+Monitor now offers **Batch > Compare published counts** for one selected fixture batch. It compares stored counts with published active documents, physical TIFF frames and distinct scan files. Missing scans and duplicate or invalid frame references show an error. The action is read-only. The original **Conteggia totali batch** supports selected rows and writes counts back. The standalone comparison does not implement that write or its permission and audit contract. Static REA evidence for the original handler is recorded in [Monitor](MONITOR.md#selected-batch-totals), including the distinction between its image and page counters. The standalone physical-page count can differ from the vendor file-based count.
+
+Full parity remains open. Application setup editing, production/statistics views, wider archives, bulk actions, direct scanner and image cleanup integration, vendor annotations and automatic exporter scheduling need additional evidence and isolated acceptance. The configured delivery-note replay and barcode TIFF intake replay use synthetic fixture data. They do not establish acceptance against a representative redacted customer job.
+
+
 Working review: 22 December 2026, starting at `e5175a8` (includes `f085131`).
 This is a workflow map, not a percentage-complete claim. The videos demonstrate
 particular jobs and older builds; an indexed method is evidence of a path, not

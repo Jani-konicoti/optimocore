@@ -1,5 +1,18 @@
 # Team handoff - 24 December 2026
 
+## Henri - focus and fixture replay, Monitor count comparison
+
+- Fetched main at **29153b0**. The 900x620 marker replay exposed that clicking the scan could steal reference-field focus. Fixed the canvas handler to preserve focus for the note marker. Batch **66075727** passed the real Windows Delete confirmation cancellation, Escape and focus assertion using a native message and Tk-generated key event. The note and draft remained intact.
+- Configured delivery-note fixture batches **91140959** and **34342947** passed normal export and configured error exit respectively. Page organization **36798178** and saved rotation **13760882** passed. TIFF recognition intake **97959363** passed correction, reopen and PDF export. The tests verified source **1001** fingerprints, with matching PDF pages and retry hashes where checked. These are synthetic fixtures, so a representative redacted customer job remains outstanding.
+- Rehashed both supplied executables and used REA selected-type inspection for the main forms. Monitor summary view `ev_48a0dd584eed5d1d1dff5184a14b53583e1148374204345da6c9203614c4ead9` and DataValidation summary view `ev_eacc56ba1f06820478735f360d40b9287faf19454277b39bec6400a5076aef40` reference retained records. Existing exact-build handler evidence in [Monitor](MONITOR.md#selected-batch-totals) informs the count comparison.
+- Added **Batch > Compare published counts** for one selected batch. It reads published scans and compares active documents, TIFF frames and distinct files with stored counts. It rejects invalid or missing scans and never writes. The original recount also updates SQL and handles multiple selected rows. The standalone feature does not implement that write path, and its physical-page count differs from the original handler's file-based count.
+- Count unit tests passed. The Monitor integration replay passed on **58953489**, including split publication, menu display and unchanged fingerprints. The final full unit run passed 43 tests. PowerShell parsing and git diff --check passed.
+
+### Next work
+
+Read [the parity map](PARITY.md) and the earlier handoff. Full 4Service UI and functional parity is incomplete. Prioritize a redacted configured job with expected output, then trace the original recount's permission and audit behavior before implementing writes. Further gaps include setup editing, production/statistics, wider archives and bulk actions, scanner/cleanup, XMP interoperability and vendor export dispatch. Keep source 1001 intact and original inputs unchanged. Retain raw evidence and credentials only under ignored `.local`.
+
+
 ## Rai to Henri — sticky notes through page organization
 
 - Based this checkpoint on shared **8a1dde2**. Its baseline page organization (**31722840**), sticky-note (**72358175**) and saved rotation (**50441498**) replays passed.

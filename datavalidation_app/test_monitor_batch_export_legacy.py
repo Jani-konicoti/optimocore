@@ -60,6 +60,9 @@ def check_published_split():
         app.pause()
         after = sql_counts(batch_id)[batch_id]
         assert after == (3, 3, 3), after
+        from datavalidation_app.monitor_counts import count_comparison
+        stored, calculated = count_comparison(LegacyMonitor().batch_snapshot(batch_id))
+        assert stored == calculated == {'documents': 3, 'pages': 3, 'images': 3}
         assert len(LegacyWorkspace(int(batch_id)).request('published')['documents']) == 3
         baseline = fingerprint([batch_id], ROOT / '.local/documents/1001')
         panel = MonitorPanel(root, LegacyMonitor())
@@ -68,6 +71,13 @@ def check_published_split():
         assert panel.table.get_children() == (batch_id,)
         assert panel.table.set(batch_id, 'note') == ''
         check_grid_counts(panel, [batch_id], {batch_id: after})
+        panel.table.selection_set(batch_id)
+        panel.update_selection()
+        assert panel.batch_menu.entrycget('Compare published counts', 'state') == 'normal'
+        with patch('datavalidation_app.monitor.messagebox.showinfo') as display:
+            panel.batch_menu.invoke('Compare published counts')
+        assert 'Counts match.' in display.call_args.args[1]
+        assert fingerprint([batch_id], ROOT / '.local/documents/1001') == baseline
         with TemporaryDirectory(dir=ROOT / '.local/evidence') as directory:
             result = export(panel, Path(directory) / 'split.csv')
             assert tuple(map(int, result[1][5:8])) == after
