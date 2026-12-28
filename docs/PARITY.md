@@ -1,10 +1,14 @@
 # 4Service compatibility milestones
 
+## Read-only Statistiche checkpoint
+
+Monitor now reports published statistics for selected unlocked fixture batches, with per-job/site statistics authorization, stale-selection checks, file/frame counts and saved review-field states. The original selected-batch form also writes SQL counts and `ImageCount.txt`; this replacement deliberately reads without those side effects. Original count writeback, DATA.4DB and custom statistics remain unimplemented. [Exact-build trace and counting definitions](MONITOR.md#read-only-selected-batch-statistics).
+
 ## Monitor filter catalogs and batch actions
 
 Monitor reads client/job choices from active Applications, status choices from active jobs’ Status entries plus the fixture’s EXPORTED state, and site/line choices from Lines. The grid supports right-click and Shift+F10. Its menu uses existing fixture checks for status, priority, routing, assignment and unlock, and exposes published documents, logs, PDFs, both histories and the checked batch folder. Search uses one batch ID/date dialog. CSV remains a local report of the applied filter and sort.
 
-Recordings show Monitor **2.4.9.50**. Static REA evidence comes from the supplied **3.4.9.73** build. The vendor’s role-scoped filter catalogs, layout changes, destructive and bulk actions, vendor import/export, statistics, labels, publication checks, and external integrations remain open. Unsupported menu items stay disabled. [Monitor evidence and behavior](MONITOR.md#batches-catalogs-and-right-click-actions).
+Recordings show Monitor **2.4.9.50**. Static REA evidence comes from the supplied **3.4.9.73** build. The vendor’s role-scoped filter catalogs, layout changes, destructive and bulk actions, vendor import/export, statistics writeback and custom statistics, labels, publication checks, and external integrations remain open. Unsupported menu items stay disabled. [Monitor evidence and behavior](MONITOR.md#batches-catalogs-and-right-click-actions).
 
 ## 24 December 2026 - focus and Monitor counts
 

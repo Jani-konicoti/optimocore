@@ -1,5 +1,24 @@
 # Monitor.exe findings
 
+## Read-only selected-batch statistics
+
+Select one or more supported, unlocked rows in **Batches**, then choose **Statistiche** from the toolbar, **Batch**, or the right-click/Shift+F10 menu. The scrollable, nonmodal window shows only that selection from the current grid page. Empty selection disables the action. Close or Escape dismisses the window. Failures leave feedback on Monitor and do not display partial results as a completed report.
+
+The report uses published `Data.mdb`, SQL application labels and current saved scan/frame mapping. It includes deleted documents in the document total and counts shared batch fields once. Scan-only rows are excluded from field totals, and shared pseudo-document 0 is excluded from document totals. It separates scan files from physical TIFF frames, including frames in deleted documents. Field counts follow the observed original ranges: OK `0`, forced `<0`, pending `1..98`, deleted `99`; pending documents use `1..97`. These are saved review states, not recognition accuracy or unsaved field validation. **.tiff files** is the original Signatures column's top-level `*.TIFF` file count, not signature recognition.
+
+Statistics uses the configured local fixture account, with an optional explicit login in the Python API for isolated permission testing. Every selected batch requires active Monitor and statistics permissions on the user and a currently valid profile, the job's area, and an unrestricted or matching site. The server rechecks SQL row versions and locks, opens Jet read-only, and verifies the published MDB fingerprint during loading. A locked, stale, unauthorized or unavailable selection fails the whole request. Unpublished working edits are excluded. No SQL count/status/lock/audit writes, count-cache creation, PDF generation or export-status changes occur. TIFF counting reads frame metadata; it is not complete pixel-integrity validation.
+
+### Original Statistiche evidence
+
+`python scripts/Trace-MonitorStatistics.py` rehashes the indexed **Monitor 3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, and records selected-type REA evidence without running the vendor executable. Complete record **`ev_f9444ef3a8d73df6e5d1a2b96993f421e1f2c86af680572cac0bff215eb96aba`** covers `frmMainMonitor`, `frmStatistiche` and `ClassStatistiche`. Raw records and the extracted anchor report stay under ignored `.local/evidence/monitor-statistics-rea-*`.
+
+- `VisualizzaProfilo` (`0x0600040e`, IL 4482) loads `MONITORSTATISTIC`. `AbilitaFunzioni` (`0x0600045b`) reads `Statistic` at IL 485/978/2610/3320/3363 when enabling the statistics commands with a nonempty selection.
+- `StatisticToolStripMenuItem_Click` (`0x0600045a`) iterates selected rows (IL 223/329), checks `BatchLocked` (IL 259) and opens the statistics form. `frmStatistiche_Shown` (`0x0600099e`) tests row selection (IL 773), checks `DATA.MDB`/`DATA.4DB` literals (IL 834/905), and calls document, file and TIFF-image counts (IL 1118/1052/935).
+- `ClassStatistiche` queries the saved Data table for distinct documents/files and review statuses: document getters `0x060000c6`–`0x060000c8`; file getter `0x060000c9`; field getters `0x060000d5`–`0x060000da`, each query literal at IL 1. `get_UtentiCorrezione` (`0x060000db`) groups correction users. `get_Signatures` (`0x060000d4`, IL 9) uses `*.TIFF`.
+- **The original form is not read-only:** `frmStatistiche_Shown` calls `LogToFile` for `ImageCount.txt` at IL 1925 and executes an `UPDATE BATCHES SET ndoc...` count update at IL 2414. Optimo deliberately omits both side effects. It also uses explicit file/frame labels and excludes internal pseudo-document/scan-only rows as described above. This is a bounded read-only replacement, not acceptance of the original statistics writeback, alternate DATA.4DB storage, custom statistics, or the older recorded build's complete behavior.
+
+Run `python -m datavalidation_app.test_monitor_statistics_legacy` for disposable SQL/Jet acceptance and `python -m unittest datavalidation_app.test_monitor_statistics` for strict TIFF counting checks. Original evidence is static CIL; replacement fixture tests and native Windows UI checks are separate gates.
+
 ## Batches catalogs and right-click actions
 
 Recording 1 shows Monitor **2.4.9.50**, including the toolbar and filters around **42:00**, the batch context menu around **44:30**, and the output folder around **47:30**. The other recordings show the DataValidation picker and process configuration, with a batch editor near the end of recording 3. They provide workflow context for Monitor and limited evidence about its main grid. The supplied executable is **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. The app uses the existing Optimo grid and icons. The newer binary supplies the broader context command inventory and the statistics control.
@@ -10,7 +29,7 @@ Complete selected-type REA record `ev_011969b059c9c216f078bbbeb8737a6c1c4d38e6dd
 
 Right-click a batch row or press **Shift+F10** on a selection. **Visualizza** exposes the published explorer, two histories and any matching local export log/PDFs. **Apri cartella** opens the selected batch’s verified fixture directory. **Strumenti → Apri cartella di output** opens the local PDF root. The context menu shares the existing status, priority, assignment, routing, unlock and refresh handlers. The two search icons open the ID/date dialog with different initial focus. Toolbar CSV still exports all rows matching the applied filters in the current sort order.
 
-Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, statistics, publication check and email. Postazioni, Utenti and Produzione remain tab shells. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
+Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, custom statistics, publication check and email. Standard Statistiche has the bounded read-only replacement described above. Postazioni, Utenti and Produzione remain tab shells. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
 
 ## Stored document, page and image counts
 

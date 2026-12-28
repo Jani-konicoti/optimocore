@@ -69,6 +69,13 @@ class LegacyMonitor:
     def batch_snapshot(self, batch_id):
         return self._inspect(batch_id, 'monitor-batch')
 
+    def statistics(self, selections, *, review_login=None):
+        from datavalidation_app.monitor_statistics import complete_statistics
+
+        entries = self.bridge.request('monitor-statistics', selections=selections,
+                                      review_login=review_login)['entries']
+        return complete_statistics(entries)
+
     def open_batch_folder(self, batch_id):
         folder = Path(self._inspect(batch_id, 'monitor-batch-folder')['directory'])
         try:
@@ -487,6 +494,7 @@ class MonitorPanel(ttk.Frame):
             ('Storico stato', self.show_status_history),
             ('Storico batch', self.show_batch_history),
             ('Apri log export', self.open_export_log),
+            ('Statistiche', self.show_statistics),
             ('Cambia priorità', self.change_priority),
             ('Cambia stato', self.change_status),
             ('Sblocca batch', self.unlock_batch),
@@ -522,7 +530,7 @@ class MonitorPanel(ttk.Frame):
             ('priority', 'Cambia priorità', self.change_priority, 'disabled'),
             ('export', 'Esporta in CSV', self.export_batch_list, 'disabled'),
             ('merge', 'Unisci batch', None, 'disabled'),
-            ('statistics', 'Statistiche', None, 'disabled'),
+            ('statistics', 'Statistiche', self.show_statistics, 'disabled'),
             ('assign', 'Assegna operatore', self.assign_batch, 'disabled'),
         )
         self.explore_button = None
@@ -530,6 +538,8 @@ class MonitorPanel(ttk.Frame):
         self.status_button = None
         self.priority_button = None
         self.assign_button = None
+        self.statistics_button = None
+        self.statistics_window = None
         for icon_name, tooltip, command, state in toolbar_actions:
             image = self._toolbar_image(icon_name)
             button = ttk.Button(actions, image=image, command=command, state=state, width=0)
@@ -539,6 +549,7 @@ class MonitorPanel(ttk.Frame):
             elif icon_name == 'status': self.status_button = button
             elif icon_name == 'priority': self.priority_button = button
             elif icon_name == 'assign': self.assign_button = button
+            elif icon_name == 'statistics': self.statistics_button = button
         filters = ttk.Frame(toolbar)
         filters.pack(side='left', fill='x', expand=True)
 
@@ -743,7 +754,7 @@ class MonitorPanel(ttk.Frame):
             ('Importa', None, None),
             ('Esporta', None, None),
             ('Invia a', None, None),
-            ('Statistiche', None, None),
+            ('Statistiche', self.show_statistics, 'statistics'),
             ('Statistiche personalizzate', None, None),
             ('Verifica pubblicazione', None, None),
             ('Apri cartella', self.open_selected_batch_folder, 'inspect'),
@@ -846,6 +857,10 @@ class MonitorPanel(ttk.Frame):
             'inspect': 'normal' if batch.get('inspection_available') else 'disabled',
             'edit': 'normal' if batch.get('priority_available') else 'disabled',
             'unlock': 'normal' if batch.get('unlock_available') else 'disabled',
+            'statistics': 'normal' if selection and all(
+                self.visible_batches.get(key, {}).get('inspection_available')
+                and not (self.visible_batches[key].get('lock_user') or self.visible_batches[key].get('lock_station'))
+                for key in selection) else 'disabled',
         }
         self.explore_button.configure(state=states['inspect'])
         self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
@@ -856,8 +871,30 @@ class MonitorPanel(ttk.Frame):
         for label in ('Cambia priorità', 'Cambia stato', 'Assegna operatore', 'Assegna sede/linea'):
             self.batch_menu.entryconfigure(label, state=states['edit'])
         self.batch_menu.entryconfigure('Sblocca batch', state=states['unlock'])
+        self.batch_menu.entryconfigure('Statistiche', state=states['statistics'])
+        self.statistics_button.configure(state=states['statistics'])
         for label, requirement in self.context_actions.items():
             self.batch_context.entryconfigure(label, state=states[requirement])
+
+    def show_statistics(self):
+        from datavalidation_app.monitor_statistics import StatisticsWindow
+
+        selection = self.table.selection()
+        if not selection:
+            return
+        try:
+            entries = self.monitor.statistics([
+                {'id': key, 'row_version': self.visible_batches[key]['row_version']} for key in selection
+            ])
+        except (WorkflowError, KeyError) as error:
+            self.note.configure(text=str(error) or 'Refresh the selected batches.', foreground='#94252f')
+            return
+        if self.statistics_window is not None and self.statistics_window.winfo_exists():
+            self.statistics_window.destroy()
+        self.statistics_window = StatisticsWindow(self, entries)
+        noun = 'batch' if len(entries) == 1 else 'batches'
+        self.note.configure(text=f'Statistics loaded for {len(entries)} selected {noun} (published, read-only).',
+                            foreground='#36504a')
 
     def change_priority(self):
         batch = self.visible_batches.get(self._selected_batch_id(), {})
