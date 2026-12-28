@@ -2,9 +2,19 @@
 
 ## Standalone barcode review intake
 
-**File → Recognize Barcodes and Import TIFFs** uses the exact **CodeReader.NEW 2.0.0.1** build identified below. Its **DetectCodes** method (`0x06000009`) calls the 1D reader and writes an ordered `4ServiceBarcodeRecognition.txt` through **WriteFileNameBarcodes** (`0x0600000c`). A frame with no read produced `filename|`. A frame with two valid reads produced `filename|barcode1|barcode2`. The **BarCodeReader.Read** method (`0x06000035`) joins the collected values with pipes. These are compiled-method observations with synthetic scans and local settings. The shipped scheduler, SQL settings loader and deployed job are separate.
+**File → Recognize Barcodes and Import TIFFs** uses the replacement Python reader with **ZXing-C++ 3.2.2**. Install it with `python -m pip install zxing-cpp==3.2.2` in the app's Python environment. The reader decodes Code 39 and Code 128 from each TIFF frame. Multiple reads on the same frame are listed in visual order. The existing intake path applies the job's digit rules and assigns groups and source-page links.
 
-Set up the supplied **CodeReader.NEW** copy under ignored `.local/runtime/codereader-new`. [Read-CodeReader.ps1](../scripts/Read-CodeReader.ps1) lists the required executable and DLLs and verifies their hashes plus the EXE's MVID before loading the temporary copies. It runs under 32-bit Windows PowerShell with local Code 39 and Code 128 settings. DataValidation supplies numbered, single-frame TIFF copies in a temporary folder. Intake keeps the original TIFFs and page order in the disposable batch. The original packaged configuration and original scans are left intact.
+The original **CodeReader.NEW 2.0.0.1** is a comparison target. Its **DetectCodes** method (`0x06000009`) writes ordered `4ServiceBarcodeRecognition.txt` rows through **WriteFileNameBarcodes** (`0x0600000c`). A frame with no read produced `filename|`. Two reads produced `filename|barcode1|barcode2`. **BarCodeReader.Read** (`0x06000035`) joins the collected values. These are compiled-method observations on synthetic scans with local settings.
+
+For the comparison, place the supplied reader and DLLs listed in [Read-CodeReader.ps1](../scripts/Read-CodeReader.ps1) under ignored `.local/runtime/codereader-new`. The script verifies their hashes and the executable's MVID before invoking the reference reader in 32-bit Windows PowerShell. The comparison gives both readers the same source frames and checks eligible values on each frame, including two distinct codes in one frame. It also compares document groups and candidate locations on the intake batch.
+
+### Original results-file behavior
+
+For CodeReader.NEW **2.0.0.1** (SHA-256 and MVID below), REA record `ev_edf3b8d6edd0b08c5de2db8197bc815099095ea4c68e3ec5151d3a32f3b327ed` links `ImageFile` (`0x06000002`, IL 40) to file enumeration, `ImageToDecode` (`0x06000050`, IL 142) to the image loader, and `WriteFileNameBarcodes` (`0x0600000c`, IL 172/248) to ordered text output. Direct tests against the pinned reader in TIF mode confirmed one row per top-level `.tif` file, case-insensitive extension matching, the first frame only, and a blank field for an unreadable first frame even when a later frame has a code.
+
+Run `python -m datavalidation_app.barcode_import <folder>` to write UTF-8 `4ServiceBarcodeRecognition.txt` in that format with CRLF line endings. Use a folder where that results file does not already exist. The automatic DataValidation import continues to review all frames. Both paths decode each frame in both polarities to find normal and inverted labels on the same page.
+
+The native-file comparison checks bytes on eleven emitted rows with ordered names, both supported barcode formats, reversed placement of two symbols, rotated and inverted Code 39, mixed-polarity labels, a blank TIFF and two multi-frame TIFFs. The replacement selects standard Code 39 explicitly so that six-digit values such as `111111` retain their printed text. An extra `.tiff` file is excluded by both readers in TIF mode. Recognition on degraded customer scans, locale-specific filename sorting and deployed filter settings need representative samples before claiming equivalent results in those cases.
 
 DataValidation combines the reads across all frames of each TIFF. Repeated copies of a value count once. One distinct 12- or 20-digit code can prefill **Complete barcode** as pending. A blank continues the current group and a leading blank requires manual entry. A TIFF with multiple eligible values starts a separate pending document. It keeps its complete barcode blank and retains the candidate values in Jet for review. This is the standalone policy for ambiguous reads. Reviewers confirm the full barcode to derive the related value and confirm that result separately.
 
@@ -14,7 +24,7 @@ The importer preserves each retained value's source scan ID and zero-based TIFF 
 
 Existing `filename|value1|value2` results do not identify frames. Older batches and those saved results still permit manual correction but have no invented source links. Re-import through recognition to obtain frame provenance.
 
-Run `python -m datavalidation_app.test_barcode_intake_legacy --recognize` on the marked local SQL/Jet fixture. The version for existing results files runs without `--recognize`.
+On the marked local SQL/Jet fixture, run `python -m datavalidation_app.test_barcode_intake_legacy --recognize` for the replacement alone, or use `--compare-original` for the paired comparison and workflow. Run the module without flags to test existing results files.
 
 ## Disposable rule 02 batch
 

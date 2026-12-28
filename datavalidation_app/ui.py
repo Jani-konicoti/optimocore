@@ -11,6 +11,7 @@ from datavalidation_app.ocr_import import (
     reference_candidates,
     reference_differs_from_ocr,
 )
+from datavalidation_app.page_organization import PageOrganization
 from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_toolbar import ReviewToolbar
 from datavalidation_app.review_exceptions import ExceptionsWindow, review_issues
@@ -27,6 +28,52 @@ except ImportError:
     Image = ImageTk = None
 
 FIXTURE_IMAGES = Path(__file__).resolve().parents[1] / ".local" / "documents" / "1001"
+
+
+class StickyNoteDialog(simpledialog.Dialog):
+    def __init__(self, parent, text, save, delete=None):
+        self.text = text
+        self.save_note = save
+        self.delete_note = delete
+        super().__init__(parent, title="Sticky note")
+
+    def body(self, parent):
+        ttk.Label(parent, text="Note for this TIFF page").pack(anchor="w", pady=(0, 4))
+        self.entry = tk.Text(parent, width=46, height=5, wrap="word")
+        self.entry.pack(fill="both", expand=True)
+        self.entry.insert("1.0", self.text)
+        self.feedback = ttk.Label(parent, foreground="#94252f")
+        self.feedback.pack(anchor="w", pady=(4, 0))
+        return self.entry
+
+    def buttonbox(self):
+        actions = ttk.Frame(self, padding=(8, 0, 8, 8))
+        actions.pack(fill="x")
+        if self.text and self.delete_note:
+            self.delete_button = ttk.Button(actions, text="Delete note", command=self.delete)
+            self.delete_button.pack(side="left")
+        ttk.Button(actions, text="Cancel", command=self.cancel).pack(side="right")
+        ttk.Button(actions, text="Save note", command=self.ok).pack(side="right", padx=(0, 6))
+        self.bind("<Escape>", self.cancel)
+
+    def delete(self):
+        if not messagebox.askokcancel("Delete note", "Delete the saved note for this TIFF page?",
+                                      parent=self):
+            return
+        try:
+            self.delete_note()
+        except WorkflowError as error:
+            self.feedback.configure(text=str(error))
+            return
+        self.cancel()
+
+    def validate(self):
+        try:
+            self.save_note(self.entry.get("1.0", "end-1c").strip())
+        except WorkflowError as error:
+            self.feedback.configure(text=str(error))
+            return False
+        return True
 
 
 class LookupDialog(simpledialog.Dialog):
@@ -351,6 +398,13 @@ class ValidationApp:
                 command=self.show_batch_correction_history,
             )
             self.batch_history_button.pack(anchor="w", pady=(8, 0))
+            self.organize_pages_button = ttk.Button(
+                queue, text="Organize pages…", state="disabled",
+                command=lambda: self.run(self.organize_pages),
+            )
+            self.sticky_note_button = ttk.Button(
+                queue, text="Sticky note…", state="disabled", command=self.open_sticky_note,
+            )
             self.no_ocr_matches = ttk.Label(
                 queue, text="No documents match this filter."
             )
@@ -571,6 +625,7 @@ class ValidationApp:
         yscroll.grid(row=1, column=1, sticky="ns")
         self.preview.bind("<Configure>", lambda _: self.draw_document())
         self.preview.bind("<Button-1>", self.focus_scan_preview)
+        self.preview.tag_bind("sticky-note", "<Button-1>", self.open_sticky_note)
         self.preview.bind("<B1-Motion>", self.move_reading_ruler)
         self.preview.bind("<Up>", lambda _: self.nudge_reading_ruler(-1))
         self.preview.bind("<Down>", lambda _: self.nudge_reading_ruler(1))
@@ -735,6 +790,8 @@ class ValidationApp:
         self.tools_menu.add_checkbutton(label="Windows OCR for imports", variable=self.windows_ocr)
         self.ocr_checkbox.pack_forget()
         if self.legacy:
+            action(self.tools_menu, "Organize pages…", self.organize_pages_button)
+            action(self.tools_menu, "Sticky note…", self.sticky_note_button)
             action(self.tools_menu, "Rerun OCR", self.rerun_ocr_button)
             action(self.tools_menu, "Batch correction history", self.batch_history_button)
 
@@ -1084,6 +1141,9 @@ class ValidationApp:
         if self.legacy:
             self.ocr_filter.configure(state="readonly" if self.records else "disabled")
             self.batch_history_button.configure(state="normal" if self.records else "disabled")
+            self.organize_pages_button.configure(
+                state="normal" if self.records and self.can_edit_grouping() else "disabled"
+            )
         self.update_document_list()
         self.summary.configure(
             text=(
@@ -1586,6 +1646,40 @@ class ValidationApp:
     def can_edit_grouping(self):
         return self.legacy and self.active and not any(d.get("deleted") for d in self.records)
 
+    def open_sticky_note(self, _=None):
+        if not self.legacy or self.scan is None:
+            return
+        batch_id, position = self.batch_id, self.position
+        record = self.records[position - 1]
+        document = record["document"]
+        page = self.scan_pages[self.page_index]
+        key = rotation_key(*page)
+        previous = record.get("scan_notes", {}).get(key, "")
+        if not self.active or record.get("deleted"):
+            if previous:
+                messagebox.showinfo("Sticky note", previous, parent=self.root)
+            return "break"
+
+        def save(text):
+            self.workspace.save_sticky_note(batch_id, position, page, text, previous, document=document)
+            self.records[position - 1]["scan_notes"][key] = text
+            self.draw_document()
+            self.set_note(text="Sticky note saved to the working copy. Pause or complete to publish.",
+                          foreground="#36504a")
+
+        def delete():
+            self.workspace.delete_sticky_note(batch_id, position, page, previous, document=document)
+            self.records[position - 1]["scan_notes"].pop(key, None)
+            self.draw_document()
+            self.set_note(text="Sticky note deleted from the working copy. Pause or complete to publish.",
+                          foreground="#36504a")
+
+        previous_focus = self.root.focus_get()
+        StickyNoteDialog(self.root, previous, save, delete)
+        if previous_focus is not None and previous_focus.winfo_exists() and previous_focus.winfo_viewable():
+            previous_focus.focus_set()
+        return "break"
+
     def update_scan_page_controls(self):
         record = next((d for d in self.records if d["position"] == self.position), None)
         deleted = bool(record and record.get("deleted"))
@@ -1595,6 +1689,10 @@ class ValidationApp:
         can_delete = self.legacy and self.active and record is not None
         self.delete_button.configure(text="Restore document" if deleted else "Delete document",
                                      state="normal" if can_delete else "disabled")
+        if self.legacy:
+            existing_note = self.scan is not None and rotation_key(*self.scan_pages[self.page_index]) in record.get("scan_notes", {})
+            can_note = self.scan is not None and ((self.active and not deleted) or existing_note)
+            self.sticky_note_button.configure(state="normal" if can_note else "disabled")
         if self.page_count <= 1 and not can_merge and not can_delete:
             self.page_controls.pack_forget()
         else:
@@ -1907,6 +2005,37 @@ class ValidationApp:
             for frame in range(self.scan_frame_count(path))
         ]
         return order_pages(keys, record.get("page_order"))
+
+    def organize_pages(self):
+        if not self.records or not self.can_edit_grouping():
+            return
+        documents = [
+            (record["document"], self.page_keys(record), self.record_scan_pages(record))
+            for record in self.records
+        ]
+        current = documents[self.position - 1][1]
+        selected_page = current[self.page_index]
+        previous_groups = self.workspace.snapshot["batch"]["grouping"]
+        self.page_organization = PageOrganization(
+            self.root, documents, selected_page, self.thumbnail_frame,
+            lambda order, pages: self.save_page_organization(order, pages, previous_groups),
+        )
+
+    def save_page_organization(self, document_order, groups, previous_groups):
+        current = self.records[self.position - 1]
+        draft = self.field_draft(current)
+        displayed = self.scan_pages[self.page_index]
+        self.records = self.workspace.regroup_pages(
+            self.batch_id, groups, previous_groups, document_order=document_order
+        )
+        self.position = document_order.index(current["document"]) + 1
+        self.page_index = 0
+        self.clear_thumbnails()
+        self.refresh("Page order saved to the working copy. Pause or complete to publish.")
+        if displayed in self.scan_pages:
+            self.show_scan_page(self.scan_pages.index(displayed))
+        self.apply_field_draft(draft)
+        self.show_thumbnails()
 
     def split_document(self):
         if (
@@ -2436,6 +2565,13 @@ class ValidationApp:
                         outline="#ae5100", width=3, tags=("ocr-highlight",),
                     )
                     self.scroll_to_ocr_highlight()
+            if self.legacy and rotation_key(*page) in self.records[self.position - 1].get("scan_notes", {}):
+                label = self.preview.create_text(x + 10, y + 8, text="Sticky note", anchor="nw",
+                                                 fill="#382f17", tags=("sticky-note",))
+                left, top, right, bottom = self.preview.bbox(label)
+                background = self.preview.create_rectangle(left - 4, top - 2, right + 4, bottom + 2,
+                                                           outline="#a17b38", fill="#fff0bf", tags=("sticky-note",))
+                self.preview.tag_lower(background, label)
             return
         record = next(d for d in self.records if d["position"] == self.position)
         if record.get("image"):

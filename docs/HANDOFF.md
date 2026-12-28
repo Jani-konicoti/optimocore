@@ -1,4 +1,93 @@
-# Team handoff - 23 December 2026
+# Team handoff - 24 December 2026
+
+## Rai to Henri — sticky notes through page organization
+
+- Based this checkpoint on shared **8a1dde2**. Its baseline page organization (**31722840**), sticky-note (**72358175**) and saved rotation (**50441498**) replays passed.
+- Expanded the page-organization replay to give two frames of the same TIFF distinct notes. The first attempt (**58086395**) could not open Organize pages after saving a note because the workspace had cleared the grouping snapshot. Note writes now update the cached note and keep the grouping snapshot available.
+- The next reproduction (**80393687**) showed an open note editor could save to the frame's new document after a move and document reorder. The editor now sends the batch, position and stable document ID captured when it opened. The bridge checks the document ID and current frame membership before either save or delete. Both stale actions keep the dialog open with feedback and leave the working MDB unchanged.
+- Disposable **82700853** passed frame reorder, a cross-document move, document reorder, Split/Merge, field draft retention, pause and fresh reopen. Each note followed its physical frame. Deleting the moved frame's note left the other frame's note intact. The two exported PDFs matched the source pixels and order, and retry kept their hashes. Monitor showed **EXPORTED** and unlocked. Source **1001** SQL/MDB/TIFF fingerprints matched. The replay also passed after the focus fix on **40649554**.
+- Windows input at **900×620** on **87117454** opened the editor from the frame marker, opened the native Delete confirmation and cancelled it. The note and editor stayed visible. Escape closed the editor but left focus on the review window itself. Closing the editor now restores the previously focused visible control. Replay **79708195** verified focus returned to the reference field. A native rerun of the focus fix remained blocked by the desktop helper error `foreground window did not report a process id`.
+- All **41** unit tests and the saved-rotation replay (**50654516**) passed after the focus fix. Python compilation, PowerShell parsing and Git whitespace checks passed.
+- The interrupted disposable runs **58086395**, **38876759** and **80393687** were unlocked through Monitor. Their working copies remain available for inspection.
+
+### Henri's next deliverable
+
+Reproduce the fixture checks sequentially with the marked Windows SQL/Jet fixture. Keep source **1001** intact.
+
+```powershell
+python -m unittest discover -s datavalidation_app
+python -m datavalidation_app.test_page_organization_legacy
+python -m datavalidation_app.test_sticky_note_legacy
+python -m datavalidation_app.test_saved_scan_rotation_legacy
+```
+
+Use one representative redacted configured job to verify grouping, corrections, expected page output and final Monitor status. For original annotation and export parity, obtain matching-runtime XMP round-trip and deployed exporter evidence. Reuse the exact build anchors in [Sticky notes](DATAVALIDATION.md#sticky-notes).
+
+## Ilir to Rai - sticky-note deletion and last-annotation trace
+
+- Pulled shared main **f4a2501**. Rehashed the supplied DataValidation **3.4.9.76** and reused its complete REA extraction. `ToolStripButtonEraseSelectedHighlight_Click` (`0x06000365`) deletes the selected annotation and calls the viewer's XMP save in both viewers. New selected-type REA records trace the supplied GdPicture **9.4.0.3** viewer, annotation manager and serializer. The zero-annotation loop still serializes an empty XMP wrapper through the same file writer. Exact SHA-256, MVID, evidence IDs, method tokens and offsets are in [Sticky notes](DATAVALIDATION.md#sticky-notes). This is static original-code evidence, not a native viewer execution or XMP interoperability claim.
+- Open **Tools > Sticky note...** on a frame with a saved note, then choose **Delete note**. The confirmation's Cancel keeps the note and editor. Confirm removes only that frame's saved note from the working Jet copy and clears its marker. Pause or Complete publishes the deletion. Deleting the last note leaves an empty note table; adding a note afterwards works. Published PDFs still contain source images without note annotations; completed review remains read-only.
+- The delete action uses existing reviewer ownership, SQL review version, current document/frame membership and previous-note text checks. Its Jet DELETE also includes the previous text and must affect exactly one row. A stale failure keeps the dialog and error visible. Field drafts are preserved. Blank Save remains invalid; deleting is explicit.
+- Baseline `python -m datavalidation_app.test_sticky_note_legacy` passed on **82834879**. The expanded replay passed on **91867343** at **900x620**: add/edit/Cancel, delete-confirmation Cancel, stale-text and unowned-session rejection, unpublished/published separation, another frame's surviving note, pause/fresh reopen, last-note deletion and a second reopen, adding after deletion, completed read-only viewing, two pixel-matched PDFs, unchanged retry hashes, EXPORTED/unlocked and unchanged source **1001** SQL/MDB/TIFF fingerprints.
+- All **41** unit tests passed with `python -m unittest discover -s datavalidation_app`. Python compilation, both changed PowerShell parser checks and `git diff --check` passed. `python -m datavalidation_app.test_saved_scan_rotation_legacy` passed on **96479716**, preserving saved rotation through pause/reopen and source-matched PDF export.
+- Test corrections: Delete-button geometry needed completed child layout; reopen selected the next pending document, so the harness now explicitly navigates to document 1. A no-note rejection initially received the bridge's generic provider message because the new throw shared an `if` line; placing the approved validation throw on its own line restored the intended message. No review or publication safeguard was bypassed. Interrupted disposable batches **14716260**, **75177338**, **34127298** and **70522297** were recovered through authorized unlock/resume and left PAUSED/unlocked.
+- Scope: one saved review note per physical TIFF frame in Optimo's Jet table. Native mouse confirmation acceptance, vendor XMP round-trip compatibility and vendor export annotations remain separate gates. No client inputs or original files were changed.
+
+### Rai's next deliverable
+
+1. Read `AGENTS.md`, this entry and `docs/DATAVALIDATION.md`. Run the marked Windows SQL/Jet fixture checks sequentially:
+
+   ```powershell
+   python -m unittest discover -s datavalidation_app
+   python -m datavalidation_app.test_sticky_note_legacy
+   python -m datavalidation_app.test_saved_scan_rotation_legacy
+   python -m datavalidation_app.test_page_organization_legacy
+   ```
+
+2. Extend the page-organization replay with two notes on different frames of one TIFF. Move/reorder those frames across documents, split and merge, pause and reopen. Verify each note follows its physical `(scan, frame)`, deleting one leaves the other, and a stale dialog after regrouping cannot write to a foreign document. Preserve grouping, field drafts, reviewer recovery and source **1001**.
+3. Complete/export that disposable batch; verify PDF pixels/order, repeat-export hashes and Monitor EXPORTED/unlocked. Manually check the note editor, Delete confirmation Cancel, Escape and focus return at 900x620. Keep native original-XMP and vendor export behavior explicitly unverified until tested with the matching runtime.
+
+## Henri — Sticky notes in DataValidation
+
+- Traced 4Service DataValidation **3.4.9.76** with REA. The main and image-browser viewers add the sticky note, and the annotation-added handler writes the scan’s `.xmp` sidecar. The viewer reloads that sidecar when it opens the scan. See [the build identity and method evidence](DATAVALIDATION.md#sticky-notes). Raw records are in ignored `.local/evidence/sticky-note-rea-henri.json`. The original exporter’s annotation behavior remains unverified.
+- **Tools → Sticky note…** opens a single text note for the current TIFF frame. Save writes to the guarded working Jet copy. Pause or Complete publishes it with the batch. Reopening the batch restores its note marker. Published PDFs use the source scan pages, and saved notes are available in batch review.
+- Run `python -m datavalidation_app.test_sticky_note_legacy` on the isolated fixture. Disposable batch **17057313** passed add, edit, cancel, stale-update rejection, draft preservation, pause, fresh reopen, and PDF export. The two PDFs matched the TIFF frames, retry kept their hashes, and Monitor showed **EXPORTED**, unlocked. The first harness run on **47475840** checked the marker before Tk finished layout. Waiting for layout corrected the check.
+- `python -m datavalidation_app.test_saved_scan_rotation_legacy` passed on disposable batch **93736199**. All **41** unit tests passed. Source batch **1001** retained matching SQL, MDB and TIFF fingerprints.
+- Next for Ilir, trace whether 4Service can delete a saved sticky note and how the viewer writes the `.xmp` sidecar when the last annotation is removed. If confirmed, add **Delete note** using the existing reviewer lock, stale-edit check and publication path. On a disposable multi-frame batch, verify Cancel, persistence after pause and reopen, and that a note on a different frame remains. Check the source **1001** fingerprints again.
+
+## Henri — CodeReader native-file comparison
+
+- Rechecked the pinned **CodeReader.NEW 2.0.0.1** with REA. The scan enumeration, image load and ordered writer are documented in [Original results-file behavior](BARCODE-RECOGNITION.md#original-results-file-behavior). The raw bundle is in ignored `.local/evidence/codereader-native-parity-henri.json`.
+- Added `python -m datavalidation_app.barcode_import <folder>` for the original-style results exchange file. It reads the first frame of each top-level `.tif`, preserves empty rows and writes UTF-8/CRLF output. The command requires a fresh results path. DataValidation intake continues to inspect every frame for review.
+- Fixed two differences found in side-by-side tests. Standard Code 39 preserves `111111` instead of ZXing's generic Code39 selector reinterpreting it as Code 32. Scanning both polarities finds inverted labels on pages that also have normally printed labels.
+- The final `python -m datavalidation_app.test_barcode_intake_legacy --compare-original` matched 11 native rows byte for byte and agreed on eligible reads and provenance across eight intake comparison frames. On disposable batch **50923908**, pending corrections survived reopen, four PDFs matched their source pages and Monitor showed EXPORTED/unlocked. Source **1001** stayed intact. All **41** unit tests, Python compilation and Git whitespace checks passed.
+
+## Henri — Replacement barcode reader
+
+- The existing **Recognize Barcodes and Import TIFFs** action now decodes Code 39 and Code 128 in Python with **ZXing-C++ 3.2.2**. Install with `python -m pip install zxing-cpp==3.2.2` in the app environment. Grouping and review still use the existing frame IDs, approval steps and publish path. The original reader is retained as a comparison target.
+- `python -m datavalidation_app.test_barcode_intake_legacy --compare-original` passed on **90372756**. The original and replacement matched expected reads on eight TIFF frames, including blank frames, leading zeros and two barcodes on one frame. Grouping and candidate frame locations also matched on the intake case, which included a conflict across two frames of one TIFF. The replacement kept missing and conflicting values pending through reopen; four PDFs matched their source pages and Monitor showed EXPORTED/unlocked.
+- Standalone replacement replay **69801141**, saved-results replay **34961302**, all **41** unit tests, Python compilation and Git whitespace checks passed. Source **1001** fingerprints matched. [Test setup](BARCODE-RECOGNITION.md#standalone-barcode-review-intake).
+
+## Henri — DataValidation module inventory and decoder baseline
+
+- Used REA to verify all 20 direct managed references from DataValidation **3.4.9.76** and map the eight non-framework references to Optimo's current behavior. The inventory distinguishes references, supplied assembly builds and actual Optimo call paths. See [module coverage](DEPENDENCIES.md#datavalidation-and-optimo-module-coverage). The raw bundle is in ignored `.local/evidence/datavalidation-module-audit-henri.json`.
+- The six local Script.Engine copies were all **1.0.6327.16398**, while DataValidation references **1.0.6327.16335**. CodeReader and DataValidation use different SHA-256/MVID builds of FourServiceLibraries **1.4.9.6**. The CodeReader trace identifies the GdPicture decode call, regex checks and ordered writer.
+- Both barcode baselines passed. Compiled recognition batch **14212972** exported four source-matched PDFs; saved-results batch **79823736** exported three. Both verified corrections, pending derivations after reopen, Monitor EXPORTED/unlocked, retry hashes and source **1001** unchanged.
+- For the decoder replacement, first compare candidate reads and frame associations against the pinned original on the same synthetic and representative redacted scans. Apply the established workflow checks before switching the runtime. Exact deployed script and scheduler comparisons still need the matching binaries and job inputs.
+
+## Henri — Paginazione page organization
+
+- Traced the original working-file dialog and reload, page/document moves and Jet writer with REA. Build identities, method tokens and the distinction between original row renumbering and Optimo's stable document IDs are in [DataValidation findings](DATAVALIDATION.md#paginazione). Raw records are in ignored `.local/evidence/paginazione-rea-henri.json`. This was static inspection of the original and a runtime test of the replacement.
+- **Tools → Organize pages…** previews and stages page order, document order, and page moves between existing documents. **Cancel** discards edits. **Save order** uses the guarded working-copy transaction, then reloads the review and preserves the current document and draft. Pause or Complete publishes.
+- `python -m datavalidation_app.test_page_organization_legacy` passed on disposable batch **92879750**. It verified staging/Cancel, a cross-document page move, document reorder, TIFF frame reorder, rejected duplicate-document and stale-grouping saves, working/published separation, pause/reopen, two pixel-matched PDFs, stable retry hashes and Monitor EXPORTED/unlocked. The first replay expected `None` for unsaved grouping. Comparing against the original persisted value fixed the test.
+- All **41** unit tests, thumbnail regrouping **30659139**, CodeReader intake **49086206**, PowerShell parsing and Git whitespace checks passed. Source **1001** fingerprints matched.
+
+## Henri — Barcode workflow and paired fixture export outcomes
+
+- Pulled shared main at **3a55283**. A second remote check returned the same commit. **ca569b1** was unavailable, and `python -m datavalidation_app.test_barcode_structure_legacy` reported that the module could not be found. Run it after the checkpoint lands. All **41** tests on the current main passed.
+- Replayed the synthetic barcode review job on disposable batch **79282379** using the pinned CodeReader runtime. Expected grouping, the missing and conflicting reads, the corrected complete and derived values, pause/reopen and all four PDFs matched. In document order the PDF page counts were **1, 3, 1, 2**, and the exported pixels matched the TIFF frames in order. Monitor showed **EXPORTED**, unlocked. Source **1001** SQL, MDB and TIFF fingerprints matched.
+- Captured paired standalone export outcomes on that same batch. An injected second-PDF write failure left **DONE**, unlocked, with no published PDFs. An injected status-update failure left **DONE**, unlocked, with four PDFs and their log already saved. Successful retry verified that set, retained its hashes and moved Monitor to **EXPORTED**, unlocked. The replay harness and UTC trace are under ignored `.local/evidence/replay-barcode-export-handoff.py` and `.local/evidence/barcode-export-handoff-79282379.json`.
+- The local inventory still lacks a matched redacted job definition, its ordered TIFFs and expected values/page mapping, and the deployed scheduler/exporter runtime traces. All five scheduler/service registration tables checked were absent from the isolated fixture. For vendor acceptance, obtain the linked registration and a success and failure trace for the same redacted process, covering launch, exit, and SQL status/lock updates. See [EXPORT-DISPATCH.md](EXPORT-DISPATCH.md#evidence-still-required-for-original-runtime-acceptance).
 
 ## Rai to Henri — barcode correction through regrouping and export
 

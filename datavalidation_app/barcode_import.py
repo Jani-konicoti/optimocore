@@ -1,15 +1,10 @@
 """Read CodeReader output and group the local barcode review job."""
 
-import os
 import re
-import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from datavalidation_app.store import WorkflowError
 
-ROOT = Path(__file__).resolve().parents[1]
-READER_SCRIPT = ROOT / 'scripts/Read-CodeReader.ps1'
 BARCODE = re.compile(r'(?:[0-9]{12}|[0-9]{20})')
 
 
@@ -72,30 +67,76 @@ def group_frame_reads(rows, frame_counts):
     return ids, values, locations
 
 
-def recognize_barcode_groups(scans, frame_counts, *, include_locations=False):
-    from PIL import Image
+def read_barcode_frames(scans, frame_counts):
+    from PIL import Image, ImageOps
 
-    if not (ROOT / '.local/runtime/codereader-new/4SERVICE_CodeReader.exe').is_file():
-        raise WorkflowError('Set up the local CodeReader.NEW runtime or import an existing results file.')
-    powershell = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
-    with TemporaryDirectory(prefix='barcode-frames-', dir=ROOT / '.local') as directory:
-        frames = []
+    try:
+        from zxingcpp import BarcodeFormat, TextMode, read_barcodes
+    except ImportError as error:
+        raise WorkflowError('Install zxing-cpp in this Python environment to recognize barcodes, or import saved results.') from error
+
+    # The generic Code39 selector also enables Code32/PZN reinterpretation.
+    formats = (BarcodeFormat.Code39Std, BarcodeFormat.Code128)
+    rows = []
+    for scan, count in zip(scans, frame_counts, strict=True):
         try:
-            for scan, count in zip(scans, frame_counts, strict=True):
-                with Image.open(scan) as source:
-                    for index in range(count):
-                        source.seek(index)
-                        frame = Path(directory) / f'{len(frames):08d}.tif'
-                        source.convert('RGB').save(frame)
-                        frames.append(frame)
-            subprocess.run(
-                [str(powershell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
-                 '-File', str(READER_SCRIPT), '-FrameDirectory', directory],
-                cwd=directory, capture_output=True, check=True, timeout=60 + 10 * len(frames),
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            rows = read_barcode_rows(Path(directory) / '4ServiceBarcodeRecognition.txt', frames)
-            result = group_frame_reads(rows, frame_counts)
-            return result if include_locations else result[:2]
-        except (OSError, EOFError, ValueError, subprocess.SubprocessError) as error:
-            raise WorkflowError('CodeReader could not read the TIFFs. Check the local reader runtime or import saved results.') from error
+            with Image.open(scan) as source:
+                for frame in range(count):
+                    source.seek(frame)
+                    with source.convert('L') as image:
+                        reads = read_barcodes(image, formats=formats, text_mode=TextMode.Plain, try_invert=False)
+                        # Decode both polarities even when the first pass finds a symbol.
+                        with ImageOps.invert(image) as inverted:
+                            reads.extend(read_barcodes(inverted, formats=formats, text_mode=TextMode.Plain,
+                                                       try_invert=False))
+                    # A stable visual order for multiple symbols on the same frame.
+                    reads.sort(key=lambda hit: (hit.position.top_left.y, hit.position.top_left.x, hit.text))
+                    rows.append([hit.text for hit in reads])
+        except (OSError, EOFError, ValueError, RuntimeError) as error:
+            raise WorkflowError(f'Could not recognize barcodes in {scan.name}. Check the TIFF and try again.') from error
+    return rows
+
+
+def recognize_barcode_groups(scans, frame_counts, *, include_locations=False):
+    result = group_frame_reads(read_barcode_frames(scans, frame_counts), frame_counts)
+    return result if include_locations else result[:2]
+
+
+def write_codereader_results(folder):
+    """Produce the first-frame, one-row-per-TIF exchange file."""
+    import locale
+
+    try:
+        scans = sorted((path for path in folder.iterdir()
+                        if path.is_file() and path.suffix.casefold() == '.tif'),
+                       key=lambda path: locale.strxfrm(path.name))
+    except OSError as error:
+        raise WorkflowError('Choose a readable folder containing TIF files.') from error
+    if not scans:
+        return None
+    destination = folder / '4ServiceBarcodeRecognition.txt'
+    rows = read_barcode_frames(scans, [1] * len(scans))
+    lines = ''.join(f'{scan.name}|{"|".join(row)}\r\n' for scan, row in zip(scans, rows, strict=True))
+    try:
+        with destination.open('x', encoding='utf-8', newline='') as stream:
+            stream.write(lines)
+    except FileExistsError as error:
+        raise WorkflowError(f'{destination.name} already exists. Choose a fresh results folder.') from error
+    except OSError as error:
+        raise WorkflowError('Could not save the CodeReader results file.') from error
+    return destination
+
+
+if __name__ == '__main__':
+    from argparse import ArgumentParser
+    import locale
+
+    parser = ArgumentParser(description='Write CodeReader-compatible results for a folder of TIF files.')
+    parser.add_argument('folder', type=Path)
+    args = parser.parse_args()
+    locale.setlocale(locale.LC_COLLATE, '')
+    try:
+        result = write_codereader_results(args.folder)
+    except WorkflowError as error:
+        parser.exit(1, f'{error}\n')
+    print(result if result else 'No TIF files found.')

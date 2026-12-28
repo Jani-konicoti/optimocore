@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from datavalidation_app.barcode_import import read_barcode_groups, read_document_ids, recognize_barcode_groups
 from datavalidation_app.legacy_bridge import bridge
+from datavalidation_app.scan_pages import rotation_key
 from datavalidation_app.store import WorkflowError
 
 CUSTOM_STATUSES = ('To correct', 'In correction', 'Correction interrupted', 'Ready for export')
@@ -254,9 +255,10 @@ class LegacyWorkspace:
         self.require_batch(batch_id)
         return self.request('reorder-pages', position=position, order=order, previous_order=previous_order)['page_order']
 
-    def regroup_pages(self, batch_id, groups, previous_groups):
+    def regroup_pages(self, batch_id, groups, previous_groups, *, document_order=None):
         self.require_batch(batch_id)
-        self.request('regroup-pages', groups=groups, previous_groups=previous_groups)
+        self.request('regroup-pages', groups=groups, previous_groups=previous_groups,
+                     document_order=document_order)
         self.snapshot = self.request('read')
         return self.snapshot['documents']
 
@@ -277,16 +279,35 @@ class LegacyWorkspace:
         self.request('delete-document' if deleted else 'restore-document', position=position, document=document)
         self.snapshot = None
 
+    def page_scan_id(self, path):
+        if self.snapshot is None:
+            self.snapshot = self.request('read')
+        scan_id = next((key for key, source in self.snapshot['scan_paths'].items() if source == path), None)
+        if scan_id is None:
+            raise WorkflowError('Choose a page from the isolated batch.')
+        return scan_id
+
     def save_page_rotation(self, batch_id, position, page, turns, previous):
         self.require_batch(batch_id)
         path, frame = page
-        snapshot = self.snapshot or self.request('read')
-        scan_id = next((key for key, source in snapshot['scan_paths'].items() if source == path), None)
-        if scan_id is None:
-            raise WorkflowError('Choose a page from the isolated batch.')
+        scan_id = self.page_scan_id(path)
         self.request('save-page-rotation', position=position, scan_id=scan_id, frame=frame,
                      turns=turns, previous=previous)
         self.snapshot = None
+
+    def save_sticky_note(self, batch_id, position, page, text, previous, *, document=None):
+        self.require_batch(batch_id)
+        path, frame = page
+        self.request('save-sticky-note', position=position, scan_id=self.page_scan_id(path),
+                     frame=frame, text=text, previous=previous, document=document)
+        self.snapshot['documents'][position - 1]['scan_notes'][rotation_key(*page)] = text
+
+    def delete_sticky_note(self, batch_id, position, page, previous, *, document=None):
+        self.require_batch(batch_id)
+        path, frame = page
+        self.request('delete-sticky-note', position=position, scan_id=self.page_scan_id(path),
+                     frame=frame, previous=previous, document=document)
+        self.snapshot['documents'][position - 1]['scan_notes'].pop(rotation_key(*page), None)
 
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
                 correction_reason=None, setright_drafts=None, selection_version=None):
