@@ -1520,6 +1520,11 @@ class ValidationApp:
         self.draw_reading_ruler()
 
     def focus_scan_preview(self, event):
+        # A note opens a dialog and should return focus to the prior field.
+        x, y = self.preview.canvasx(event.x), self.preview.canvasy(event.y)
+        if any("sticky-note" in self.preview.gettags(item)
+               for item in self.preview.find_overlapping(x, y, x, y)):
+            return
         self.preview.focus_set()
         self.move_reading_ruler(event)
 

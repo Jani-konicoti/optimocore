@@ -1,6 +1,9 @@
 """Verify one review sticky note survives publication without entering the PDF."""
 
 from hashlib import sha256
+import os
+from threading import Thread
+from time import monotonic, sleep
 from pathlib import Path
 from tkinter import Tk
 from unittest.mock import patch
@@ -73,6 +76,68 @@ def delete_note(app, expected, *, cancel=False, stale=False):
     assert handled
 
 
+
+def cancel_native_delete_prompt():
+    """Cancel only this test process's Windows confirmation dialog."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        window = user32.FindWindowW('#32770', 'Delete note')
+        if window:
+            process = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(window, ctypes.byref(process))
+            if process.value == os.getpid():
+                return bool(user32.PostMessageW(window, 0x0111, 2, 0))  # WM_COMMAND, IDCANCEL
+        sleep(0.05)
+    return False
+
+
+def check_marker_cancel_focus(app, expected):
+    """Click a saved marker, cancel deletion, then close with Escape."""
+    root = app.root
+    app.entry.focus_force()
+    root.update()
+    assert root.focus_get() == app.entry
+    bounds = app.preview.bbox("sticky-note")
+    assert bounds is not None
+    x = int((bounds[0] + bounds[2]) / 2 - app.preview.canvasx(0))
+    y = int((bounds[1] + bounds[3]) / 2 - app.preview.canvasy(0))
+    handled = []
+
+    def cancel_delete():
+        dialog = next(child for child in root.winfo_children() if isinstance(child, StickyNoteDialog))
+        try:
+            assert dialog.entry.get('1.0', 'end-1c') == expected
+            cancelled = []
+            worker = Thread(target=lambda: cancelled.append(cancel_native_delete_prompt()), daemon=True)
+            worker.start()
+            dialog.delete_button.invoke()
+            worker.join(timeout=11)
+            assert cancelled == [True], 'Native delete confirmation was not cancelled'
+            assert dialog.winfo_exists()
+            dialog.entry.focus_force()
+            root.update()
+            dialog.entry.event_generate('<Escape>')
+            handled.append(True)
+        finally:
+            if dialog.winfo_exists():
+                dialog.cancel()
+
+    root.after(50, cancel_delete)
+    app.preview.event_generate('<Motion>', x=x, y=y)
+    app.preview.event_generate('<Button-1>', x=x, y=y)
+    root.update()
+    assert handled, 'Saved note marker did not open the editor'
+    assert root.focus_get() == app.entry, (root.focus_get(), app.entry)
+
+
 def exercise():
     source = fingerprint_source()
     workspace = LegacyWorkspace.create(grouped=True)
@@ -98,6 +163,7 @@ def exercise():
         edit_note(app, 'Review note')
         text = 'Check the recipient\nConfirmed against the second scan page.'
         edit_note(app, text, expected='Review note')
+        check_marker_cancel_focus(app, text)
         app.entry.focus_force()
         root.update()
         edit_note(app, '', expected=text, cancel=True)

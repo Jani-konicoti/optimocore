@@ -4,10 +4,11 @@ import json
 import os
 import re
 import tkinter as tk
-from tkinter import simpledialog, ttk
+from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.monitor_counts import count_comparison
 from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.store import WorkflowError
 
@@ -403,6 +404,7 @@ class MonitorPanel(ttk.Frame):
         batch_actions.configure(menu=self.batch_menu)
         for label, command in (
             ('Inspect job', self.inspect_job),
+            ('Compare published counts', self.compare_published_counts),
             ('Status history', self.show_status_history),
             ('Batch history', self.show_batch_history),
             ('Open export log', self.open_export_log),
@@ -529,13 +531,28 @@ class MonitorPanel(ttk.Frame):
         self.explore_button.configure(state=has_selection)
         self.batch_menu.entryconfigure('Open export log', state=has_selection)
         inspection = 'normal' if batch_id and FIXTURE_BATCH_ID.fullmatch(batch_id) else 'disabled'
-        for label in ('Inspect job', 'Status history', 'Batch history'):
+        for label in ('Inspect job', 'Compare published counts', 'Status history', 'Batch history'):
             self.batch_menu.entryconfigure(label, state=inspection)
         batch = self.visible_batches.get(batch_id, {})
         editing = 'normal' if batch.get('priority_available') else 'disabled'
         for label in ('Change priority', 'Change status', 'Assign reviewer', 'Assign site/line'):
             self.batch_menu.entryconfigure(label, state=editing)
         self.batch_menu.entryconfigure('Unlock batch', state='normal' if batch.get('unlock_available') else 'disabled')
+
+    def compare_published_counts(self):
+        batch_id = self._selected_batch_id()
+        if not batch_id or not FIXTURE_BATCH_ID.fullmatch(batch_id):
+            return
+        try:
+            stored, calculated = count_comparison(self.monitor.batch_snapshot(batch_id))
+        except WorkflowError as error:
+            messagebox.showerror('Published counts', str(error), parent=self)
+            return
+        lines = [f'{key.capitalize()}: stored {stored[key]}, published {calculated[key]}'
+                 for key in ('documents', 'pages', 'images')]
+        result = 'Counts match.' if stored == calculated else 'Counts differ. No records were changed.'
+        messagebox.showinfo('Published counts', f'Batch {batch_id}\n\n' + '\n'.join(lines) + '\n\n' + result,
+                            parent=self)
 
     def change_priority(self):
         batch = self.visible_batches.get(self._selected_batch_id(), {})
