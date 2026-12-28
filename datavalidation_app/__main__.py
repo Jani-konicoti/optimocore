@@ -69,8 +69,8 @@ if __name__ == '__main__':
         if args.monitor:
             root = Tk()
             root.title('Optimo Monitor')
-            root.geometry('1120x720')
-            root.minsize(800, 500)
+            root.geometry('1236x662')
+            root.minsize(900, 520)
             panel = MonitorPanel(root)
             panel.pack(fill='both', expand=True)
             panel.refresh()

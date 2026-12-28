@@ -848,7 +848,30 @@ SELECT COUNT(*) OVER() AS total_count,
        COALESCE(CONVERT(nvarchar(255),Supporto),N'') AS support,
        COALESCE(CONVERT(nvarchar(50),Dimensione),N'') AS dimension,
        COALESCE(CONVERT(char(10),InsDate,103) + ' ' + CONVERT(char(5),InsDate,108),N'') AS batch_date,
-       COALESCE(CONVERT(nvarchar(500),Message),N'') AS message$listFields
+       COALESCE(CONVERT(nvarchar(500),Note),N'') AS note_value,
+       COALESCE(CONVERT(nvarchar(500),Message),N'') AS message,
+       COALESCE(CONVERT(nvarchar(255),Tipologia5),N'') AS data_received,
+       COALESCE(CONVERT(nvarchar(255),Tipologia6),N'') AS source,
+       COALESCE(CONVERT(nvarchar(255),LockUser),N'') AS lock_user,
+       COALESCE(CONVERT(nvarchar(255),LockStation),N'') AS lock_station,
+       COALESCE(CONVERT(nvarchar(50),NDocExp),N'') AS documents_exported,
+       COALESCE(CONVERT(nvarchar(50),NPagExp),N'') AS pages_exported,
+       COALESCE(CONVERT(nvarchar(50),NImgExp),N'') AS images_exported,
+       COALESCE(CONVERT(nvarchar(255),InsUser),N'') AS ins_user,
+       COALESCE(CONVERT(nvarchar(255),InsStation),N'') AS ins_station,
+       COALESCE(CONVERT(char(10),ModDate,103) + ' ' + CONVERT(char(5),ModDate,108),N'') AS mod_date,
+       COALESCE(CONVERT(nvarchar(255),ModUser),N'') AS mod_user,
+       COALESCE(CONVERT(nvarchar(255),ModStation),N'') AS mod_station,
+       COALESCE(CONVERT(char(10),ExportDate,103) + ' ' + CONVERT(char(5),ExportDate,108),N'') AS export_date,
+       COALESCE(CONVERT(nvarchar(255),ExportUser),N'') AS export_user,
+       COALESCE(CONVERT(nvarchar(255),ExportStation),N'') AS export_station,
+       COALESCE(CONVERT(nvarchar(255),Path),N'') AS path,
+       COALESCE(CONVERT(nvarchar(50),Inviato),N'') AS sent,
+       COALESCE(CONVERT(nvarchar(50),Convertito),N'') AS converted,
+       COALESCE(CONVERT(nvarchar(500),Tipologia1),N'') AS groupon,
+       COALESCE(CONVERT(nvarchar(500),Tipologia2),N'') AS h3g,
+       COALESCE(CONVERT(nvarchar(500),Tipologia3),N'') AS snam,
+       COALESCE(CONVERT(nvarchar(500),Tipologia4),N'') AS fastweb_nomatch$listFields
 FROM dbo.Batches b
 CROSS APPLY (VALUES (CONVERT(date, CASE WHEN @status=N'EXPORTED' THEN ExportDate ELSE InsDate END))) dates(batch_day)
 WHERE (@status IS NULL OR Status=@status)
@@ -864,7 +887,7 @@ ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,
         if ($export) { return @{batches=@(Read-Rows (New-Command $query $filters))} }
         $page = $Request.page
         $pageSize = $Request.page_size
-        if ($page -isnot [int] -or $page -lt 1 -or $pageSize -isnot [int] -or $pageSize -lt 1 -or $pageSize -gt 100) {
+        if ($page -isnot [int] -or $page -lt 1 -or $pageSize -isnot [int] -or $pageSize -lt 1 -or $pageSize -gt 1000) {
             throw [ArgumentException]::new('Choose a valid Monitor page.')
         }
         $filters.offset = ([long]$page - 1) * $pageSize

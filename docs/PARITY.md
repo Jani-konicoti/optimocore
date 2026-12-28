@@ -14,6 +14,12 @@ This is a partial UI match, not complete 4Service parity. The screenshot identif
 
 Full parity remains open. Application setup editing, production/statistics views, wider archives, bulk actions, direct scanner and image cleanup integration, vendor annotations and automatic exporter scheduling need additional evidence and isolated acceptance. The configured delivery-note replay and barcode TIFF intake replay use synthetic fixture data. They do not establish acceptance against a representative redacted customer job.
 
+## 28 December 2026 - Batches screen and REA follow-up
+
+The latest screenshots were used as the visual source. Batches now has the six visible tabs, eight primary icons (without the extra statistics icon visible in the later executable’s metadata), funnel and search controls, four compact filters, and a horizontally scrollable projection of the configured columns. The Strumenti menu mirrors the screenshot labels; CSV and output-folder actions are wired, while unsupported entries stay disabled. REA source mapping is recorded in [HANDOFF.md](HANDOFF.md#henri--exact-build-monitor-batches-ui-pass).
+
+The running local fixture displayed 469 rows; the first 14 columns and far-right metadata were visually inspected, along with the footer totals. Source batch 1001 was not modified. Python compilation and `git diff --check` passed; no test suite or state-changing batch actions were run. Delete, new-batch and merge icons remain disabled, and Postazioni, Utenti and Produzione are empty tab shells. The supplied screenshots identify 2.4.9.50, while the available executable inspected by REA is 3.4.9.73. Therefore layout coverage is screenshot-based, but unshown screens and behavior remain unverified.
+
 
 Working review: 22 December 2026, starting at `e5175a8` (includes `f085131`).
 This is a workflow map, not a percentage-complete claim. The videos demonstrate

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
@@ -16,15 +17,41 @@ ALL_CLIENTS = 'Tutti i clienti'
 ALL_JOBS = 'Tutti i lavori'
 ALL_SITE_LINES = 'Tutte le sedi / linee'
 PAGE_SIZE = 25
-PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100)
+PAGE_SIZES = (2, 10, PAGE_SIZE, 50, 100, 1000)
 UNASSIGNED = '— Non assegnato —'
+TOOLBAR_ICON_ROOT = Path(__file__).with_name('assets') / 'monitor_toolbar'
 PDF_FILENAME = re.compile(r'document-[0-9]{4,}\.pdf')
 FIXTURE_BATCH_ID = re.compile(r'1001|[1-9][0-9]{7}')
 BATCH_EXPORT_COLUMNS = (
-    ('id', 'Batch ID'), ('name', 'Name'), ('client', 'Client'), ('job', 'Job'),
-    ('sql_status', 'SQL status'), ('documents', 'Documents'), ('pages', 'Pages'), ('images', 'Images'),
-    ('priority', 'Priority'), ('assignee', 'Assigned reviewer'),
-    ('site_line', 'Site / line'),
+    ('client', 'Customer'), ('job', 'Job'), ('name', 'Name'), ('sql_status', 'Status'),
+    ('box', 'Box'), ('support', 'Supporto'), ('dimension', 'Dimensione'),
+    ('batch_date', 'InsDate'), ('note_value', 'Note'), ('message', 'Message'),
+    ('priority', 'Priority'), ('documents', 'NDoc'), ('pages', 'NPag'), ('images', 'NImg'),
+    ('data_received', 'DataRicevimento'), ('source', 'Fonte'), ('lock_user', 'LockUser'),
+    ('lock_station', 'LockStation'), ('documents_exported', 'NDocExp'),
+    ('pages_exported', 'NPagExp'), ('images_exported', 'NImgExp'), ('ins_user', 'InsUser'),
+    ('ins_station', 'InsStation'), ('mod_date', 'ModDate'), ('mod_user', 'ModUser'),
+    ('mod_station', 'ModStation'), ('export_date', 'ExportDate'), ('export_user', 'ExportUser'),
+    ('export_station', 'ExportStation'), ('id', 'IDBatch'), ('path', 'Path'),
+    ('sent', 'Inviato'), ('converted', 'Convertito'), ('groupon', 'Groupon_NumeroCoupon'),
+    ('h3g', 'H3G_Barcode2D'), ('snam', 'Snam_Giustificativi'),
+    ('fastweb_nomatch', 'FastWeb_NOMatch_DocID_Preatt'),
+)
+
+BATCH_GRID_COLUMNS = (
+    ('client', 'Customer', 84), ('job', 'Job', 82), ('name', 'Name', 174), ('status', 'Status', 112),
+    ('box', 'Box', 62), ('support', 'Supporto', 72), ('dimension', 'Dimensione', 82),
+    ('date', 'InsDate', 112), ('note', 'Note', 60), ('message', 'Message', 120),
+    ('priority', 'Priority', 72), ('documents', 'NDoc', 58), ('pages', 'NPag', 58), ('images', 'NImg', 58),
+    ('data_received', 'DataRicevimento', 132), ('source', 'Fonte', 90), ('lock_user', 'LockUser', 110),
+    ('lock_station', 'LockStation', 110), ('documents_exported', 'NDocExp', 72),
+    ('pages_exported', 'NPagExp', 72), ('images_exported', 'NImgExp', 72), ('ins_user', 'InsUser', 110),
+    ('ins_station', 'InsStation', 110), ('mod_date', 'ModDate', 112), ('mod_user', 'ModUser', 110),
+    ('mod_station', 'ModStation', 110), ('export_date', 'ExportDate', 112), ('export_user', 'ExportUser', 110),
+    ('export_station', 'ExportStation', 110), ('id', 'IDBatch', 96), ('path', 'Path', 220),
+    ('sent', 'Inviato', 72), ('converted', 'Convertito', 82), ('groupon', 'Groupon_NumeroCoupon', 180),
+    ('h3g', 'H3G_Barcode2D', 150), ('snam', 'Snam_Giustificativi', 160),
+    ('fastweb_nomatch', 'FastWeb_NOMatch_DocID_Preatt', 210),
 )
 
 
@@ -392,10 +419,16 @@ class MonitorPanel(ttk.Frame):
         self.tabs.pack(fill='both', expand=True)
         self.batches_tab = ttk.Frame(self.tabs, padding=(3, 3))
         self.tabs.add(self.batches_tab, text='Batches')
-        self.sessions_view = SessionsPanel(self.tabs, self.monitor)
-        self.tabs.add(self.sessions_view, text='Sessioni')
+        self.postazioni_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.postazioni_tab, text='Postazioni')
+        self.utenti_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.utenti_tab, text='Utenti')
         self.storici_view = StoriciPanel(self.tabs, self.monitor)
         self.tabs.add(self.storici_view, text='Storici')
+        self.produzione_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.produzione_tab, text='Produzione')
+        self.sessions_view = SessionsPanel(self.tabs, self.monitor)
+        self.tabs.add(self.sessions_view, text='Sessioni')
 
         root = parent.winfo_toplevel()
         menubar = tk.Menu(root)
@@ -420,8 +453,14 @@ class MonitorPanel(ttk.Frame):
             self.batch_menu.add_command(label=label, command=command, state='disabled')
         menubar.add_cascade(label='Batch', menu=self.batch_menu)
         tools_menu = tk.Menu(menubar, tearoff=False)
-        tools_menu.add_command(label='Sessioni', command=self.open_sessions)
-        tools_menu.add_command(label='Storici', command=self.open_storici)
+        tools_menu.add_command(label='Opzioni', state='disabled')
+        tools_menu.add_command(label='Esporta in excel', state='disabled')
+        tools_menu.add_command(label='Esporta in CSV', command=self.export_batch_list)
+        tools_menu.add_command(label='Apri output folder', command=self.open_output_folder)
+        tools_menu.add_command(label='Produttività', state='disabled')
+        tools_menu.add_separator()
+        tools_menu.add_command(label='Importa flussi aggiornamento', state='disabled')
+        tools_menu.add_command(label='Esegui processo', state='disabled')
         menubar.add_cascade(label='Strumenti', menu=tools_menu)
         menubar.add_cascade(label='?', menu=tk.Menu(menubar, tearoff=False))
         root.configure(menu=menubar)
@@ -431,13 +470,32 @@ class MonitorPanel(ttk.Frame):
         toolbar.grid(row=0, column=0, sticky='ew', pady=(0, 3))
         actions = ttk.Frame(toolbar)
         actions.pack(side='left')
-        self.explore_button = ttk.Button(actions, text='Apri', command=self.explore_batch, state='disabled')
-        self.explore_button.pack(side='left', padx=(0, 3))
-        self.batch_export_button = ttk.Button(actions, text='Esporta', command=self.export_batch_list,
-                                              state='disabled')
-        self.batch_export_button.pack(side='left', padx=(0, 3))
-        self.refresh_button = ttk.Button(actions, text='Aggiorna', command=self.refresh)
-        self.refresh_button.pack(side='left', padx=(0, 7))
+        self.toolbar_images = {}
+        toolbar_actions = (
+            ('edit', 'Modifica campi', self.explore_batch, 'disabled'),
+            ('delete', 'Elimina batch', None, 'disabled'),
+            ('new', 'Nuovo batch', None, 'disabled'),
+            ('status', 'Cambia stato', self.change_status, 'disabled'),
+            ('priority', 'Cambia priorità', self.change_priority, 'disabled'),
+            ('export', 'Esporta batch', self.export_batch_list, 'disabled'),
+            ('merge', 'Unisci batch', None, 'disabled'),
+            ('assign', 'Assegna operatore', self.assign_batch, 'disabled'),
+        )
+        self.explore_button = None
+        self.batch_export_button = None
+        self.status_button = None
+        self.priority_button = None
+        self.assign_button = None
+        for icon_name, tooltip, command, state in toolbar_actions:
+            image = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{icon_name}.png'))
+            self.toolbar_images[icon_name] = image
+            button = ttk.Button(actions, image=image, command=command, state=state, width=3)
+            button.pack(side='left', padx=(0, 1))
+            if icon_name == 'edit': self.explore_button = button
+            elif icon_name == 'export': self.batch_export_button = button
+            elif icon_name == 'status': self.status_button = button
+            elif icon_name == 'priority': self.priority_button = button
+            elif icon_name == 'assign': self.assign_button = button
         filters = ttk.Frame(toolbar)
         filters.pack(side='left', fill='x', expand=True)
 
@@ -454,9 +512,8 @@ class MonitorPanel(ttk.Frame):
             ('Stato', self.status_filter), ('Sede', self.site_line_filter),
         )):
             label_column = 3 + column * 2
-            ttk.Label(filters, text=caption).grid(row=0, column=label_column, padx=(2, 2), sticky='w')
-            control.grid(row=0, column=label_column + 1, padx=(0, 4), sticky='ew')
-            filters.columnconfigure(label_column + 1, weight=1)
+            control.grid(row=0, column=column, padx=(2, 4), sticky='ew')
+            filters.columnconfigure(column, weight=1)
             control.bind('<Return>', lambda _: self.refresh())
             if control in (self.status_filter, self.site_line_filter, self.client_filter, self.job_filter):
                 control.bind('<<ComboboxSelected>>', lambda _: self.refresh())
@@ -465,24 +522,24 @@ class MonitorPanel(ttk.Frame):
         self.status_filter.current(0)
         self.site_line_filter.current(0)
 
-        # Kept for compatibility with the filtered export API, outside the reference toolbar.
-        self.batch_search = ttk.Entry(toolbar, width=11)
+        self.batch_search = ttk.Entry(toolbar, width=16)
         self.date_from = ttk.Entry(toolbar, width=12)
         self.date_to = ttk.Entry(toolbar, width=12)
         self.date_label = ttk.Label(toolbar, text='InsDate from')
+        self.search_button = ttk.Button(toolbar, image=self._toolbar_image('search'), command=self.toggle_batch_search,
+                                        width=3)
+        self.search_button.pack(side='right', padx=(1, 0))
+        self.filter_button = ttk.Button(toolbar, image=self._toolbar_image('filter'), command=self.toggle_date_filters,
+                                        width=3)
+        self.filter_button.pack(side='right', padx=(1, 0))
 
         grid = ttk.Frame(self.batches_tab)
         grid.grid(row=1, column=0, sticky='nsew')
-        columns = ('id', 'name', 'client', 'job', 'status', 'documents', 'pages', 'images',
-                   'priority', 'assignee', 'site_line', 'date', 'note', 'box', 'support', 'dimension', 'message')
-        display_columns = ('client', 'job', 'name', 'status', 'box', 'support', 'dimension', 'date', 'note', 'message')
+        columns = tuple(key for key, _, _ in BATCH_GRID_COLUMNS) + ('assignee', 'site_line')
+        display_columns = tuple(key for key, _, _ in BATCH_GRID_COLUMNS)
         self.table = ttk.Treeview(grid, columns=columns, displaycolumns=display_columns,
                                   show='headings', selectmode='extended')
-        for column, label, width in (
-            ('client', 'Customer', 84), ('job', 'Job', 82), ('name', 'Name', 174), ('status', 'Status', 112),
-            ('box', 'Box', 62), ('support', 'Supporto', 72), ('dimension', 'Dimensione', 82),
-            ('date', 'InsDate', 104), ('note', 'Note', 60), ('message', 'Message', 98),
-        ):
+        for column, label, width in BATCH_GRID_COLUMNS:
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=width, stretch=False)
         for column in columns:
@@ -514,11 +571,42 @@ class MonitorPanel(ttk.Frame):
                                         command=lambda: self.refresh(self.page - 1))
         self.page_label = ttk.Label(footer, text='')
         self.page_size_selector = ttk.Combobox(footer, state='readonly', width=5, values=PAGE_SIZES)
-        self.page_size_selector.set('100')
+        self.page_size_selector.set('1000')
         self.page_size_selector.bind('<<ComboboxSelected>>', lambda _: self.refresh())
         self.batches_tab.grid_columnconfigure(0, weight=1)
         self.batches_tab.grid_rowconfigure(1, weight=1)
         self.refresh()
+
+    def _toolbar_image(self, name):
+        if name not in self.toolbar_images:
+            self.toolbar_images[name] = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{name}.png'))
+        return self.toolbar_images[name]
+
+    def toggle_batch_search(self):
+        if self.batch_search.winfo_manager():
+            self.batch_search.pack_forget()
+        else:
+            self.batch_search.pack(side='right', padx=(2, 3))
+            self.batch_search.focus_set()
+        self.refresh()
+
+    def toggle_date_filters(self):
+        if self.date_from.winfo_manager():
+            self.date_label.pack_forget()
+            self.date_from.pack_forget()
+            self.date_to.pack_forget()
+        else:
+            self.date_label.pack(side='right', padx=(3, 1))
+            self.date_to.pack(side='right', padx=(2, 3))
+            self.date_from.pack(side='right', padx=(2, 3))
+        self.refresh()
+
+    def open_output_folder(self):
+        try:
+            OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+            os.startfile(OUTPUT_ROOT, 'open')
+        except OSError as error:
+            self.note.configure(text=f'Could not open output folder: {error}', foreground='#94252f')
 
     def _selected_batch_id(self):
         selection = self.table.selection()
@@ -537,14 +625,17 @@ class MonitorPanel(ttk.Frame):
             text=f'Selezionate {len(selection)} / {self.total_batches} ({size_kb:,} KB)')
 
         batch_id = self._selected_batch_id()
+        batch = self.visible_batches.get(batch_id, {})
         has_selection = 'normal' if batch_id else 'disabled'
         self.explore_button.configure(state=has_selection)
         self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
+        self.status_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
+        self.priority_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
+        self.assign_button.configure(state='normal' if batch.get('priority_available') else 'disabled')
         self.batch_menu.entryconfigure('Apri log export', state=has_selection)
         inspection = 'normal' if batch_id and FIXTURE_BATCH_ID.fullmatch(batch_id) else 'disabled'
         for label in ('Modifica campi', 'Storico stato', 'Storico batch'):
             self.batch_menu.entryconfigure(label, state=inspection)
-        batch = self.visible_batches.get(batch_id, {})
         editing = 'normal' if batch.get('priority_available') else 'disabled'
         for label in ('Cambia priorità', 'Cambia stato', 'Assegna operatore', 'Assegna sede/linea'):
             self.batch_menu.entryconfigure(label, state=editing)
@@ -834,13 +925,12 @@ class MonitorPanel(ttk.Frame):
             self.table.delete(*self.table.get_children())
             self.visible_batches = {str(batch['id']): batch for batch in result['batches']}
             for batch in result['batches']:
+                row = dict(batch)
+                row['date'] = batch.get('batch_date', '')
+                row['status'] = batch.get('sql_status', '')
                 self.table.insert('', 'end', iid=str(batch['id']),
-                                  values=(batch['id'], batch['name'], batch['client'], batch['job'],
-                                          batch['sql_status'], batch.get('documents', ''), batch.get('pages', ''),
-                                          batch.get('images', ''), batch.get('priority', ''),
-                                          batch.get('assignee', ''), batch.get('site_line', ''), batch['batch_date'],
-                                          batch.get('note', ''), batch.get('box', ''), batch.get('support', ''),
-                                          batch.get('dimension', ''), batch.get('message', '')))
+                                  values=tuple(row.get(column, '') for column, _, _ in BATCH_GRID_COLUMNS)
+                                  + (batch.get('assignee', ''), batch.get('site_line', '')))
             retained_selection = [batch_id for batch_id in selected if batch_id in self.visible_batches]
             if retained_selection:
                 self.table.selection_set(retained_selection)
@@ -876,7 +966,7 @@ class MonitorPanel(ttk.Frame):
             if not rows:
                 self.note.configure(text='No batches match the applied filters. Refresh the list.', foreground='#36504a')
                 return
-            columns = (*BATCH_EXPORT_COLUMNS, ('batch_date', self.table.heading('date', 'text')))
+            columns = BATCH_EXPORT_COLUMNS
             headers = [label for _, label in columns]
             records = ([row[key] for key, _ in columns] for row in rows)
             if save_csv(self, 'monitor-batches.csv', headers, records):
