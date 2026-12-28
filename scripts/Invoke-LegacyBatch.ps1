@@ -1712,7 +1712,9 @@ SELECT sys.fn_varbintohexstr(CONVERT(varbinary(max),RowVersion)) FROM dbo.Batche
                         return @{error='That customer changed. Search again to review the new values.'; field_message=$message}
                     }
                 } elseif ($choices.Count -gt 1) {
-                    return @{choices=@($choices | ForEach-Object { @{code=$_.code; description=$_.description; version=$_.version} })}
+                    return @{choices=@($choices | ForEach-Object {
+                        @{code=$_.code; description=$_.description; version=$_.version; details=$_.row}
+                    })}
                 } else {
                     $chosen = $choices[0]
                 }

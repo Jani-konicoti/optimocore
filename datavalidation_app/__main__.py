@@ -33,6 +33,8 @@ if __name__ == '__main__':
                         help='Use standard for OCR_Standard filename|template|result rows.')
     parser.add_argument('--process-name', help='Select the legacy process name. Default: REA Validation.')
     parser.add_argument('--process-id', type=int, help='Set or verify the selected legacy process ID.')
+    parser.add_argument('--classic-review', action='store_true',
+                        help='Use the Italian reference layout in the DataValidation workspace.')
     parser.add_argument('--statuses', nargs=4, metavar=('START', 'ACTIVE', 'PAUSED', 'DONE'),
                         help='SQL status names for a new-workflow fixture batch.')
     args = parser.parse_args()
@@ -80,7 +82,8 @@ if __name__ == '__main__':
             from datavalidation_app.batch_picker import BatchPicker
 
             root = Tk()
-            BatchPicker(root, lambda workspace: open_picked_review(root, workspace)).pack(fill='both', expand=True)
+            BatchPicker(root, lambda workspace: open_picked_review(
+                root, workspace, classic_review=args.classic_review)).pack(fill='both', expand=True)
             root.mainloop()
             raise SystemExit(0)
         if args.export_pdf is not None:
@@ -128,7 +131,8 @@ if __name__ == '__main__':
         parser.exit(1, f'{error}\n')
     root = Tk()
     try:
-        app = ValidationApp(root, workspace, legacy=bool(args.legacy_fixture or importing))
+        app = ValidationApp(root, workspace, legacy=bool(args.legacy_fixture or importing),
+                            classic_review=args.classic_review)
         if importing:
             app.run(app.open_batch)
     except WorkflowError as error:

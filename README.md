@@ -14,6 +14,20 @@ Start with [the handoff](docs/HANDOFF.md), [the local fixture](docs/FIXTURE.md),
 
 ## Standalone DataValidation for Windows
 
+Launch the Italian reference layout on the synthetic correspondence job:
+
+```powershell
+python -m datavalidation_app --legacy-fixture new-customer-review --classic-review
+```
+
+**Inserimento** shows the scrollable fields beside the scan. **Miniature** shows a continuous page grid with red borders at document starts. **Visualizza** controls fit and rotation. **Strumenti** opens **Opzioni**, **Paginazione** and the sticky-note editor. The job picker and TIFF import modes also accept `--classic-review`.
+
+To use the supplied build's toolbar artwork, extract it locally from the indexed `DataValidation.exe`. The script reads the executable's embedded PNG resources and writes the artwork under ignored `.local/runtime/classic-review-icons`.
+
+```powershell
+& "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File scripts/Export-ClassicReviewIcons.ps1
+```
+
 The review window uses **File** for **Open/Resume/Review batch**, **Choose job…**, **Reopen batch**, **Pause batch**, **Complete batch**, **Export PDFs**, and TIFF imports. **Tools** contains **Review preferences…**, **Windows OCR for imports**, **Rerun OCR**, and **Batch correction history**. Actions retain their existing eligibility checks and disabled states. A failed pause or export leaves feedback visible and its retry available when still eligible. These menu locations replace the inline batch/preference buttons described in older notes below; the batch picker and Monitor keep their own controls.
 
 Use **View** to switch between **Scan** and **Thumbnails**, choose **Fit page**, **Fit width** or **Fit height**, zoom, or toggle the **Reading ruler**. The menu follows the selected tab and the toolbar's fit and ruler settings. Manual zoom leaves the three fit choices unchecked until you choose a fit again. Image actions require a loaded scan, and zoom actions disable at their limits.
