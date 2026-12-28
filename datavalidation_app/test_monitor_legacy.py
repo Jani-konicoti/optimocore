@@ -17,6 +17,7 @@ from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import ALL_CLIENTS, ALL_JOBS, ALL_STATUSES, LegacyMonitor, MonitorPanel
 from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.ui import ValidationApp
+from monitor_app.__main__ import open_monitor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,9 +45,13 @@ def exercise():
     print(f'Testing Monitor on isolated batch {batch_id}.', flush=True)
     root = Tk()
     root.withdraw()
+    monitor_root = open_monitor()
+    monitor_root.withdraw()
     try:
         app = ValidationApp(root, workspace, legacy=True)
-        monitor = app.monitor
+        assert not hasattr(app, 'monitor'), 'DataValidation must not embed Monitor'
+        assert monitor_root.title() == 'Optimo Monitor'
+        monitor, = (child for child in monitor_root.winfo_children() if isinstance(child, MonitorPanel))
         monitor.batch_search.insert(0, batch_id)
         view_action(monitor, 'Aggiorna')
         assert monitor.table.set(batch_id, 'status') == 'READY'
@@ -134,6 +139,7 @@ def exercise():
         (ROOT / '.local/evidence/monitor-integration.json').write_text(json.dumps(report, indent=2))
         print(f'PASS: Monitor DONE -> EXPORTED filters, missing log, log viewer, both PDFs; source unchanged. Batch {batch_id}.')
     finally:
+        monitor_root.destroy()
         root.destroy()
 
 

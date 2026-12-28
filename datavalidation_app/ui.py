@@ -20,7 +20,7 @@ from datavalidation_app.review_preferences import (
     IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences,
 )
 from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
-from datavalidation_app.monitor import MonitorPanel, ReviewLoginDialog
+from datavalidation_app.monitor import ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -320,19 +320,10 @@ class ValidationApp:
             style.map("ClassicPending.TCombobox", fieldbackground=[("readonly", classic.PENDING)],
                       selectbackground=[("readonly", classic.PENDING)],
                       selectforeground=[("readonly", "#171717")])
-        parent = root
-        if legacy and not self.classic_review:
-            self.tabs = ttk.Notebook(root)
-            self.tabs.pack(fill="both", expand=True)
-            parent = ttk.Frame(self.tabs)
-            self.tabs.add(parent, text="Data Validation")
-            self.monitor = MonitorPanel(self.tabs)
-            self.tabs.add(self.monitor, text="Monitor")
-            self.tabs.bind("<<NotebookTabChanged>>", self.refresh_monitor)
         frame_style = ("ClassicChrome.TFrame" if self.classic_review
                        else "ReviewChrome.TFrame" if self.stacked_review else "TFrame")
         margin = (2, 1) if self.classic_review else (8, 5) if self.stacked_review else (24, 18)
-        frame = ttk.Frame(parent, padding=margin, style=frame_style)
+        frame = ttk.Frame(root, padding=margin, style=frame_style)
         frame.pack(fill="both", expand=True)
         if self.stacked_review:
             header = ttk.Frame(frame, style=frame_style)
@@ -943,10 +934,6 @@ class ValidationApp:
                 self.review_content.insert(0, self.queue_panel, weight=1)
                 self.review_content.sashpos(0, self.queue_width)
         self.show_thumbnails()
-
-    def refresh_monitor(self, _=None):
-        if self.tabs.select() == str(self.monitor):
-            self.monitor.refresh()
 
     def run(self, action):
         try:

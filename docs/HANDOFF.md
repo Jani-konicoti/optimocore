@@ -1,5 +1,16 @@
 # Team handoff - 28 December 2026
 
+## Ilir - DataValidation and Monitor are separate applications
+
+- Continued shared main **e83ee72**. The recordings show Monitor **2.4.9.50** and DataValidation as separate windows with their own title bars. The replacement now follows that split: operators run `python -m datavalidation_app`, supervisors run `python -m monitor_app`.
+- Removed the Monitor tab from the standard DataValidation window and the `--monitor` option. **Use `python -m monitor_app` wherever an older entry below says `python -m datavalidation_app --monitor`.** The Monitor code stays in `datavalidation_app/monitor*.py` and is shared; `monitor_app` is only the entry point. Monitor does not follow DataValidation live. Use **Aggiorna** to see saved changes.
+- Monitor's status variable and toolbar images now belong to their own window. They previously attached to the first Tk window in the process.
+- `test_monitor_legacy` now drives the two application windows and asserts that DataValidation does not embed Monitor. It passed on **90573646**, and its `--filter-batch 90573646` replay passed.
+- All **45** unit tests passed on the final code. Also passed: classic review (**70177021**), customer review (**67946160**), normal and error export (**59753699/14912425**), page organization (**85417502**), delete/restore (**10067243**), merge (**89382316**), batch picker and Monitor statistics. The tests that fingerprint source **1001** found it unchanged.
+- Customer review failed once on **68312874** (`scan_status` not visible) while three other test programs ran at the same time. It passed alone on the same DataValidation code. The cause was not isolated, so run the window tests one at a time.
+- Started Monitor as its own process beside a DataValidation review window and captured both. The screenshots stay under ignored `.local/screenshots`.
+- Next: Monitor's **Postazioni**, **Utenti** and **Produzione** tabs are still empty. The other Monitor replays (routing, status, assignment, notes) were not rerun for this change.
+
 ## DataValidation Italian reference layout
 
 - Reviewed the supplied Video 1 at **13:02** and **16:00** for Inserimento, **26:00** for Miniature, **33:00** for customer lookup and **39:20** for Opzioni. Videos 2 and 3 supplied Monitor and configured-job context. Original frames and recordings remain in ignored `.local`.

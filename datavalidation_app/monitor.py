@@ -555,7 +555,7 @@ class MonitorPanel(ttk.Frame):
 
         self.client_filter = ttk.Combobox(filters, state='readonly', width=11, values=(ALL_CLIENTS,))
         self.job_filter = ttk.Combobox(filters, state='readonly', width=11, values=(ALL_JOBS,))
-        self.status = tk.StringVar(value=ALL_STATUSES)
+        self.status = tk.StringVar(master=self, value=ALL_STATUSES)
         self.status_filter = ttk.Combobox(filters, textvariable=self.status, state='readonly', width=12,
                                          values=(ALL_STATUSES,))
         self.site_lines = (None, '')
@@ -703,7 +703,7 @@ class MonitorPanel(ttk.Frame):
 
     def _toolbar_image(self, name):
         if name not in self.toolbar_images:
-            image = tk.PhotoImage(file=str(TOOLBAR_ICON_ROOT / f'{name}.png'))
+            image = tk.PhotoImage(master=self, file=str(TOOLBAR_ICON_ROOT / f'{name}.png'))
             self.toolbar_images[name] = image.subsample(2, 2) if image.width() > 20 else image
         return self.toolbar_images[name]
 
