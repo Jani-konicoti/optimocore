@@ -2,7 +2,7 @@
 
 ## Postazioni and classic review check
 
-Monitor now shows fixture batches with a station lock in **Postazioni**. It reads station, reviewer and batch metadata on entry or refresh. The supplied build scopes the original list by profile and application. Vendor context actions and full profile selection are open. **Utenti** and **Produzione** remain empty. [Postazioni trace](MONITOR.md#postazioni).
+Monitor shows fixture batches with a station lock in **Postazioni** and batches with a reviewer lock in **Utenti**. Both lists are read-only and load on entry or refresh using the fixture Monitor account. Vendor context actions and full profile selection are open. **Produzione** has read-only batch detail with stored counts and activity-date filters. Vendor box summaries and phase timing remain open. [Postazioni trace](MONITOR.md#postazioni) · [Utenti trace](MONITOR.md#utenti) · [Produzione trace](MONITOR.md#produzione).
 
 The DataValidation classic workflow covers scan review, thumbnails, page organization and Jet-backed sticky notes. The REA main-form scan identifies distinct vendor freehand and rectangular highlights. Their annotation storage and PDF behavior still need a matching-runtime replay before a replacement is added.
 

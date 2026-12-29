@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rea_stat_[a-f0-9]{12}$')][string]$Username,
     [ValidateSet('allow','user-denied','profile-denied','inactive','expired','site-denied','area-denied','remove')][string]$Mode = 'allow',
-    [ValidatePattern('^[1-9][0-9]{7}$')][string]$SeedBatch
+    [ValidatePattern('^[1-9][0-9]{7}$')][string]$SeedBatch,
+    [ValidateSet('user','profile')][string]$DenyProduction
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
@@ -35,6 +36,14 @@ INSERT dbo.UsersUsersProfilesMatch (IDUser,IDProfile,Validity_To)
 VALUES (@uid,SCOPE_IDENTITY(),CASE WHEN @mode='expired' THEN '20000101' ELSE '20991231' END);
 '@
         $null = $cmd.ExecuteNonQuery()
+        if ($DenyProduction) {
+            $cmd.CommandText = if ($DenyProduction -eq 'user') {
+                "UPDATE dbo.Users SET MonitorProductivity=0 WHERE UserName=@name AND Description=N'Statistics read-only test'"
+            } else {
+                "UPDATE dbo.UserProfiles SET MONITORPRODUCTIVITY=0 WHERE Name=@name AND Description=N'Statistics read-only test'"
+            }
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Expected one disposable permission record.' }
+        }
     }
     if ($SeedBatch) {
         $cmd.Parameters.Clear()

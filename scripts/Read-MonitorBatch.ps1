@@ -44,14 +44,14 @@ FROM dbo.Batches WHERE IDBatch=@id
     return @{batch=$batch; directory=$directory}
 }
 
-function Read-MonitorStations {
+function Read-MonitorBatchLocks([bool]$ByReviewer) {
     $login = Get-ValidationQueueCredentials $null
     $entries = @(Read-Rows (New-Command @'
 SELECT b.IDBatch AS id, b.Name AS name, b.Customer AS client, b.Job AS job,
-       b.Status AS status, b.LockStation AS station, COALESCE(b.LockUser,N'') AS reviewer
+       b.Status AS status, COALESCE(b.LockStation,N'') AS station, COALESCE(b.LockUser,N'') AS reviewer
 FROM dbo.Batches b
 JOIN dbo.Applications a ON a.IDApplication=b.IDApplication AND a.Active=1
-WHERE b.LockStation<>N''
+WHERE ((@byReviewer=1 AND b.LockUser<>N'') OR (@byReviewer=0 AND b.LockStation<>N''))
   AND ((b.IDBatch=N'1001' AND b.IDApplication=2)
        OR (b.Note IN (@clone,@import,@ocrImport) AND b.IDApplication IN (2,TRY_CONVERT(int,b.IDBatch))))
   AND EXISTS (SELECT 1 FROM dbo.Process pr WHERE pr.IDApplication=a.IDApplication)
@@ -69,8 +69,8 @@ WHERE b.LockStation<>N''
             WHERE ap.IDApplication=a.IDApplication AND ap.IDArea=p.IDArea))
         AND (COALESCE(p.Line,N'')=N'' OR p.Line=b.DestLine)
   )
-ORDER BY b.LockStation,b.IDBatch
-'@ @{username=$login.username; password=$login.password; clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker}))
+ORDER BY CASE WHEN @byReviewer=1 THEN b.LockUser ELSE b.LockStation END,b.IDBatch
+'@ @{byReviewer=$ByReviewer; username=$login.username; password=$login.password; clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker}))
     return @{entries=$entries}
 }
 

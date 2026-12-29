@@ -1,5 +1,21 @@
 # Monitor.exe findings
 
+## Produzione
+
+Static REA record `ev_9955c73e145e13e2226f35f0370cd4d86702de88460e34b87e35c3c82b3fd761` covers Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. **Estrai** (`Button3_Click_1`, `0x060004b6`) calls batch detail at IL 189, custom box detail at IL 220 and box summary at IL 417. The raw bundle is ignored at `.local/evidence/monitor-produzione.rea.json`.
+
+- **Counts.** Batch detail (`0x060009f1`, IL 767) selects stored `NDoc`, `NPag` and `NImg` as **Documenti**, **Files** and **Immagini**. The box summary (`0x060009f8`) reads these three counters at IL 3439, 3592 and 3781 while accumulating batches within a box. A count of **Files** here means the stored SQL `NPag` value.
+- **Filters.** `CaricaComboProduzione` (`0x06000454`, IL 171/236/523/651) reads configured statuses, application names, box lines and customers. Batch detail predicates use batch client, job and status, box line, and the linked operation start date (IL 4651). The reconstructed form also has user and phase controls. The traced extraction methods do not read those controls.
+- **Permissions.** `VisualizzaProfilo` (`0x0600040e`, IL 2505) reads `MONITORPRODUCTIVITY`. `AbilitaFunzioni` (`0x0600045b`, IL 3761) applies it to **Strumenti → Produttività altre lavorazioni**. The inspected **Estrai** handler exposes no independent productivity check. The fixture replacement explicitly requires active Monitor and productivity permissions on the account and a current matching profile, with application area and line scope.
+
+The local **Produzione → Estrai** view implements **Dettaglio batch**. It displays one row per supported fixture batch and totals the stored counters separately. Blank filters match all values. Date bounds are inclusive and match batches with at least one non-session operation for that application in the period, so multiple events do not multiply the counts. The fixture uses the batch’s destination line because its Boxes table lacks the vendor fields. Vendor box/custom reports, per-phase durations, profile selection and export remain open. The report reads SQL only.
+
+## Utenti
+
+On supplied Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4` and MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, REA record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` shows `CaricaListaUtenti` (`0x06000456`) resolving active applications for the selected profile area at IL 63. It queries batches with a nonempty `LockUser` at IL 193 and binds the result to the user grid at IL 374. Tab selection (`0x06000451`, IL 456) and refresh (`0x06000470`, IL 2) call the same loader. This is the active batch lock list. The separate `CaricaComboUtenti` supplies people for assignment.
+
+Optimo’s read-only tab puts the reviewer first and sorts by reviewer and batch ID. It shows batch name, status, client, job and station when present. The query shares Postazioni’s fixture account, active job and area/site rules. Entering the tab, **Aggiorna**, or F5 in the grid reloads the list. The original evidence is static. The fixture uses the existing compact grid, with the vendor’s configurable columns and profile picker outside this implementation.
+
 ## Postazioni
 
 Recording 1 shows the **Postazioni** tab beside **Batches** at **41:30–47:30** in Monitor **2.4.9.50**. The sampled frames show the tab label and leave its contents unconfirmed. On supplied Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, REA record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` shows `CaricaListaPostazioni` (`0x06000455`) resolving active applications by profile area at IL 63, loading batches with a nonempty `LockStation` at IL 232, and binding the results at IL 487. Tab selection and **Aggiorna** call that loader through `0x06000451` at IL 368 and `0x06000494` at IL 40.
@@ -43,7 +59,7 @@ Complete selected-type REA record `ev_011969b059c9c216f078bbbeb8737a6c1c4d38e6dd
 
 Right-click a batch row or press **Shift+F10** on a selection. **Visualizza** exposes the published explorer, two histories and any matching local export log/PDFs. **Apri cartella** opens the selected batch’s verified fixture directory. **Strumenti → Apri cartella di output** opens the local PDF root. The context menu shares the existing status, priority, assignment, routing, unlock and refresh handlers. The two search icons open the ID/date dialog with different initial focus. Toolbar CSV still exports all rows matching the applied filters in the current sort order.
 
-Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, custom statistics, publication check and email. Standard Statistiche and Postazioni have bounded read-only replacements. Utenti and Produzione remain tab shells. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
+Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, custom statistics, publication check and email. Standard Statistiche, Postazioni, Utenti and Produzione batch detail have bounded read-only replacements. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
 
 ## Stored document, page and image counts
 

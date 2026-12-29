@@ -1,5 +1,24 @@
 # Team handoff - 28 December 2026
 
+## Henri to Ilir — Utenti and Produzione
+
+- **Utenti** shows batches with a reviewer lock. **Produzione → Estrai** shows stored batch counts and supports client, job, line, status and activity-date filters. Both tabs are read-only. Produzione requires productivity permission on the fixture user and profile. Vendor box summaries, phase timings and export remain open.
+- On the marked Windows SQL/Jet fixture, run `python -m datavalidation_app.test_monitor_stations_legacy` and then `python -m datavalidation_app.test_monitor_production_legacy`. For desktop review, start `python -m monitor_app`. Open a disposable batch in DataValidation and check **Utenti → Aggiorna** before and after Pause. In **Produzione**, run **Estrai** and compare Documenti, Files and Immagini against the stored batch counts. Keep source **1001** intact.
+- Before pushing, reran both fixture checks sequentially on **40659260** and **18394100**, then ran all **45** unit tests. All passed, and source **1001** fingerprints matched.
+- Next, trace DataValidation’s rectangular highlight coordinates, rotation and save/reopen behavior in the supplied build. If verified, add one per-frame rectangle through the existing working-copy and publish path. Check zoom, rotation, pause/reopen and deletion on a disposable TIFF. Verify original PDF annotation behavior separately. [DataValidation trace](DATAVALIDATION.md#classic-review-and-remaining-annotation-controls).
+
+## Monitor Produzione
+
+- Traced **Estrai**, box summary, batch-detail counts and filters, and the productivity menu permission with REA on the pinned Monitor build. [Build identity and anchors](MONITOR.md#produzione).
+- **Produzione → Estrai** loads local batch detail with client, job, line, status, and activity-date filters. It totals stored documents, files and images. The fixture uses destination line, requires productivity permissions on both the user and profile, and excludes session records from the activity-date filter. Vendor box/custom reports, their phase timings and export remain open.
+- Run `python -m datavalidation_app.test_monitor_production_legacy` on the marked fixture. Disposable batch **67866832** passed stored counts, filtering, deduplication, user and profile permission denials, the 900×620 report, and read-only SQL/file fingerprint checks. The initial negative test inherited productivity access. The corrected setup clears each flag explicitly. The lock-view regression passed on **77902888** and all **45** unit tests passed. Source **1001** matched.
+
+## Monitor Utenti
+
+- REA traced the supplied Monitor **3.4.9.73** user grid to active batches with a nonempty `LockUser`. Tab selection and refresh call the same loader. The recorded binary identity, method tokens and IL offsets are in [Monitor findings](MONITOR.md#utenti). The original was inspected statically.
+- **Utenti** lists fixture batches by reviewer and batch ID with the station when present. It shares the read-only Postazioni grid and access rules. Use **Aggiorna** or F5 in the grid to refresh. The original profile picker and configurable grid columns are still open.
+- Run `python -m datavalidation_app.test_monitor_stations_legacy` on the marked fixture. Disposable batch **70086310** verified that user-only locks appear in Utenti, station-only locks appear in Postazioni, and a normal review lock appears in both. Pause and refresh cleared both views. SQL and file fingerprints matched around the reads, and source batch **1001** stayed intact.
+
 ## Henri to Ilir — Monitor Postazioni and DataValidation review trace
 
 - Continued shared main **e734493** with both standalone entry points. Recording 1 at **13:02** shows the original DataValidation review controls. **41:30–47:30** shows the **Postazioni** tab label in Monitor **2.4.9.50**. Its contents come from static REA inspection of the supplied Monitor **3.4.9.73**. Both binary hashes matched the evidence index. The raw bundle is ignored at `.local/evidence/monitor-postazioni-dv.rea.json`. [Monitor evidence](MONITOR.md#postazioni) · [DataValidation evidence](DATAVALIDATION.md#classic-review-and-remaining-annotation-controls).

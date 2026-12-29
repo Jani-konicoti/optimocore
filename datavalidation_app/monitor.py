@@ -110,6 +110,13 @@ class LegacyMonitor:
     def stations(self):
         return self.bridge.request('monitor-stations')['entries']
 
+    def users(self):
+        return self.bridge.request('monitor-users')['entries']
+
+    def production(self, *, client='', job='', line='', status='', date_from='', date_to='', review_login=None):
+        return self.bridge.request('monitor-production', client=client, job=job, line=line, status=status,
+                                   date_from=date_from, date_to=date_to, review_login=review_login)['entries']
+
     def storici(self, date_from='', date_to='', *, username=''):
         return self.bridge.request('monitor-storici', date_from=date_from, date_to=date_to,
                                    username=username)['entries']
@@ -450,15 +457,17 @@ class BatchSearchDialog(simpledialog.Dialog):
         self.result = tuple(entry.get().strip() for entry in self.entries)
 
 
-class StationsPanel(ttk.Frame):
-    columns = (
+class BatchLocksPanel(ttk.Frame):
+    columns_by_station = (
         ('station', 'Postazione', 150), ('reviewer', 'Utente', 126), ('id', 'ID batch', 86),
         ('name', 'Nome', 150), ('status', 'Stato', 104), ('client', 'Cliente', 112), ('job', 'Lavoro', 118),
     )
 
-    def __init__(self, parent, monitor):
+    def __init__(self, parent, load_rows, *, by_user=False):
         super().__init__(parent, padding=5)
-        self.monitor = monitor
+        self.load_rows = load_rows
+        station, user, *batch_columns = self.columns_by_station
+        self.columns = (user, station, *batch_columns) if by_user else self.columns_by_station
         self.refresh_button = ttk.Button(self, text='Aggiorna', command=self.refresh)
         self.refresh_button.pack(anchor='w', pady=(0, 4))
         grid = ttk.Frame(self)
@@ -480,7 +489,7 @@ class StationsPanel(ttk.Frame):
     def refresh(self):
         self.table.delete(*self.table.get_children())
         try:
-            entries = self.monitor.stations()
+            entries = self.load_rows()
         except WorkflowError as error:
             self.note.configure(text=str(error), foreground='#94252f')
             return
@@ -505,18 +514,20 @@ class MonitorPanel(ttk.Frame):
         self.visible_batches = {}
         self.total_batches = 0
         from datavalidation_app.monitor_sessions import SessionsPanel, StoriciPanel
+        from datavalidation_app.monitor_production import ProductionPanel
 
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill='both', expand=True)
         self.batches_tab = ttk.Frame(self.tabs, padding=(3, 3))
         self.tabs.add(self.batches_tab, text='Batches')
-        self.postazioni_tab = StationsPanel(self.tabs, self.monitor)
+        self.postazioni_tab = BatchLocksPanel(self.tabs, self.monitor.stations)
         self.tabs.add(self.postazioni_tab, text='Postazioni')
-        self.utenti_tab = ttk.Frame(self.tabs)
+        self.utenti_tab = BatchLocksPanel(self.tabs, self.monitor.users, by_user=True)
         self.tabs.add(self.utenti_tab, text='Utenti')
+        self.lock_tabs = {str(tab): tab for tab in (self.postazioni_tab, self.utenti_tab)}
         self.storici_view = StoriciPanel(self.tabs, self.monitor)
         self.tabs.add(self.storici_view, text='Storici')
-        self.produzione_tab = ttk.Frame(self.tabs)
+        self.produzione_tab = ProductionPanel(self.tabs, self.monitor.production)
         self.tabs.add(self.produzione_tab, text='Produzione')
         self.sessions_view = SessionsPanel(self.tabs, self.monitor)
         self.tabs.add(self.sessions_view, text='Sessioni')
@@ -1193,17 +1204,21 @@ class MonitorPanel(ttk.Frame):
         self.site_line_filter.current(self.site_lines.index(chosen))
 
     def on_tab_changed(self, _event=None):
-        stations_selected = self.tabs.select() == str(self.postazioni_tab)
-        state = 'disabled' if stations_selected else 'normal'
+        locks = self.lock_tabs.get(self.tabs.select())
+        production_selected = self.tabs.select() == str(self.produzione_tab)
+        state = 'disabled' if locks is not None or production_selected else 'normal'
         self.menubar.entryconfigure('Batch', state=state)
         self.view_menu.entryconfigure('Azzera filtri', state=state)
         self.tools_menu.entryconfigure('Esporta in CSV', state=state)
-        if stations_selected:
-            self.postazioni_tab.refresh()
+        if locks is not None:
+            locks.refresh()
 
     def refresh_current_tab(self):
-        if self.tabs.select() == str(self.postazioni_tab):
-            self.postazioni_tab.refresh()
+        locks = self.lock_tabs.get(self.tabs.select())
+        if locks is not None:
+            locks.refresh()
+        elif self.tabs.select() == str(self.produzione_tab):
+            self.produzione_tab.refresh()
         else:
             self.refresh()
 
