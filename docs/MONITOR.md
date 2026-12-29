@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Postazioni
+
+Recording 1 shows the **Postazioni** tab beside **Batches** at **41:30–47:30** in Monitor **2.4.9.50**. The sampled frames show the tab label and leave its contents unconfirmed. On supplied Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, REA record `ev_1a5bb9feee2f07557d7e33118c607f7b1706649d68b5c82aaa006dfff5b08713` shows `CaricaListaPostazioni` (`0x06000455`) resolving active applications by profile area at IL 63, loading batches with a nonempty `LockStation` at IL 232, and binding the results at IL 487. Tab selection and **Aggiorna** call that loader through `0x06000451` at IL 368 and `0x06000494` at IL 40.
+
+Optimo uses a compact read-only list of station locks with reviewer, batch ID, name, status, client and job. It loads on tab entry and refreshes with **Aggiorna** or F5 in the table. The query uses the configured fixture Monitor account, active dated profiles, application area and site scope. The fixture accepts an application’s direct area as well as its explicit area mappings because disposable job clones carry the direct area. The tab exposes no batch mutations. Vendor grid layout, profile selection and context actions have separate acceptance requirements.
+
 ## Read-only selected-batch statistics
 
 Select one or more supported, unlocked rows in **Batches**, then choose **Statistiche** from the toolbar, **Batch**, or the right-click/Shift+F10 menu. The scrollable, nonmodal window shows only that selection from the current grid page. Empty selection disables the action. Close or Escape dismisses the window. Failures leave feedback on Monitor and do not display partial results as a completed report.
@@ -37,7 +43,7 @@ Complete selected-type REA record `ev_011969b059c9c216f078bbbeb8737a6c1c4d38e6dd
 
 Right-click a batch row or press **Shift+F10** on a selection. **Visualizza** exposes the published explorer, two histories and any matching local export log/PDFs. **Apri cartella** opens the selected batch’s verified fixture directory. **Strumenti → Apri cartella di output** opens the local PDF root. The context menu shares the existing status, priority, assignment, routing, unlock and refresh handlers. The two search icons open the ID/date dialog with different initial focus. Toolbar CSV still exports all rows matching the applied filters in the current sort order.
 
-Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, custom statistics, publication check and email. Standard Statistiche has the bounded read-only replacement described above. Postazioni, Utenti and Produzione remain tab shells. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
+Unsupported entries are visible and disabled. These include vendor layout, rename/delete, Alfresco cancellation, split/merge/duplicate, clipboard transfer, support and labels, job moves, vendor import/export, send-to, custom statistics, publication check and email. Standard Statistiche and Postazioni have bounded read-only replacements. Utenti and Produzione remain tab shells. Original vendor runtime behavior and permissions for these actions still need fixture evidence.
 
 ## Stored document, page and image counts
 

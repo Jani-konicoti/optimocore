@@ -107,6 +107,9 @@ class LegacyMonitor:
         return self.bridge.request('monitor-sessions', date_from=date_from, date_to=date_to,
                                    username=username, line=line)['entries']
 
+    def stations(self):
+        return self.bridge.request('monitor-stations')['entries']
+
     def storici(self, date_from='', date_to='', *, username=''):
         return self.bridge.request('monitor-storici', date_from=date_from, date_to=date_to,
                                    username=username)['entries']
@@ -447,6 +450,45 @@ class BatchSearchDialog(simpledialog.Dialog):
         self.result = tuple(entry.get().strip() for entry in self.entries)
 
 
+class StationsPanel(ttk.Frame):
+    columns = (
+        ('station', 'Postazione', 150), ('reviewer', 'Utente', 126), ('id', 'ID batch', 86),
+        ('name', 'Nome', 150), ('status', 'Stato', 104), ('client', 'Cliente', 112), ('job', 'Lavoro', 118),
+    )
+
+    def __init__(self, parent, monitor):
+        super().__init__(parent, padding=5)
+        self.monitor = monitor
+        self.refresh_button = ttk.Button(self, text='Aggiorna', command=self.refresh)
+        self.refresh_button.pack(anchor='w', pady=(0, 4))
+        grid = ttk.Frame(self)
+        grid.pack(fill='both', expand=True)
+        self.table = ttk.Treeview(grid, columns=[key for key, _, _ in self.columns], show='headings')
+        for key, label, width in self.columns:
+            self.table.heading(key, text=label)
+            self.table.column(key, width=width, minwidth=60)
+        vertical = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
+        horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
+        self.table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        horizontal.pack(side='bottom', fill='x')
+        vertical.pack(side='right', fill='y')
+        self.table.pack(fill='both', expand=True)
+        self.table.bind('<F5>', lambda _: self.refresh())
+        self.note = ttk.Label(self)
+        self.note.pack(anchor='w', pady=(4, 0))
+
+    def refresh(self):
+        self.table.delete(*self.table.get_children())
+        try:
+            entries = self.monitor.stations()
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        for row in entries:
+            self.table.insert('', 'end', iid=str(row['id']), values=[row[key] for key, _, _ in self.columns])
+        self.note.configure(text=f'Batch in uso: {len(entries)}', foreground='')
+
+
 class MonitorPanel(ttk.Frame):
     def __init__(self, parent, monitor=None):
         super().__init__(parent, padding=(2, 2))
@@ -468,7 +510,7 @@ class MonitorPanel(ttk.Frame):
         self.tabs.pack(fill='both', expand=True)
         self.batches_tab = ttk.Frame(self.tabs, padding=(3, 3))
         self.tabs.add(self.batches_tab, text='Batches')
-        self.postazioni_tab = ttk.Frame(self.tabs)
+        self.postazioni_tab = StationsPanel(self.tabs, self.monitor)
         self.tabs.add(self.postazioni_tab, text='Postazioni')
         self.utenti_tab = ttk.Frame(self.tabs)
         self.tabs.add(self.utenti_tab, text='Utenti')
@@ -485,7 +527,7 @@ class MonitorPanel(ttk.Frame):
         file_menu.add_command(label='Esci', command=root.destroy)
         menubar.add_cascade(label='File', menu=file_menu)
         view_menu = tk.Menu(menubar, tearoff=False)
-        view_menu.add_command(label='Aggiorna', command=self.refresh)
+        view_menu.add_command(label='Aggiorna', command=self.refresh_current_tab)
         view_menu.add_command(label='Azzera filtri', command=self.clear_filters)
         menubar.add_cascade(label='Visualizza', menu=view_menu)
         self.batch_menu = tk.Menu(menubar, tearoff=False)
@@ -516,6 +558,9 @@ class MonitorPanel(ttk.Frame):
         menubar.add_cascade(label='?', menu=tk.Menu(menubar, tearoff=False))
         root.configure(menu=menubar)
         self.menubar = menubar
+        self.view_menu = view_menu
+        self.tools_menu = tools_menu
+        self.tabs.bind('<<NotebookTabChanged>>', self.on_tab_changed)
 
         toolbar = ttk.Frame(self.batches_tab)
         toolbar.grid(row=0, column=0, sticky='ew', pady=(0, 3))
@@ -1146,6 +1191,21 @@ class MonitorPanel(ttk.Frame):
         self.site_lines = (None, '', *lines)
         self.site_line_filter.configure(values=(*labels, *lines))
         self.site_line_filter.current(self.site_lines.index(chosen))
+
+    def on_tab_changed(self, _event=None):
+        stations_selected = self.tabs.select() == str(self.postazioni_tab)
+        state = 'disabled' if stations_selected else 'normal'
+        self.menubar.entryconfigure('Batch', state=state)
+        self.view_menu.entryconfigure('Azzera filtri', state=state)
+        self.tools_menu.entryconfigure('Esporta in CSV', state=state)
+        if stations_selected:
+            self.postazioni_tab.refresh()
+
+    def refresh_current_tab(self):
+        if self.tabs.select() == str(self.postazioni_tab):
+            self.postazioni_tab.refresh()
+        else:
+            self.refresh()
 
     def refresh(self, page=1):
         has_next = False

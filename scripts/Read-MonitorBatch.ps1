@@ -44,6 +44,36 @@ FROM dbo.Batches WHERE IDBatch=@id
     return @{batch=$batch; directory=$directory}
 }
 
+function Read-MonitorStations {
+    $login = Get-ValidationQueueCredentials $null
+    $entries = @(Read-Rows (New-Command @'
+SELECT b.IDBatch AS id, b.Name AS name, b.Customer AS client, b.Job AS job,
+       b.Status AS status, b.LockStation AS station, COALESCE(b.LockUser,N'') AS reviewer
+FROM dbo.Batches b
+JOIN dbo.Applications a ON a.IDApplication=b.IDApplication AND a.Active=1
+WHERE b.LockStation<>N''
+  AND ((b.IDBatch=N'1001' AND b.IDApplication=2)
+       OR (b.Note IN (@clone,@import,@ocrImport) AND b.IDApplication IN (2,TRY_CONVERT(int,b.IDBatch))))
+  AND EXISTS (SELECT 1 FROM dbo.Process pr WHERE pr.IDApplication=a.IDApplication)
+  AND EXISTS (
+      SELECT 1 FROM dbo.Users u
+      JOIN dbo.UsersUsersProfilesMatch m ON m.IDUser=u.IDUser
+      JOIN dbo.UserProfiles p ON p.IDUserProfile=m.IDProfile
+      WHERE u.UserName=@username AND u.Active=1 AND p.Active=1
+        AND CONVERT(varbinary(max),u.Password)=CONVERT(varbinary(max),CONVERT(nvarchar(255),@password))
+        AND u.Monitor=1 AND p.Monitor=1
+        AND GETDATE()>=m.Validity_From AND GETDATE()<DATEADD(day,1,m.Validity_To)
+        AND GETDATE()>=p.Validity_From AND GETDATE()<DATEADD(day,1,p.Validity_To)
+        AND (p.IDArea=a.IDArea OR EXISTS (
+            SELECT 1 FROM dbo.AreasApplicationsMatch ap
+            WHERE ap.IDApplication=a.IDApplication AND ap.IDArea=p.IDArea))
+        AND (COALESCE(p.Line,N'')=N'' OR p.Line=b.DestLine)
+  )
+ORDER BY b.LockStation,b.IDBatch
+'@ @{username=$login.username; password=$login.password; clone=$marker; import=$importMarker; ocrImport=$ocrImportMarker}))
+    return @{entries=$entries}
+}
+
 function Read-MonitorSessions($Request) {
     $from = $through = [datetime]::MinValue
     $culture = [Globalization.CultureInfo]::InvariantCulture

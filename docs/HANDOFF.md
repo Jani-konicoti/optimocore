@@ -1,5 +1,14 @@
 # Team handoff - 28 December 2026
 
+## Henri to Ilir — Monitor Postazioni and DataValidation review trace
+
+- Continued shared main **e734493** with both standalone entry points. Recording 1 at **13:02** shows the original DataValidation review controls. **41:30–47:30** shows the **Postazioni** tab label in Monitor **2.4.9.50**. Its contents come from static REA inspection of the supplied Monitor **3.4.9.73**. Both binary hashes matched the evidence index. The raw bundle is ignored at `.local/evidence/monitor-postazioni-dv.rea.json`. [Monitor evidence](MONITOR.md#postazioni) · [DataValidation evidence](DATAVALIDATION.md#classic-review-and-remaining-annotation-controls).
+- **Postazioni** shows locked fixture batches by station and reviewer. It loads on tab entry, refreshes with **Aggiorna** or F5, and uses the configured Monitor account’s active job and site scope. The fixture accepts direct application areas for its cloned jobs. The view provides read-only batch metadata.
+- Run `python -m monitor_app` to open Monitor. Run `python -m datavalidation_app --batch-picker --classic-review` to open DataValidation. To replay the shared fixture workflow, run `python -m datavalidation_app.test_monitor_stations_legacy`. Disposable batch **37069676** appeared while DataValidation held the review lock, stayed visible until refresh after Pause, then cleared. The reads preserved SQL and file fingerprints, including source **1001**.
+- Docker Desktop was stopped at the start, so the initial Monitor runs timed out during the source fingerprint. The isolated SQL container was restarted. Window replays run sequentially after SQL is ready.
+- Sequential Monitor fixture checks passed for routing (**46196299**), status and unpublished-work recovery (**96777537**), reviewer assignment (**65466966**), document note (**65828219**) and shared note (**13487346**). The assignment replay now invokes the current Italian menu label. Classic DataValidation (**29275523**) passed layout, thumbnail navigation, lookup and pause publication. All **45** unit tests, Python compilation, PowerShell parsing and Git whitespace checks passed.
+- Next, trace **Utenti** and confirm how it differs from Postazioni before adding a read-only list. For DataValidation, trace rectangular highlight coordinates and persistence on a disposable TIFF before adding the tool. The original profile picker, vendor annotation sidecars and annotated PDF output still require runtime evidence.
+
 ## Ilir - DataValidation and Monitor are separate applications
 
 - Continued shared main **e83ee72**. The recordings show Monitor **2.4.9.50** and DataValidation as separate windows with their own title bars. The replacement now follows that split: operators run `python -m datavalidation_app`, supervisors run `python -m monitor_app`.

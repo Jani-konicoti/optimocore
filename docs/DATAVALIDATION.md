@@ -1,5 +1,9 @@
 # DataValidation.exe findings
 
+## Classic review and remaining annotation controls
+
+Recording 1 at **13:02** shows the original review form beside the scan and the **Paginazione**, highlighter, note, rectangular highlighter and eraser controls. The replacement classic review connects pagination and sticky notes to the existing SQL/Jet workflow. Fresh selected-type REA work on DataValidation **3.4.9.76**, SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, is retained as `ev_9650ae84c5009411c54dd3de1eeb09daa0745d9a110909e1340d1fe9d30a465f`. `ToolStripPaginazione_Click` (`0x06000362`) opens pagination. The adjacent handlers `0x06000363` through `0x06000366` distinguish freehand highlight, sticky note, erasing a selected annotation and rectangular highlight. Optimo’s existing note editor supports deleting a saved sticky note. Before adding highlights, check original coordinates and save/reopen behavior for one rectangular highlight on a disposable scan. XMP interoperability and vendor PDF output remain open.
+
 ## Sticky notes
 
 **Delete note** is available when editing a saved frame note. It asks for confirmation; Cancel keeps the note and dialog. Deletion uses the same reviewer ownership, SQL review version, document/frame membership and saved-text checks as editing. It removes one `(ScanId, FrameIndex)` row from the working Jet database, using the previous text in the DELETE predicate. Pause or Complete publishes the change. Deleting the last note leaves an empty note table; it does not remove another frame's note or modify TIFF pixels. Completed batch notes remain read-only.

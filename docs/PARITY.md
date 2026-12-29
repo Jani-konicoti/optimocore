@@ -1,5 +1,11 @@
 # 4Service compatibility milestones
 
+## Postazioni and classic review check
+
+Monitor now shows fixture batches with a station lock in **Postazioni**. It reads station, reviewer and batch metadata on entry or refresh. The supplied build scopes the original list by profile and application. Vendor context actions and full profile selection are open. **Utenti** and **Produzione** remain empty. [Postazioni trace](MONITOR.md#postazioni).
+
+The DataValidation classic workflow covers scan review, thumbnails, page organization and Jet-backed sticky notes. The REA main-form scan identifies distinct vendor freehand and rectangular highlights. Their annotation storage and PDF behavior still need a matching-runtime replay before a replacement is added.
+
 ## Read-only Statistiche checkpoint
 
 Monitor now reports published statistics for selected unlocked fixture batches, with per-job/site statistics authorization, stale-selection checks, file/frame counts and saved review-field states. The original selected-batch form also writes SQL counts and `ImageCount.txt`; this replacement deliberately reads without those side effects. Original count writeback, DATA.4DB and custom statistics remain unimplemented. [Exact-build trace and counting definitions](MONITOR.md#read-only-selected-batch-statistics).
