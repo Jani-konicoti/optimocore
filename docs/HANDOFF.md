@@ -1,5 +1,13 @@
 # Team handoff - 29 December 2026
 
+## Rai to Henri — compact Apri Batch picker
+
+- Continued main **777290a** and used Video 1 at **14:47** as the visual reference. **Apri Batch** opens at **900×620** with **Lavorazioni**, a compact **Batches** grid, and **Aggiorna (F5)**, **Scelta automatica**, **Apri/Riprendi (INVIO)** and **Annulla (ESC)**. The fixture keeps **Profilo** and **Cambia operatore…** in a narrow top row. The batch ID is at the right edge of the scrollable grid. The picker and Monitor share the existing grid rules.
+- Verified Docker Desktop and `optimocore-rea-sql`, then extracted **26** classic toolbar images from the indexed executable. Ran `test_highlight_legacy` (**96078005**), `test_sticky_note_legacy` (**27293713**), and `test_classic_review_legacy` (**18964413**) sequentially. The highlight export comparison matched clean source scans.
+- In classic DataValidation, drew a rectangle on disposable **68108341**, rotated and zoomed, paused, resumed, erased it, and paused again. In the native picker at **900×620**, selected the correspondence job, refreshed with F5, resumed a paused batch with Enter, checked its clean preview, then paused and closed it. Escape closed the picker.
+- `test_batch_picker_legacy` passed at **900×620** and **880×410**, including profile/sign-in, manual and automatic acquisition, stale selection, resume, and source **1001** integrity. Final ready and interrupted batches were **27397637** and **92546603**. The shared-grid regression `test_monitor_site_filter_legacy` passed on **34098449** and four companion batches. All **45** unit tests, compilation and Git whitespace checks passed. The published data for **68108341** had no remaining rectangle and the batch was paused.
+- Next, use a disposable grouped TIFF to move a highlighted frame across documents. Check its scan/frame key and coverage after move, pause/reopen, and export. Keep **1001** intact. A customer exporter or an annotated sample PDF is still needed to check the deployed export behavior. The omission of **95664315** from Produzione is still open.
+
 ## Ilir - rectangular highlights in DataValidation
 
 - Continued shared main **13a04de**. The first replay failed because Docker Desktop was stopped. After starting it and the `optimocore-rea-sql` container, `test_monitor_stations_legacy` (**63914122**) and `test_monitor_production_legacy` (**81870062**) passed.

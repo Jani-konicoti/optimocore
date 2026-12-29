@@ -52,10 +52,17 @@ def exercise():
         try:
             picker = BatchPicker(root, lambda workspace: opened.append(open_picked_review(root, workspace)))
             picker.pack(fill='both', expand=True)
-            root.geometry('880x410')
-            root.update()
-            assert picker.jobs.winfo_viewable() and picker.batches.winfo_viewable()
-            assert picker.open_button.winfo_rootx() + picker.open_button.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+            for width, height in ((900, 620), (880, 410)):
+                root.geometry(f'{width}x{height}')
+                root.update()
+                assert root.title() == 'Apri Batch'
+                assert picker.batches.heading('name', 'text') == 'Nome'
+                assert picker.jobs.winfo_rootx() < picker.batches.winfo_rootx()
+                for widget in (picker.jobs, picker.batches, picker.profile, picker.sign_in_button,
+                               picker.refresh_button, picker.next_button, picker.open_button, picker.close_button):
+                    assert widget.winfo_viewable()
+                    assert widget.winfo_rootx() + widget.winfo_width() <= root.winfo_rootx() + width
+                    assert widget.winfo_rooty() + widget.winfo_height() <= root.winfo_rooty() + height
             assert not picker.batches.get_children() and picker.open_button.instate(('disabled',))
             assert picker.profile_ids[picker.profile.get()] in {profile['id'] for profile in LegacyWorkspace.review_profiles()}
             assert LegacyWorkspace.review_queue(2_147_483_647) == []
@@ -79,7 +86,7 @@ def exercise():
             assert fingerprint(ids, ROOT / '.local/documents/1001') == before
             picker.batches.selection_set(ready_id)
             root.update()
-            assert picker.open_button.cget('text') == 'Open batch'
+            assert picker.open_button.cget('text') == 'Apri (INVIO)'
             picker.open_button.invoke()
             first, = opened
             assert first.active and first.batch_id == ready.batch_id and first.position == 1
@@ -100,7 +107,7 @@ def exercise():
             assert ready_id not in picker.batches.get_children()
             picker.batches.selection_set(interrupted_id)
             root.update()
-            assert picker.open_button.cget('text') == 'Resume batch'
+            assert picker.open_button.cget('text') == 'Riprendi (INVIO)'
             picker.open_button.invoke()
             assert len(opened) == 2
             app = opened[-1]
