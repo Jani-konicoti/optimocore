@@ -99,7 +99,7 @@ def exercise():
             with patch.object(panel.batch_context, 'tk_popup') as popup:
                 panel.table.event_generate('<Button-3>', x=x + width // 2, y=y + 3)
                 assert panel.table.selection() == (ids[0],)
-                edge = next(rule for rule in panel.grid_rule_widgets if rule.winfo_width() == 1)
+                edge = next(rule for rule in panel.grid_rules.widgets if rule.winfo_width() == 1)
                 edge.event_generate('<Button-3>', x=0, y=3)
                 panel.table.focus_force()
                 root.update()

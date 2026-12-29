@@ -11,6 +11,7 @@ from tkinter.scrolledtext import ScrolledText
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.pdf_export import OUTPUT_ROOT
 from datavalidation_app.store import WorkflowError
+from datavalidation_app.table_rules import TableRules
 
 ALL_STATUSES = 'Tutti gli stati'
 ALL_CLIENTS = 'Tutti i clienti'
@@ -648,8 +649,6 @@ class MonitorPanel(ttk.Frame):
         display_columns = tuple(key for key, _, _ in BATCH_GRID_COLUMNS)
         self.table = ttk.Treeview(grid, columns=columns, displaycolumns=display_columns,
                                   show='headings', selectmode='extended')
-        self.grid_rule_widgets = []
-        self.grid_rule_geometry = []
         for column, label, width in BATCH_GRID_COLUMNS:
             self.table.heading(column, text=label)
             self.table.column(column, width=width, minwidth=width, stretch=False)
@@ -657,17 +656,14 @@ class MonitorPanel(ttk.Frame):
             if column not in display_columns:
                 self.table.column(column, width=0, minwidth=0, stretch=False)
         self.table.heading('id', text='IDBatch', command=self.toggle_batch_sort)
-        horizontal = ttk.Scrollbar(grid, orient='horizontal')
-        self._horizontal_scrollbar = horizontal
-        horizontal.configure(command=self._scroll_table_x)
-        self.table.configure(xscrollcommand=self._set_table_xscroll)
+        horizontal = ttk.Scrollbar(grid, orient='horizontal', command=self.table.xview)
+        self.table.configure(xscrollcommand=horizontal.set)
         horizontal.pack(side='bottom', fill='x')
         self.table.pack(side='left', fill='both', expand=True)
-        scrollbar = ttk.Scrollbar(grid, orient='vertical')
-        self._vertical_scrollbar = scrollbar
-        scrollbar.configure(command=self._scroll_table_y)
+        scrollbar = ttk.Scrollbar(grid, orient='vertical', command=self.table.yview)
         scrollbar.pack(side='right', fill='y')
-        self.table.configure(yscrollcommand=self._set_table_yscroll)
+        self.table.configure(yscrollcommand=scrollbar.set)
+        self.grid_rules = TableRules(self.table, display_columns, self.post_batch_context)
         self.table.bind('<<TreeviewSelect>>', lambda _: self.update_selection())
         self.table.bind('<Double-1>', lambda _: self.explore_batch())
         self.table.bind('<Return>', lambda _: self.explore_batch())
@@ -676,8 +672,6 @@ class MonitorPanel(ttk.Frame):
         self.table.bind('<Shift-F10>', self.post_batch_context)
         self.table.bind('<Menu>', self.post_batch_context)
         self.table.bind('<F5>', lambda _: self.refresh())
-        self.table.bind('<Configure>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
-        self.table.bind('<Expose>', lambda _: self.after_idle(self._draw_grid_rules), add='+')
 
         footer = ttk.Frame(self.batches_tab, relief='sunken', padding=(5, 2))
         footer.grid(row=2, column=0, sticky='ew', pady=(2, 0))
@@ -698,64 +692,6 @@ class MonitorPanel(ttk.Frame):
         self.batches_tab.grid_columnconfigure(0, weight=1)
         self.batches_tab.grid_rowconfigure(1, weight=1)
         self.refresh()
-
-    def _scroll_table_x(self, *args):
-        self.table.xview(*args)
-        self.after_idle(self._draw_grid_rules)
-
-    def _scroll_table_y(self, *args):
-        self.table.yview(*args)
-        self.after_idle(self._draw_grid_rules)
-
-    def _set_table_xscroll(self, *args):
-        self._horizontal_scrollbar.set(*args)
-        self.after_idle(self._draw_grid_rules)
-
-    def _set_table_yscroll(self, *args):
-        self._vertical_scrollbar.set(*args)
-        self.after_idle(self._draw_grid_rules)
-
-    def _grid_rule_click(self, event):
-        x = event.x_root - self.table.winfo_rootx()
-        y = event.y_root - self.table.winfo_rooty()
-        sequence = '<ButtonRelease-1>' if event.type == tk.EventType.ButtonRelease else '<Button-1>'
-        self.table.event_generate(sequence, x=x, y=y, state=event.state)
-
-    def _draw_grid_rules(self):
-        if not self.winfo_exists() or not self.table.winfo_exists():
-            return
-        table = self.table
-        width, height = table.winfo_width(), table.winfo_height()
-        left, top = table.winfo_x(), table.winfo_y()
-        rows = dict.fromkeys(table.identify_row(y) for y in range(height))
-        geometry = []
-        for item in rows:
-            if not item:
-                continue
-            for column, _, _ in BATCH_GRID_COLUMNS:
-                box = table.bbox(item, column)
-                if not box:
-                    continue
-                x, y, cell_width, cell_height = box
-                right, bottom = x + cell_width, y + cell_height
-                start, end = max(x, 0), min(right, width)
-                if start < end and 0 < bottom <= height:
-                    geometry.append((left + start, top + bottom - 1, end - start, 1))
-                if y < height and 0 < right <= width:
-                    geometry.append((left + right - 1, top + y, 1, min(cell_height, height - y)))
-        if geometry == self.grid_rule_geometry:
-            return
-        self.grid_rule_geometry = geometry
-        for rule in self.grid_rule_widgets:
-            rule.destroy()
-        self.grid_rule_widgets.clear()
-        for x, y, width, height in geometry:
-            rule = tk.Frame(table.master, background='#b7b7b7', takefocus=0, borderwidth=0, highlightthickness=0)
-            rule.place(x=x, y=y, width=width, height=height)
-            rule.bind('<Button-1>', self._grid_rule_click)
-            rule.bind('<ButtonRelease-1>', self._grid_rule_click)
-            rule.bind('<Button-3>', self.post_batch_context)
-            self.grid_rule_widgets.append(rule)
 
     def _toolbar_image(self, name):
         if name not in self.toolbar_images:
@@ -1263,7 +1199,7 @@ class MonitorPanel(ttk.Frame):
             retained_selection = [batch_id for batch_id in selected if batch_id in self.visible_batches]
             if retained_selection:
                 self.table.selection_set(retained_selection)
-            self.after_idle(self._draw_grid_rules)
+            self.grid_rules.schedule()
             self.note.configure(text='', foreground='#36504a')
         except WorkflowError as error:
             # Clear stale rows on failure rather than presenting old state as current.
