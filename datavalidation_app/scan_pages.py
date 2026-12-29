@@ -5,9 +5,9 @@ from pathlib import Path
 from datavalidation_app.store import WorkflowError
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageChops
 except ImportError:
-    Image = None
+    Image = ImageChops = None
 
 
 def order_pages(pages, order):
@@ -27,6 +27,14 @@ def rotate_image(image, turns):
         return image
     transpose = (Image.Transpose.ROTATE_270, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_90)
     return image.transpose(transpose[turns - 1])
+
+
+def highlight_image(image, box):
+    """Tint a box yellow while keeping dark scan content readable, as the original viewer does."""
+    image = image.convert('RGB')
+    area = image.crop(box)
+    image.paste(ImageChops.multiply(area, Image.new('RGB', area.size, 'yellow')), box)
+    return image
 
 
 def document_scan_pages(record, *, paths=None):

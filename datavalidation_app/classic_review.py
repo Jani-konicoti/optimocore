@@ -30,6 +30,8 @@ LABELS = {
     'Windows OCR for imports': 'OCR Windows per importazione',
     'Organize pages…': 'Paginazione…',
     'Sticky note…': 'Nota…',
+    'Rectangular highlight': 'Evidenziatore rettangolare',
+    'Erase highlight': 'Cancella evidenziazione',
     'Rerun OCR': 'Ripeti OCR',
     'Batch correction history': 'Storico correzioni batch',
     'Scan': 'Inserimento',

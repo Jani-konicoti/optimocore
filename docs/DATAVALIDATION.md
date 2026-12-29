@@ -2,7 +2,25 @@
 
 ## Classic review and remaining annotation controls
 
-Recording 1 at **13:02** shows the original review form beside the scan and the **Paginazione**, highlighter, note, rectangular highlighter and eraser controls. The replacement classic review connects pagination and sticky notes to the existing SQL/Jet workflow. Fresh selected-type REA work on DataValidation **3.4.9.76**, SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, is retained as `ev_9650ae84c5009411c54dd3de1eeb09daa0745d9a110909e1340d1fe9d30a465f`. `ToolStripPaginazione_Click` (`0x06000362`) opens pagination. The adjacent handlers `0x06000363` through `0x06000366` distinguish freehand highlight, sticky note, erasing a selected annotation and rectangular highlight. Optimo’s existing note editor supports deleting a saved sticky note. Before adding highlights, check original coordinates and save/reopen behavior for one rectangular highlight on a disposable scan. XMP interoperability and vendor PDF output remain open.
+Recording 1 at **13:02** shows the original review form beside the scan and the **Paginazione**, highlighter, note, rectangular highlighter and eraser controls. The replacement classic review connects pagination and sticky notes to the existing SQL/Jet workflow. Fresh selected-type REA work on DataValidation **3.4.9.76**, SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`, is retained as `ev_9650ae84c5009411c54dd3de1eeb09daa0745d9a110909e1340d1fe9d30a465f`. `ToolStripPaginazione_Click` (`0x06000362`) opens pagination. The adjacent handlers `0x06000363` through `0x06000366` distinguish freehand highlight, sticky note, erasing a selected annotation and rectangular highlight. Optimo’s existing note editor supports deleting a saved sticky note. [Rectangular highlights](#rectangular-highlights) are traced and available. Freehand highlights, XMP interoperability and vendor PDF output remain open.
+
+## Rectangular highlights
+
+In Optimo, **Tools → Rectangular highlight** (**Evidenziatore rettangolare**) starts drawing on the current TIFF frame. Drag a rectangle on the scan; Escape or a second click cancels. Each frame holds one rectangle, and drawing again replaces it. **Erase highlight** (**Cancella evidenziazione**) removes it. The box is stored in `StandaloneScanHighlight` in the working Jet copy as unrotated source pixel edges by `(ScanId, FrameIndex)`. The reviewer lock, document/frame membership and previous-value checks match sticky notes. Pause or Complete publishes it. TIFFs and exported PDFs are unchanged. Run `python -m datavalidation_app.test_highlight_legacy`.
+
+### Original trace
+
+Static REA records cover DataValidation **3.4.9.76** (SHA-256 and MVID above, `ev_c093a2a4c48a98c068acefe1682415ef372a505f5e42c847e3a6d97af2694f67`) and GdPicture.NET.9 **9.4.0.3** (SHA-256 `1436847b85565268bda4598e7ed86e1b2eff5aac5df394597cc9ac10f6883657`, MVID `d09c19b3-8636-4a40-9673-cdac582040a7`, `ev_70fbd57e4113bc14e275495f69416a9c03198e4f786ea8d9918fbcc9c9b1b0dd`). Raw records are in ignored `.local/evidence/highlight-2026-12-29`.
+
+- **Draw and save.** `ToolStripButtonHighlightRectangle_Click` (`0x06000366`, IL 91/250) starts the viewer's interactive yellow rectangle. `AnnotaionAdded` (`0x06000367`, IL 23) saves all annotations to the image name plus `.xmp`. The original does not limit the number of rectangles; one per frame is this slice's limit.
+- **Coordinates.** `AddRectangleHighlighterAnnot` (`0x06000b23`) passes `Left + Width/2` and `Top + Height/2` to the annotation layer. The library describes Left and Top as the middle of the bounding box, and all four values as inches. The XMP serializer (`0x0600009c`) has `PageNo`, `Left`, `Top`, `Width` and `CanvasRotation` names. Converting Optimo's pixels to this form needs the frame's horizontal and vertical DPI.
+- **Rotation.** `RotateImage` (`0x06000305`) calls `RotateAnnotations` at IL 1183 and saves XMP at IL 836/1250. `RotateAnnotations` (`0x060019b8`) accepts 90, 180 or 270 and adds the angle to `CanvasRotation`; its write is not to Left or Top. It loops over every loaded annotation. Whether that also turns highlights on other pages of a multipage TIFF needs a runtime check. Optimo keeps the box fixed on the source pixels and turns it with the frame.
+- **Appearance.** `Render` (`0x06000d83`, IL 869) sets the raster operation to 9, a bitwise AND, so dark text stays readable. Optimo multiplies with pure yellow, which gives the same pixels.
+- **Erase.** `0x06000365` deletes the selected annotation and saves the sidecar, without a confirmation call in the traced path.
+
+### Original PDF output
+
+Checked separately, statically. Among the supplied non-GdPicture binaries only `DataValidation.exe`, `Monitor.exe` and `ImageHighlighter.exe` contain an `.xmp` string or the XMP annotation calls. None of the supplied non-GdPicture binaries references GdPicture's `BurnAnnotationsToPage`, `SaveAnnotationsToPage` or `SaveDocumentToPDF`. The supplied build therefore shows no path that puts highlights in a PDF. The customer exporters seen in recording 3 are not in the supplied files, so whether delivered PDFs contain highlights is unknown.
 
 ## Sticky notes
 

@@ -1,3 +1,16 @@
+# Team handoff - 29 December 2026
+
+## Ilir - rectangular highlights in DataValidation
+
+- Continued shared main **13a04de**. The first replay failed because Docker Desktop was stopped. After starting it and the `optimocore-rea-sql` container, `test_monitor_stations_legacy` (**63914122**) and `test_monitor_production_legacy` (**81870062**) passed.
+- Checked both Monitor tabs in the running app. Disposable **66365957** appeared in **Utenti** while DataValidation held it and cleared after Pause and **Aggiorna** (20 to 19 batches). **Produzione → Estrai** returned 247 batches, and all three counts matched the batch grid for each. The grid lists one more, old fixture batch **95664315**; why Produzione leaves it out was not traced.
+- Traced rectangular highlights with REA, then added **Rectangular highlight** and **Erase highlight** to Tools and the classic toolbar: one rectangle per TIFF frame, saved in the working copy and published on Pause or Complete. [Evidence, storage and PDF findings](DATAVALIDATION.md#rectangular-highlights).
+- `python -m datavalidation_app.test_highlight_legacy` passed on **89901724**. It drags on the canvas at fit and zoom, turns the preview through 90, 180 and 270 degrees, draws while rotated, cancels with Escape, and rejects stale, malformed, wrong-document and wrong-frame boxes. It pauses, reopens, erases one frame while another keeps its box, reopens again, completes and exports. PDFs matched the clean scans, and the TIFF hash and source **1001** were unchanged.
+- Also passed: sticky notes (**61909494**), saved rotation (**54428071**), page organization (**46811030**), classic review (**47403565**), customer review (**79899532**), all **45** unit tests, Python compilation and PowerShell parsing. Reviewed the classic toolbar and a drawn highlight at **900×620** and **1330×740**.
+- For the original highlight and eraser icons, rerun `scripts/Export-ClassicReviewIcons.ps1` with the README command.
+- Not covered: moving a highlighted frame to another document (it uses the same scan/frame key as sticky notes), several rectangles per frame, freehand highlights, showing highlights in Monitor or thumbnails, XMP import/export, and the original viewer at runtime.
+- Next: restyle the batch picker to match the compact Italian job and batch window in Video 1 at about **14:47**. It is the largest remaining visual difference. For PDF highlights, obtain a deployed customer exporter or one annotated original PDF first.
+
 # Team handoff - 28 December 2026
 
 ## Henri to Ilir — Utenti and Produzione

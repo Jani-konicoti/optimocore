@@ -89,6 +89,8 @@ Use **Tools → Unresolved documents…** to see which documents still need revi
 
 Use **Tools → Sticky note…** to save a review note for the current TIFF frame. Open a saved note and choose **Delete note**, then confirm, to remove only that frame's note. Cancel keeps it. Pause or Complete publishes saved notes and deletions with the batch. Click the **Sticky note** marker to read it after reopen. PDFs keep the source page images while notes stay in batch review.
 
+Use **Tools → Rectangular highlight** and drag on the scan to mark one yellow area per TIFF frame. Drawing again replaces it, **Escape** cancels, and **Erase highlight** removes it. The highlight follows zoom and rotation. Pause or complete to publish it. Scans and exported PDFs stay unmarked. Run `python -m datavalidation_app.test_highlight_legacy`.
+
 To write a CodeReader-format results file for another workflow, run `python -m datavalidation_app.barcode_import <folder>` in a folder without an existing results file. It reads the first frame of each top-level `.tif` file and writes `4ServiceBarcodeRecognition.txt`.
 
 Run `python -m datavalidation_app --legacy-fixture new-fields` to try a synthetic job with a **Document type** dropdown and a shared **Batch date** in `DD/MM/YYYY` format. Confirm a type for each document and the date once for the batch. Pause to publish your confirmed values, then reopen the printed batch ID with `--legacy-fixture`. Run `python -m datavalidation_app.test_job_fields` to verify the workflow on a fresh isolated batch.

@@ -11,6 +11,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 . (Join-Path $PSScriptRoot 'ScanRotations.ps1')
 . (Join-Path $PSScriptRoot 'ScanNotes.ps1')
+. (Join-Path $PSScriptRoot 'ScanHighlights.ps1')
 . (Join-Path $PSScriptRoot 'MonitorPriority.ps1')
 . (Join-Path $PSScriptRoot 'MonitorField.ps1')
 . (Join-Path $PSScriptRoot 'MonitorUnlock.ps1')
@@ -1231,6 +1232,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
     $pageOrders = Read-PageOrders $data
     $rotations = @(Read-ScanRotations $data)
     $scanNotes = @(Read-ScanNotes $data)
+    $scanHighlights = @(Read-ScanHighlights $data)
     $scanPaths = @{}
     if ($imported) {
         for ($scanId=1; $scanId -le $initialDocuments; $scanId++) {
@@ -1373,6 +1375,7 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
           images=$images; scan_ids=$scanIds; fields=$items; page_order=$order; page_group=$group; pages=$pages;
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group); barcode_locations=$barcodeHits;
           scan_notes=(Get-DocumentScanNotes $scanNotes $scanPaths $images $group);
+          scan_highlights=(Get-DocumentScanHighlights $scanHighlights $scanPaths $images $group);
           ocr_outcome=$ocrOutcome; ocr_image=$scanPaths[[string]$documentId]; ocr_locations=$ocrLocations[[string]$documentId]}
     })
     $referenceErrors = @($rows | Where-Object {
@@ -1439,12 +1442,13 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
             } finally { $jet.Dispose() }
             return @{}
         }
-        { $_ -in 'save-page-rotation','save-sticky-note','delete-sticky-note' } {
+        { $_ -in 'save-page-rotation','save-sticky-note','delete-sticky-note','save-highlight' } {
             $document = $positionDocument
             $stickyNote = $_ -in 'save-sticky-note','delete-sticky-note'
-            if ($stickyNote -and $null -ne $Request.document -and
+            if (($stickyNote -or $_ -eq 'save-highlight') -and $null -ne $Request.document -and
                 (-not $document -or $Request.document -isnot [int] -or $document.document -ne $Request.document)) {
-                throw [ArgumentException]::new('This document changed. Reopen the sticky note before editing it.')
+                throw [ArgumentException]::new($(if ($stickyNote) { 'This document changed. Reopen the sticky note before editing it.' }
+                    else { 'This document changed. Refresh the batch before editing the highlight.' }))
             }
             $scanId = [string]$Request.scan_id
             $frame = $Request.frame
@@ -1460,6 +1464,8 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                 if ($frame -ge $scan.GetFrameCount([Drawing.Imaging.FrameDimension]::Page)) {
                     throw [ArgumentException]::new('Choose an existing TIFF frame.')
                 }
+                $null = $scan.SelectActiveFrame([Drawing.Imaging.FrameDimension]::Page, $frame)
+                $scanWidth, $scanHeight = $scan.Width, $scan.Height
             } finally { $scan.Dispose() }
             $pageKey = '{0}:{1}' -f [IO.Path]::GetFileName($image),$frame
             if ($stickyNote) {
@@ -1478,6 +1484,24 @@ WHERE b.IDBatch=@id AND b.IDApplication IN (2,@app) AND b.Note IN (@note,@import
                     }
                     Remove-ScanNote $work $scanId $frame $previous
                 } elseif ($previous -cne $text) { Write-ScanNote $work $scanId $frame $text $previous }
+                return @{}
+            }
+            if ($_ -eq 'save-highlight') {
+                $box = $Request.box
+                if ($null -ne $box -and ($box -isnot [array] -or $box.Count -ne 4 -or
+                    @($box | Where-Object { $_ -isnot [int] }).Count -or
+                    $box[0] -lt 0 -or $box[1] -lt 0 -or $box[2] -le $box[0] -or $box[3] -le $box[1] -or
+                    $box[2] -gt $scanWidth -or $box[3] -gt $scanHeight)) {
+                    throw [ArgumentException]::new('Draw the highlight inside the scan page.')
+                }
+                $previous = $document.scan_highlights[$pageKey]
+                if (($previous -join ',') -cne ($Request.previous -join ',')) {
+                    throw [ArgumentException]::new('The saved highlight changed. Refresh the batch before editing it.')
+                }
+                if ($null -eq $box -and -not $previous) {
+                    throw [ArgumentException]::new('There is no saved highlight on this page.')
+                }
+                if (($previous -join ',') -cne ($box -join ',')) { Write-ScanHighlight $work $scanId $frame $box $previous }
                 return @{}
             }
             if ($Request.turns -isnot [int] -or $Request.turns -notin 0,1,2,3) {
@@ -1976,7 +2000,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','save-highlight','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'

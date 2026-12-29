@@ -37,6 +37,8 @@ $icons = @{
     'delete' = @('form', 'ToolStripButtonDelete.Image')
     'organize' = @('shared', 'paginazione')
     'note' = @('shared', 'post_it_note')
+    'highlight' = @('shared', 'HighlightRectangle')
+    'erase-highlight' = @('shared', 'Eraser_icon')
 }
 $png = [byte[]](137, 80, 78, 71, 13, 10, 26, 10)
 $path = Join-Path $root '.local/runtime/classic-review-icons'

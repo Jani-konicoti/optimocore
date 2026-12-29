@@ -1,5 +1,6 @@
 import sqlite3
 from dataclasses import replace
+from math import ceil
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,7 +20,7 @@ from datavalidation_app.review_exceptions import ExceptionsWindow, review_issues
 from datavalidation_app.review_preferences import (
     IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences,
 )
-from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
+from datavalidation_app.scan_pages import document_scan_pages, highlight_image, rotate_image, rotated_box, rotation_key
 from datavalidation_app.monitor import ReviewLoginDialog
 from datavalidation_app.store import WorkflowError
 
@@ -269,6 +270,9 @@ class ValidationApp:
         self.saved_rotations = {}
         self.scan_document = None
         self.ocr_highlight = None
+        self.highlight_drawing = False
+        self.highlight_start = None
+        self.highlight_focus = None
         self.ocr_choices = []
         self.ocr_rerun_pending = None
         self.scan_pages = []
@@ -459,6 +463,13 @@ class ValidationApp:
             )
             self.sticky_note_button = ttk.Button(
                 queue, text="Sticky note…", state="disabled", command=self.open_sticky_note,
+            )
+            self.highlight_button = ttk.Button(
+                queue, text="Rectangular highlight", state="disabled", command=self.toggle_highlight_drawing,
+            )
+            self.erase_highlight_button = ttk.Button(
+                queue, text="Erase highlight", state="disabled",
+                command=lambda: self.run(lambda: self.save_highlight(None)),
             )
             self.no_ocr_matches = ttk.Label(
                 queue, text="No documents match this filter."
@@ -687,7 +698,9 @@ class ValidationApp:
         self.preview.bind("<Configure>", lambda _: self.draw_document())
         self.preview.bind("<Button-1>", self.focus_scan_preview)
         self.preview.tag_bind("sticky-note", "<Button-1>", self.open_sticky_note)
-        self.preview.bind("<B1-Motion>", self.move_reading_ruler)
+        self.preview.bind("<B1-Motion>", self.drag_scan_preview)
+        self.preview.bind("<ButtonRelease-1>", self.finish_highlight)
+        self.preview.bind("<Escape>", lambda _: self.stop_highlight_drawing())
         self.preview.bind("<Up>", lambda _: self.nudge_reading_ruler(-1))
         self.preview.bind("<Down>", lambda _: self.nudge_reading_ruler(1))
         self.preview.bind("<F5>", lambda _: self.jump_tiff_frame())
@@ -720,7 +733,9 @@ class ValidationApp:
                                      (self.delete_button, "delete")):
                     self.review_toolbar.label_tool(button, self.review_text(button.cget("text")), icon=icon)
                 for control, icon, caption in ((self.organize_pages_button, "organize", "Paginazione"),
-                                               (self.sticky_note_button, "note", "")):
+                                               (self.sticky_note_button, "note", ""),
+                                               (self.highlight_button, "highlight", ""),
+                                               (self.erase_highlight_button, "erase-highlight", "")):
                     button = ttk.Button(self.page_controls, text=caption, state="disabled",
                                         command=control.invoke)
                     button.pack(side="left", padx=(4, 0))
@@ -883,6 +898,8 @@ class ValidationApp:
         if self.legacy:
             action(self.tools_menu, "Organize pages…", self.organize_pages_button)
             action(self.tools_menu, "Sticky note…", self.sticky_note_button)
+            action(self.tools_menu, "Rectangular highlight", self.highlight_button)
+            action(self.tools_menu, "Erase highlight", self.erase_highlight_button)
             action(self.tools_menu, "Rerun OCR", self.rerun_ocr_button)
             action(self.tools_menu, "Batch correction history", self.batch_history_button)
 
@@ -1627,11 +1644,88 @@ class ValidationApp:
     def focus_scan_preview(self, event):
         # A note opens a dialog and should return focus to the prior field.
         x, y = self.preview.canvasx(event.x), self.preview.canvasy(event.y)
+        if self.highlight_drawing:
+            self.preview.focus_set()
+            self.highlight_start = (x, y)
+            return
         if any("sticky-note" in self.preview.gettags(item)
                for item in self.preview.find_overlapping(x, y, x, y)):
             return
         self.preview.focus_set()
         self.move_reading_ruler(event)
+
+    def drag_scan_preview(self, event):
+        if not self.highlight_drawing:
+            self.move_reading_ruler(event)
+        elif self.highlight_start is not None:
+            self.preview.delete("highlight-draft")
+            self.preview.create_rectangle(*self.highlight_start, self.preview.canvasx(event.x),
+                                          self.preview.canvasy(event.y), outline="#b38f00", width=2,
+                                          tags=("highlight-draft",))
+
+    def toggle_highlight_drawing(self):
+        if self.highlight_drawing:
+            self.stop_highlight_drawing()
+            return
+        self.review_tabs.select(self.scan_tab)
+        self.highlight_drawing = True
+        self.highlight_focus = self.root.focus_get()
+        self.preview.configure(cursor="crosshair")
+        self.preview.focus_set()
+        self.set_note(text="Drag a rectangle on the scan. It replaces this page's highlight. Press Escape to cancel.",
+                      foreground="#36504a")
+
+    def stop_highlight_drawing(self):
+        if not self.highlight_drawing:
+            return
+        self.highlight_drawing = False
+        self.highlight_start = None
+        self.preview.delete("highlight-draft")
+        self.preview.configure(cursor="")
+        self.set_note(text="")
+        if self.highlight_focus is not None and self.highlight_focus.winfo_exists() \
+                and self.highlight_focus.winfo_viewable():
+            self.highlight_focus.focus_set()
+
+    def finish_highlight(self, event):
+        start, self.highlight_start = self.highlight_start, None
+        self.preview.delete("highlight-draft")
+        bounds = self.preview.bbox("scan-image")
+        if start is None or bounds is None:
+            return
+        # Keep the part of the drag that lies on the scan, then map it back to unrotated TIFF pixels.
+        x0, y0, x1, y1 = bounds
+        end = (self.preview.canvasx(event.x), self.preview.canvasy(event.y))
+        left, right = (min(max(x, x0), x1) - x0 for x in sorted((start[0], end[0])))
+        top, bottom = (min(max(y, y0), y1) - y0 for y in sorted((start[1], end[1])))
+        if right - left < 4 or bottom - top < 4:
+            return
+        turns = self.scan_turns()
+        width, height = self.scan.size[::-1] if turns % 2 else self.scan.size
+        sx, sy = width / (x1 - x0), height / (y1 - y0)
+        shown = (int(left * sx), int(top * sy), min(width, ceil(right * sx)), min(height, ceil(bottom * sy)))
+        box = list(rotated_box(shown, (width, height), -turns % 4))
+        self.stop_highlight_drawing()
+        self.run(lambda: self.save_highlight(box))
+
+    def save_highlight(self, box):
+        record = self.records[self.position - 1]
+        page = self.scan_pages[self.page_index]
+        key = rotation_key(*page)
+        self.workspace.save_highlight(self.batch_id, self.position, page, box, record["scan_highlights"].get(key),
+                                      document=record["document"])
+        if box is None:
+            record["scan_highlights"].pop(key)
+        else:
+            record["scan_highlights"][key] = box
+        self.update_scan_page_controls()
+        self.draw_document()
+        self.set_note(text=f"Highlight {'erased from' if box is None else 'saved to'} the working copy. "
+                           "Pause or complete to publish.", foreground="#36504a")
+
+    def scan_turns(self):
+        page = self.scan_pages[self.page_index]
+        return self.preview_rotations.get(page, self.saved_rotations.get(rotation_key(*page), 0))
 
     def move_reading_ruler(self, event):
         bounds = self.preview.bbox("scan-image")
@@ -1757,7 +1851,7 @@ class ValidationApp:
         return self.legacy and self.active and not any(d.get("deleted") for d in self.records)
 
     def open_sticky_note(self, _=None):
-        if not self.legacy or self.scan is None:
+        if not self.legacy or self.scan is None or self.highlight_drawing:
             return
         batch_id, position = self.batch_id, self.position
         record = self.records[position - 1]
@@ -1803,6 +1897,12 @@ class ValidationApp:
             existing_note = self.scan is not None and rotation_key(*self.scan_pages[self.page_index]) in record.get("scan_notes", {})
             can_note = self.scan is not None and ((self.active and not deleted) or existing_note)
             self.sticky_note_button.configure(state="normal" if can_note else "disabled")
+            can_highlight = self.scan is not None and self.active and not deleted
+            self.highlight_button.configure(state="normal" if can_highlight else "disabled")
+            highlighted = can_highlight and rotation_key(*self.scan_pages[self.page_index]) in record["scan_highlights"]
+            self.erase_highlight_button.configure(state="normal" if highlighted else "disabled")
+            if not can_highlight:
+                self.stop_highlight_drawing()
         if self.classic_review and self.legacy:
             for control, button in self.classic_page_tools.items():
                 button.configure(state=control.cget("state"))
@@ -2636,6 +2736,7 @@ class ValidationApp:
 
     def draw_document(self):
         self.preview.delete("all")
+        self.highlight_start = None
         self.scan_preview = None
         self.rendered_zoom = None
         w, h = self.preview.winfo_width(), self.preview.winfo_height()
@@ -2687,6 +2788,11 @@ class ValidationApp:
             size = (max(1, round(image_width * zoom)), max(1, round(image_height * zoom)))
             if fitted.size != size:
                 fitted = fitted.resize(size, Image.Resampling.LANCZOS)
+            box = self.records[self.position - 1].get("scan_highlights", {}).get(rotation_key(*page))
+            if box:
+                left, top, right, bottom = rotated_box(box, self.scan.size, turns)
+                sx, sy = fitted.width / image_width, fitted.height / image_height
+                fitted = highlight_image(fitted, (int(left * sx), int(top * sy), ceil(right * sx), ceil(bottom * sy)))
             self.update_scan_status(page, min(fitted.width / image_width, fitted.height / image_height))
             content_width = max(w, fitted.width + 2 * padding_x)
             content_height = max(h, fitted.height + 2 * padding_y)

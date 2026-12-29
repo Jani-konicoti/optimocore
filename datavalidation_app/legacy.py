@@ -309,6 +309,14 @@ class LegacyWorkspace:
                      frame=frame, previous=previous, document=document)
         self.snapshot['documents'][position - 1]['scan_notes'].pop(rotation_key(*page), None)
 
+    def save_highlight(self, batch_id, position, page, box, previous, *, document=None):
+        """Save a [left, top, right, bottom] box in source TIFF pixels, or None to erase it."""
+        self.require_batch(batch_id)
+        path, frame = page
+        self.request('save-highlight', position=position, scan_id=self.page_scan_id(path),
+                     frame=frame, box=box, previous=previous, document=document)
+        self.snapshot = None
+
     def confirm(self, batch_id, position, value, *, selection=None, selection_box=None, field_id=None,
                 correction_reason=None, setright_drafts=None, selection_version=None):
         from datavalidation_app.ocr_import import reference_differs_from_ocr

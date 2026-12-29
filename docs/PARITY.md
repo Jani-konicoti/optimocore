@@ -6,6 +6,8 @@ Monitor shows fixture batches with a station lock in **Postazioni** and batches 
 
 The DataValidation classic workflow covers scan review, thumbnails, page organization and Jet-backed sticky notes. The REA main-form scan identifies distinct vendor freehand and rectangular highlights. Their annotation storage and PDF behavior still need a matching-runtime replay before a replacement is added.
 
+**29 December update:** one rectangular highlight per TIFF frame is now available, with rotation, publication and erase. Freehand highlights, multiple rectangles, XMP sidecars and annotated PDF output remain open. [Trace](DATAVALIDATION.md#rectangular-highlights).
+
 ## Read-only Statistiche checkpoint
 
 Monitor now reports published statistics for selected unlocked fixture batches, with per-job/site statistics authorization, stale-selection checks, file/frame counts and saved review-field states. The original selected-batch form also writes SQL counts and `ImageCount.txt`; this replacement deliberately reads without those side effects. Original count writeback, DATA.4DB and custom statistics remain unimplemented. [Exact-build trace and counting definitions](MONITOR.md#read-only-selected-batch-statistics).
