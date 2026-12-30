@@ -47,7 +47,6 @@ class ProductionPanel(ttk.Frame):
         horizontal.pack(side='bottom', fill='x')
         vertical.pack(side='right', fill='y')
         self.table.pack(fill='both', expand=True)
-        self.table.bind('<F5>', lambda _: self.refresh())
         self.note = ttk.Label(self)
         self.note.pack(anchor='w', pady=(5, 0))
 

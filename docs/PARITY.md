@@ -1,5 +1,18 @@
 # 4Service compatibility milestones
 
+## Keyboard and context-menu audit
+
+The hash-checked references are Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, and DataValidation **3.4.9.76**, SHA-256 `bd73afb20d1fe70a393d52774628fcaab8bef8ec22ecd96760bf2c05dbca11c0`, MVID `d74808a9-03f2-4e3f-b101-c198aff91fa6`. Selected-type REA records are `ev_7fd36fee337acb508e887af8984fa30bdfc6826a8a7017462e6fe5b4cb72f5a1` and `ev_94e1823bcf3adc013b635ced81f899511b5358c810b9ae479f56cb848533621f`. Raw evidence stays under ignored `.local/evidence/monitor-dv-shortcuts.rea.json`.
+
+| Surface | Original evidence | Optimo coverage and remaining work |
+|---|---|---|
+| Monitor refresh and search | `InitializeComponent` (`0x060004f1`, IL 80270) assigns the Aggiorna shortcut. `frmMain_KeyDown` (`0x06000426`) dispatches by tab, including batch search and Postazioni refresh. | F5 reaches Aggiorna from anywhere in the Monitor window and refreshes the active supported tab. Batch search remains available from its toolbar action. Other native shortcut branches need individual acceptance. |
+| Monitor batch context menu | `ContextMenuStripBatches_Opening` (`0x060004e1`) governs visible and enabled actions. | Right-click, Shift+F10 and the Menu key share the same context actions. Layout tools, bulk mutations, vendor export and external integrations have separate evidence and fixture requirements. |
+| DataValidation batch picker | `frmScegliBatch_KeyDown` (`0x06000551`, IL 52/119) and `DataGridViewBatches_KeyDown` (`0x06000553`, IL 68/129) reach the refresh and acquisition controls. | F5 refresh and Enter resume use the same queue and reviewer checks as the buttons. |
+| DataValidation scan and thumbnails | `GdViewer_KeyDown` (`0x06000328`) and `ListViewImages_KeyDown` (`0x0600033e`) are separate keyboard handlers. | The scan keeps frame-scoped F5/F8. The thumbnail menu offers guarded Split and Merge. Other record-level actions and configured shortcut overrides need runtime acceptance. |
+
+The review covers static command and layout evidence from the selected forms. Vendor artwork, screen-by-screen visual identity, configured workflows and original runtime acceptance have separate requirements.
+
 ## Postazioni and classic review check
 
 Monitor shows fixture batches with a station lock in **Postazioni** and batches with a reviewer lock in **Utenti**. Both lists are read-only and load on entry or refresh using the fixture Monitor account. Vendor context actions and full profile selection are open. **Produzione** has read-only batch detail with stored counts and activity-date filters. Vendor box summaries and phase timing remain open. [Postazioni trace](MONITOR.md#postazioni) · [Utenti trace](MONITOR.md#utenti) · [Produzione trace](MONITOR.md#produzione).

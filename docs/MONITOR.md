@@ -1,5 +1,11 @@
 # Monitor.exe findings
 
+## Published scan annotations in Batch Explorer
+
+Select a page in Batch Explorer to see its published rectangular highlight. **View sticky note** opens the published text for the selected TIFF frame. The button disables on pages without a note. **Zoom in**, **Zoom out**, **Fit page**, and **Rotate preview** affect the local preview. A page change resets those view adjustments and keeps the published orientation.
+
+The snapshot reads scan notes and highlights from the published `Data.mdb` alongside saved page grouping and rotation. Annotation lookup uses the TIFF name and frame index within each document. Monitor applies the rectangle before rotation and zoom, separately from the existing OCR outline. Reading, opening the note, and preview adjustments leave SQL, Jet, and TIFF files unchanged.
+
 ## Produzione
 
 Static REA record `ev_9955c73e145e13e2226f35f0370cd4d86702de88460e34b87e35c3c82b3fd761` covers Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`. **Estrai** (`Button3_Click_1`, `0x060004b6`) calls batch detail at IL 189, custom box detail at IL 220 and box summary at IL 417. The raw bundle is ignored at `.local/evidence/monitor-produzione.rea.json`.

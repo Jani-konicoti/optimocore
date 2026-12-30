@@ -49,6 +49,7 @@ class ReviewPreferencesTest(unittest.TestCase):
                         def body(self, master):
                             control = super().body(master)
                             self.field_font_size.set('18')
+                            self.field_font_family.set('Arial')
                             self.after(50, self.ok)
                             return control
 
@@ -56,6 +57,8 @@ class ReviewPreferencesTest(unittest.TestCase):
                         app.edit_review_preferences()
                     self.assertEqual(app.value.get(), '4321')
                     self.assertEqual(tkfont.Font(root=root, font=app.entry.cget('font')).actual('size'), 18)
+                    self.assertEqual(app.review_preferences.field_font_family, 'Arial')
+                    self.assertEqual(root.tk.splitlist(app.entry.cget('font'))[0], 'Arial')
                     label = app.single_editor.winfo_children()[0]
                     self.assertEqual(tkfont.Font(root=root, font=label.cget('font')).actual('size'), 18)
                     saved = settings.read_bytes()
@@ -64,6 +67,7 @@ class ReviewPreferencesTest(unittest.TestCase):
                         def body(self, master):
                             control = super().body(master)
                             self.field_font_size.set('10')
+                            self.field_font_family.current(0)
                             self.after(50, self.cancel)
                             return control
 
@@ -76,6 +80,7 @@ class ReviewPreferencesTest(unittest.TestCase):
                     try:
                         reopened = ValidationApp(reopened_root, Workspace(folder / 'workspace.sqlite'))
                         self.assertEqual(reopened.review_preferences.field_font_size, 18)
+                        self.assertEqual(root.tk.splitlist(reopened.entry.cget('font'))[0], 'Arial')
                         self.assertEqual(tkfont.Font(root=reopened_root, font=reopened.entry.cget('font')).actual('size'), 18)
                     finally:
                         reopened_root.destroy()

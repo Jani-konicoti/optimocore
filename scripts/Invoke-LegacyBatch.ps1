@@ -778,7 +778,7 @@ function Invoke-Batch($Request) {
     }
     if ($Request.action -eq 'monitor-statistics') { return Read-MonitorStatistics $Request }
     if ($Request.action -eq 'monitor-production') { return Read-MonitorProduction $Request }
-    if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) }
+    if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) -IncludeScanAnnotations }
     if ($Request.action -eq 'monitor-batch-folder') {
         $folder = (Read-MonitorBatchHeader ([string]$Request.id)).directory
         if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
@@ -809,7 +809,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -in 'monitor-list','monitor-export-batches') {
         $export = $Request.action -eq 'monitor-export-batches'
         $filters = @{}
-        foreach ($filter in 'status', 'client', 'job', 'batch_search') {
+        foreach ($filter in 'status', 'client', 'job', 'batch_search', 'batch_name') {
             $value = $Request.$filter
             $maxLength = if ($filter -eq 'status') { 128 } else { 255 }
             if ($null -ne $value -and ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value) -or $value.Length -gt $maxLength)) {
@@ -899,6 +899,7 @@ WHERE (@status IS NULL OR Status=@status)
           AND (@job IS NULL OR a.Name=@job OR b.Job=@job)))
   AND (@site_line IS NULL OR b.DestLine=@site_line OR (@site_line=N'' AND b.DestLine IS NULL))
   AND (@batch_search IS NULL OR CHARINDEX(@batch_search,IDBatch)>0)
+  AND (@batch_name IS NULL OR CHARINDEX(@batch_name,b.Name)>0)
   AND (@date_from IS NULL OR dates.batch_day>=CONVERT(date,@date_from,23))
   AND (@date_to IS NULL OR dates.batch_day<=CONVERT(date,@date_to,23))
 ORDER BY CASE WHEN @descending=0 THEN IDBatch END ASC,

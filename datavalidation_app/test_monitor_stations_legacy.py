@@ -66,7 +66,10 @@ def exercise():
             workspace.pause(batch_id)
 
         assert users.table.exists(key), 'The user snapshot refreshed without an operator action.'
-        panel.view_menu.invoke('Aggiorna')
+        users.refresh_button.focus_force()
+        root.update()
+        users.refresh_button.event_generate('<F5>')
+        root.update()
         assert not users.table.exists(key)
         panel.tabs.select(stations)
         root.update()

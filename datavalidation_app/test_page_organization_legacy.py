@@ -9,6 +9,7 @@ from PIL import Image
 
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.monitor import LegacyMonitor
+from datavalidation_app.test_highlight_legacy import check_display, drag
 from datavalidation_app.test_legacy import check_export
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_review_workspace import invoke
@@ -24,7 +25,7 @@ def exercise():
     print(f'Testing page organization on {batch_id}.', flush=True)
     original = workspace.request('published')
     scan = Path(original['documents'][0]['images'][0])
-    frames = [Image.new('RGB', (80, 100), color) for color in ('white', 'tomato')]
+    frames = [Image.new('RGB', (80, 100), color) for color in ('tomato', 'white')]
     frames[0].save(scan, save_all=True, append_images=frames[1:])
     folder = scan.parent
     work = folder / f'{batch_id}.mdb'
@@ -47,6 +48,10 @@ def exercise():
         edit_note(app, first_note)
         assert app.show_scan_page(1)
         edit_note(app, second_note)
+        area = (0.2, 0.2, 0.7, 0.6)
+        invoke(app, 'Rectangular highlight')
+        drag(app, area)
+        highlight = workspace.request('read')['documents'][0]['scan_highlights'][second_key]
         assert app.show_scan_page(0)
         assert app.value.get() == '1234'
         assert app.preview.find_withtag('sticky-note')
@@ -124,6 +129,8 @@ def exercise():
         assert [row['document'] for row in app.records] == [2, 1]
         assert [row['page_group'] for row in app.records] == expected
         assert [row['scan_notes'] for row in app.records] == [{second_key: second_note}, {first_key: first_note}]
+        assert [row['scan_highlights'] for row in app.records] == [{second_key: highlight}, {}]
+        check_display(app, area)
         after_save = sha256(work.read_bytes()).digest()
         expect_rejected(lambda: workspace.regroup_pages(batch_id, expected, None, document_order=[2, 1]),
                         'The grouping changed')
@@ -156,6 +163,7 @@ def exercise():
         assert snapshot['batch']['sql_state'] == 'PAUSED' and not snapshot['batch']['locked']
         assert [row['page_group'] for row in snapshot['documents']] == expected
         assert [row['scan_notes'] for row in snapshot['documents']] == [{second_key: second_note}, {first_key: first_note}]
+        assert [row['scan_highlights'] for row in snapshot['documents']] == [{second_key: highlight}, {}]
         root = Tk()
         root.geometry('900x620')
         app = ValidationApp(root, fresh, legacy=True)
@@ -167,6 +175,7 @@ def exercise():
         assert app.show_scan_page(1)
         root.update()
         assert app.scan_pages[app.page_index] == second_page and app.preview.find_withtag('sticky-note')
+        check_display(app, area)
         delete_note(app, second_note)
         assert app.value.get() == '5678' and not app.preview.find_withtag('sticky-note')
         assert [row['scan_notes'] for row in fresh.request('read')['documents']] == [{}, {first_key: first_note}]
@@ -179,12 +188,13 @@ def exercise():
         assert final['batch']['sql_state'] == 'EXPORTED' and not final['batch']['locked']
         assert [row['page_group'] for row in final['documents']] == expected
         assert [row['scan_notes'] for row in fresh.request('published')['documents']] == [{}, {first_key: first_note}]
+        assert [row['scan_highlights'] for row in fresh.request('published')['documents']] == [{second_key: highlight}, {}]
         assert sha256(scan.read_bytes()).digest() == scan_hash
     finally:
         if root.winfo_exists():
             root.destroy()
         assert fingerprint_source() == source
-    print(f'PASS: {batch_id} preserved frame notes and page order through regrouping, reopen and PDF export.')
+    print(f'PASS: {batch_id} preserved frame notes, highlights and page order through regrouping, reopen and PDF export.')
 
 
 if __name__ == '__main__':

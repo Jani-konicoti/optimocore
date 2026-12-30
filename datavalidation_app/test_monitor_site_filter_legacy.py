@@ -104,7 +104,8 @@ def exercise():
                 panel.table.focus_force()
                 root.update()
                 panel.table.event_generate('<Shift-F10>')
-                assert popup.call_count == 3
+                panel.table.event_generate('<App>')
+                assert popup.call_count == 4
             for command in ('Cancella', 'Unisci', 'Esporta', 'Invia email'):
                 assert panel.batch_context.entrycget(command, 'state') == 'disabled'
             assert panel.batch_context.entrycget('Apri cartella', 'state') == 'normal'

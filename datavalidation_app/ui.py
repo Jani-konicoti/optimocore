@@ -18,7 +18,8 @@ from datavalidation_app.pdf_export import export_batch, order_pages
 from datavalidation_app.review_toolbar import ReviewToolbar
 from datavalidation_app.review_exceptions import ExceptionsWindow, review_issues
 from datavalidation_app.review_preferences import (
-    IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, load_preferences, save_preferences,
+    IMAGE_FITS, MIN_FORM_WIDTH, RULER_COLORS, ReviewPreferencesDialog, field_font_families, load_preferences,
+    save_preferences,
 )
 from datavalidation_app.scan_pages import document_scan_pages, highlight_image, rotate_image, rotated_box, rotation_key
 from datavalidation_app.monitor import ReviewLoginDialog
@@ -976,14 +977,17 @@ class ValidationApp:
         # until refreshed. Do not rebuild editors or discard their current drafts.
         font = (("Times New Roman", max(9, self.review_preferences.field_font_size - 2))
                 if self.classic_review else ("Segoe UI", self.review_preferences.field_font_size))
+        family = self.review_preferences.field_font_family
+        if family and family in field_font_families(self.root):
+            font = (family, font[1])
 
         def apply(widget):
             if self.classic_review and isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox, tk.Entry)):
                 widget.configure(font=font)
             elif isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewField.TLabel":
-                widget.configure(font=("Segoe UI", max(9, font[1] - 3)))
+                widget.configure(font=(font[0], max(9, font[1] - 3)))
             elif self.stacked_review and widget.master is self.multi_editor and isinstance(widget, (tk.Entry, ttk.Combobox)):
-                widget.configure(font=("Segoe UI", max(9, font[1] - 1)))
+                widget.configure(font=(font[0], max(9, font[1] - 1)))
             elif (isinstance(widget, (ttk.Label, ttk.Entry, ttk.Combobox, tk.Entry))
                   and not (isinstance(widget, ttk.Label) and widget.cget("style") == "ReviewState.TLabel")):
                 widget.configure(font=font)
@@ -2068,9 +2072,11 @@ class ValidationApp:
         if self.legacy:
             button.bind("<Button-3>", lambda event: self.show_thumbnail_menu(
                 event.widget, event.x_root, event.y_root, position, index))
-            button.bind("<Shift-F10>", lambda event: self.show_thumbnail_menu(
-                event.widget, event.widget.winfo_rootx() + event.widget.winfo_width() // 2,
-                event.widget.winfo_rooty() + event.widget.winfo_height() // 2, position, index))
+            context_key = "<App>" if button.tk.call("tk", "windowingsystem") == "win32" else "<Menu>"
+            for shortcut in ("<Shift-F10>", context_key):
+                button.bind(shortcut, lambda event: self.show_thumbnail_menu(
+                    event.widget, event.widget.winfo_rootx() + event.widget.winfo_width() // 2,
+                    event.widget.winfo_rooty() + event.widget.winfo_height() // 2, position, index))
         if self.legacy and draggable:
             button.bind("<ButtonPress-1>", lambda event: self.begin_thumbnail_drag(event, (position, index)))
             button.bind("<B1-Motion>", self.move_thumbnail_drag)
@@ -2239,7 +2245,8 @@ class ValidationApp:
         ]
         current = documents[self.position - 1][1]
         selected_page = current[self.page_index]
-        previous_groups = self.workspace.snapshot["batch"]["grouping"]
+        snapshot = self.workspace.snapshot or self.workspace.request("read")
+        previous_groups = snapshot["batch"]["grouping"]
         self.page_organization = PageOrganization(
             self.root, documents, selected_page, self.thumbnail_frame,
             lambda order, pages: self.save_page_organization(order, pages, previous_groups),

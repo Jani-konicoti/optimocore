@@ -29,12 +29,12 @@ def exercise():
             return (button.winfo_viewable() and top >= canvas.winfo_rooty() and
                     top + button.winfo_height() <= canvas.winfo_rooty() + canvas.winfo_height())
 
-        def shift_f10(key):
+        def keyboard_menu(key, shortcut='<Shift-F10>'):
             button = app.thumbnail_buttons[key]
             button.focus_set()
             root.update()
             with patch.object(menu, 'tk_popup') as popup:  # A patched popup behaves like Escape.
-                button.event_generate('<Shift-F10>')
+                button.event_generate(shortcut)
                 root.update()
             (x, y), = [call.args for call in popup.call_args_list]
             assert button.winfo_rootx() <= x < button.winfo_rootx() + button.winfo_width()
@@ -49,8 +49,8 @@ def exercise():
             return True
 
         working = workspace.request('read')['documents']
-        assert shift_f10((1, 0)) == ('disabled', 'disabled')
-        assert shift_f10((1, 1)) == ('normal', 'disabled')
+        assert keyboard_menu((1, 0)) == ('disabled', 'disabled')
+        assert keyboard_menu((1, 1), '<App>') == ('normal', 'disabled')
         assert workspace.request('read')['documents'] == working and app.value.get() == '4321'
 
         menu.invoke(0)  # Split before page 2 of document 1.
@@ -61,14 +61,14 @@ def exercise():
         canvas.yview_moveto(0)
         root.update()
         assert canvas.yview()[1] < 1 and not visible((3, 0)), canvas.yview()
-        assert shift_f10((3, 0)) == ('disabled', 'normal')
+        assert keyboard_menu((3, 0)) == ('disabled', 'normal')
         with patch('datavalidation_app.ui.messagebox.askyesno', return_value=False):
             menu.invoke(1)
         assert len(app.records) == 3 and (app.position, app.page_index) == (3, 0) and focused((3, 0))
 
         canvas.yview_moveto(0)
         root.update()
-        shift_f10((3, 0))
+        keyboard_menu((3, 0))
         with patch('datavalidation_app.ui.messagebox.askyesno', return_value=True):
             menu.invoke(1)
         assert [doc['page_group'] for doc in app.records] == [['1:0'], ['3:0', '2:0']], app.note.cget('text')
@@ -83,7 +83,7 @@ def exercise():
     finally:
         root.destroy()
         assert fingerprint_source() == source, 'Source batch 1001 changed.'
-    print(f'PASS: {batch_id} Shift+F10 menu, Escape, disabled actions, cancelled Merge, '
+    print(f'PASS: {batch_id} Shift+F10 and Menu key, Escape, disabled actions, cancelled Merge, '
           'focus and scroll after Split/Merge at 900x620, draft kept, grouping published.')
 
 

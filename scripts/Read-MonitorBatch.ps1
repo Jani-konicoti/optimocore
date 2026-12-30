@@ -238,7 +238,7 @@ function Read-MonitorBatchHistory([string]$BatchId) {
     return @{available=$available; entries=$entries}
 }
 
-function Read-MonitorBatch([string]$BatchId) {
+function Read-MonitorBatch([string]$BatchId, [switch]$IncludeScanAnnotations) {
     $selection = Read-MonitorBatchHeader $BatchId
     $batch = $selection.batch
     $directory = $selection.directory
@@ -250,6 +250,10 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
     $rows = @(Read-Documents $published)
     $orders = Read-PageOrders $published
     $rotations = @(Read-ScanRotations $published)
+    if ($IncludeScanAnnotations) {
+        $scanNotes = @(Read-ScanNotes $published)
+        $scanHighlights = @(Read-ScanHighlights $published)
+    }
     $scanPaths = @{}
     foreach ($row in $rows) {
         if ($row.RecNum -le 0 -or -not $row.ImageName -or $row.ImageName -is [DBNull]) { continue }
@@ -296,7 +300,7 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
         } else {
             $images = @($scanIds | ForEach-Object { $scanPaths[[string]$_] })
         }
-        @{position=($index+1); document=$documentId; fields=$items; images=$images
+        $document = @{position=($index+1); document=$documentId; fields=$items; images=$images
           deleted=($values.Status -contains 99)
           editable_document_subtype=$(if ($subtypes.Count) {
               @{id=[int]$documentType.child.IDField; options=$subtypes}
@@ -305,6 +309,11 @@ FROM dbo.Fields WHERE IDApplication=@app ORDER BY Serial,IDField
           page_group=$group; page_order=$(if (-not $groups.Count) { $orders[$documentId] } else { $null })
           page_rotations=(Get-DocumentRotations $rotations $scanPaths $images $group)
           scan_ids=$scanIds}
+        if ($IncludeScanAnnotations) {
+            $document.scan_notes = Get-DocumentScanNotes $scanNotes $scanPaths $images $group
+            $document.scan_highlights = Get-DocumentScanHighlights $scanHighlights $scanPaths $images $group
+        }
+        $document
     })
     $ocr = @{}
     foreach ($entry in @{ocr_rerun='ocr-rerun.json'; ocr_import='ocr-import-scans.json'}.GetEnumerator()) {

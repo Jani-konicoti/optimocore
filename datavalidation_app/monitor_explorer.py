@@ -2,9 +2,9 @@
 
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from datavalidation_app.scan_pages import document_scan_pages, rotate_image, rotated_box, rotation_key
+from datavalidation_app.scan_pages import document_scan_pages, highlight_image, rotate_image, rotated_box, rotation_key
 from datavalidation_app.store import WorkflowError
 
 try:
@@ -29,6 +29,8 @@ class BatchExplorer(ttk.Frame):
         self.current_document = None
         self.scan = self.preview_image = self.highlight = None
         self.current_page = None
+        self.sticky_note = ''
+        self.zoom_step = self.preview_turns = 0
         self.preview_message = 'Select a page to preview its scan.'
         toolbar = ttk.Frame(self)
         toolbar.pack(fill='x', pady=(0, 8))
@@ -83,13 +85,30 @@ class BatchExplorer(ttk.Frame):
         self.previous.pack(side='right')
         self.next = ttk.Button(controls, text='Next page', command=lambda: self.move_page(1))
         self.next.pack(side='right', padx=6)
+        view = ttk.Frame(preview)
+        view.pack(fill='x', pady=(0, 4))
+        self.zoom_out = ttk.Button(view, text='Zoom out', command=lambda: self.change_zoom(-1))
+        self.zoom_in = ttk.Button(view, text='Zoom in', command=lambda: self.change_zoom(1))
+        self.fit = ttk.Button(view, text='Fit page', command=lambda: self.change_zoom(-self.zoom_step))
+        self.rotate = ttk.Button(view, text='Rotate preview', command=self.rotate_preview)
+        for button in (self.zoom_out, self.zoom_in, self.fit, self.rotate):
+            button.pack(side='left', padx=(0, 4))
+        self.note_button = ttk.Button(view, text='View sticky note', command=self.show_sticky_note)
+        self.note_button.pack(side='right')
         candidates = ttk.Frame(preview)
         candidates.pack(fill='x', pady=(0, 6))
         ttk.Label(candidates, text='Saved OCR locations').pack(side='left', padx=(0, 8))
         self.ocr_candidates = ttk.Combobox(candidates, state='disabled', width=55)
         self.ocr_candidates.pack(side='left', fill='x', expand=True)
         self.ocr_candidates.bind('<<ComboboxSelected>>', self.pick_ocr_location)
-        self.canvas = tk.Canvas(preview, background='#e5ebea', highlightthickness=0)
+        scan_view = ttk.Frame(preview)
+        scan_view.pack(fill='both', expand=True)
+        self.canvas = tk.Canvas(scan_view, background='#e5ebea', highlightthickness=0)
+        horizontal = ttk.Scrollbar(scan_view, orient='horizontal', command=self.canvas.xview)
+        vertical = ttk.Scrollbar(scan_view, orient='vertical', command=self.canvas.yview)
+        self.canvas.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
+        horizontal.pack(side='bottom', fill='x')
+        vertical.pack(side='right', fill='y')
         self.canvas.pack(fill='both', expand=True)
         self.canvas.bind('<Configure>', lambda _: self.draw_preview())
         self.feedback = ttk.Label(self, wraplength=1000)
@@ -143,6 +162,8 @@ class BatchExplorer(ttk.Frame):
         self.edit_batch_button.configure(state='normal' if self.selected_field('editable_batch_note', shared=True)
                                          else 'disabled')
         self.highlight = self.scan = self.preview_image = self.current_page = None
+        self.sticky_note = ''
+        self.zoom_step = self.preview_turns = 0
         self.fill_fields(self.fields, [])
         self.fill_fields(self.batch_fields, snapshot.get('batch_fields', []))
         for document in snapshot['documents']:
@@ -285,7 +306,9 @@ class BatchExplorer(ttk.Frame):
         self.page_index = 0 if index is None else index
         self.previous.configure(state='normal' if self.page_index > 0 else 'disabled')
         self.next.configure(state='normal' if self.page_index+1 < len(pages) else 'disabled')
+        previous_page = self.current_page
         self.scan = self.preview_image = self.current_page = None
+        self.sticky_note = ''
         self.feedback.configure(text=self.mapping_errors.get(identifier, ''))
         self.preview_message = 'No scan pages are stored for this document.'
         title = self.document_title(document)
@@ -293,6 +316,7 @@ class BatchExplorer(ttk.Frame):
         if pages:
             path, frame = pages[self.page_index]
             self.current_page = (path, frame)
+            self.sticky_note = (document.get('scan_notes') or {}).get(rotation_key(path, frame), '')
             if self.highlight and self.highlight[0] != self.current_page:
                 self.highlight = None
             self.page_note.configure(text=f'{title} · Page {self.page_index+1} of {len(pages)}')
@@ -305,6 +329,10 @@ class BatchExplorer(ttk.Frame):
                 self.preview_message = ''
             except (OSError, EOFError, ValueError):
                 self.preview_message = f'Cannot preview {Path(path).name}, frame {frame+1}. The scan is missing or unreadable.'
+        if self.current_page != previous_page:
+            self.zoom_step = self.preview_turns = 0
+            self.canvas.xview_moveto(0)
+            self.canvas.yview_moveto(0)
         self.draw_preview()
 
     def select_page(self, identifier, index):
@@ -325,18 +353,49 @@ class BatchExplorer(ttk.Frame):
             self.highlight = (self.pages[self.current_document][page], hit)
             self.select_page(self.current_document, page)
 
+    def show_sticky_note(self):
+        if self.sticky_note:
+            messagebox.showinfo('Published sticky note', self.sticky_note, parent=self)
+
+    def change_zoom(self, delta):
+        self.zoom_step = max(0, min(4, self.zoom_step + delta))
+        self.draw_preview()
+
+    def rotate_preview(self):
+        self.preview_turns = (self.preview_turns + 1) % 4
+        self.draw_preview()
+
     def draw_preview(self):
         self.canvas.delete('all')
         width, height = max(100, self.canvas.winfo_width()), max(100, self.canvas.winfo_height())
+        self.note_button.configure(state='normal' if self.sticky_note else 'disabled')
+        self.zoom_in.configure(state='normal' if self.scan is not None and self.zoom_step < 4 else 'disabled')
+        for button in (self.zoom_out, self.fit):
+            button.configure(state='normal' if self.scan is not None and self.zoom_step else 'disabled')
+        self.rotate.configure(state='normal' if self.scan is not None else 'disabled')
         if self.scan is None:
+            self.canvas.configure(scrollregion=(0, 0, width, height))
             self.canvas.create_text(width/2, height/2, text=self.preview_message, width=width-30, fill='#455b56')
             return
-        rotations = self.records[self.current_document].get('page_rotations') or {}
-        turns = rotations.get(rotation_key(*self.current_page), 0)
-        preview = rotate_image(self.scan, turns) if turns else self.scan.copy()
-        preview.thumbnail((max(1, width-20), max(1, height-20)))
+        document = self.records[self.current_document]
+        key = rotation_key(*self.current_page)
+        turns = ((document.get('page_rotations') or {}).get(key, 0) + self.preview_turns) % 4
+        box = (document.get('scan_highlights') or {}).get(key)
+        if box and not (0 <= box[0] < box[2] <= self.scan.width and 0 <= box[1] < box[3] <= self.scan.height):
+            box = None
+        source = highlight_image(self.scan, box) if box else self.scan.copy()
+        preview = rotate_image(source, turns)
+        if self.zoom_step:
+            fit = min(1, (width-20)/preview.width, (height-20)/preview.height)
+            scale = fit * 1.25 ** self.zoom_step
+            preview = preview.resize((max(1, round(preview.width * scale)), max(1, round(preview.height * scale))),
+                                     Image.Resampling.LANCZOS)
+        else:
+            preview.thumbnail((width-20, height-20))
         self.preview_image = ImageTk.PhotoImage(preview, master=self)
-        left, top = (width-preview.width)/2, (height-preview.height)/2
+        content_width, content_height = max(width, preview.width + 20), max(height, preview.height + 20)
+        self.canvas.configure(scrollregion=(0, 0, content_width, content_height))
+        left, top = (content_width-preview.width)/2, (content_height-preview.height)/2
         self.canvas.create_image(left, top, image=self.preview_image, anchor='nw')
         if self.highlight:
             hit = self.highlight[1]

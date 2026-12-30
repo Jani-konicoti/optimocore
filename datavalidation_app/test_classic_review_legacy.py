@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from datavalidation_app import classic_review
 from datavalidation_app.legacy import LegacyWorkspace
+from datavalidation_app.review_preferences import ReviewPreferencesDialog, load_preferences
 from datavalidation_app.test_field_scopes_legacy import values
 from datavalidation_app.test_monitor_legacy import fingerprint_source
 from datavalidation_app.test_review_workspace import invoke
@@ -42,6 +43,21 @@ def exercise():
             assert app.field_entries[ids['RECEIPT_DATE']].cget('background') == classic_review.PENDING
             drafts = app.field_inputs[ids['CONTACT_NAME']]
             drafts.set('Synthetic draft')
+            root.geometry('900x620')
+            root.update()
+
+            class ChooseFont(ReviewPreferencesDialog):
+                def classic_body(self, parent):
+                    focus = super().classic_body(parent)
+                    self.field_font_family.set('Arial')
+                    self.after(60, self.ok)
+                    return focus
+
+            with patch('datavalidation_app.ui.ReviewPreferencesDialog', ChooseFont):
+                app.edit_review_preferences()
+            assert load_preferences(classic=True).field_font_family == 'Arial'
+            assert root.tk.splitlist(app.field_entries[ids['CONTACT_NAME']].cget('font'))[0] == 'Arial'
+            assert drafts.get() == 'Synthetic draft'
             app.view_menu.invoke('Miniature')
             root.update()
             assert len(app.thumbnail_buttons) == 2

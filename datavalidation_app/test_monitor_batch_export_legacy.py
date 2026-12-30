@@ -8,7 +8,7 @@ from tkinter import Tk
 from unittest.mock import patch
 from uuid import uuid4
 
-from datavalidation_app.monitor import BATCH_EXPORT_COLUMNS, LegacyMonitor, MonitorPanel
+from datavalidation_app.monitor import BATCH_EXPORT_COLUMNS, BatchSearchDialog, LegacyMonitor, MonitorPanel
 from datavalidation_app.legacy import LegacyWorkspace
 from datavalidation_app.ui import ValidationApp
 from datavalidation_app.test_monitor_explorer_legacy import ROOT, fingerprint, run_script
@@ -128,9 +128,9 @@ def exercise():
                 panel.site_line_filter.current(1)
                 panel.page_size_selector.set('2')
                 with patch('datavalidation_app.monitor.BatchSearchDialog') as search:
-                    search.return_value.result = (prefix, '2024-01-10', '2024-01-11')
+                    search.return_value.result = (prefix, '2024-01-10', '2024-01-11', '')
                     panel.search_button.invoke()
-                    search.assert_called_once_with(panel, ('', '', ''), 0)
+                    search.assert_called_once_with(panel, ('', '', '', ''), 0)
                 assert panel.table.get_children() == tuple(ids[:2]), panel.note.cget('text')
                 assert panel.table.set(ids[0], 'note') == tag
                 root.update()
@@ -188,6 +188,20 @@ def exercise():
                 assert panel.page == 1 and panel.table.get_children() == tuple(ids[4:2:-1])
                 check_grid_counts(panel, list(reversed(ids[:5])), counts)
                 assert export(panel, directory / 'descending.csv') == [ascending[0], *reversed(ascending[1:])]
+
+                class SearchByName(BatchSearchDialog):
+                    def body(self, parent):
+                        focus = super().body(parent)
+                        self.entries[-1].insert(0, 'with comma')
+                        self.after(50, self.ok)
+                        return focus
+
+                with patch('datavalidation_app.monitor.BatchSearchDialog', SearchByName):
+                    panel.search_button.invoke()
+                assert panel.page == 1 and panel.table.get_children() == (ids[1],)
+                assert export(panel, directory / 'name.csv') == [headers, ascending[2]]
+                assert not panel.monitor.batches(batch_search=prefix, batch_name='%')['batches']
+                panel.batch_name.delete(0, 'end')
 
                 panel.status.set('EXPORTED')
                 panel.refresh()

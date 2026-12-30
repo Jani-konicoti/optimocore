@@ -60,10 +60,11 @@ class LegacyMonitor:
     def __init__(self):
         self.bridge = LegacyWorkspace(None)
 
-    def batches(self, status=None, *, client=None, job=None, site_line=None, batch_search=None, date_from=None, date_to=None,
+    def batches(self, status=None, *, client=None, job=None, site_line=None, batch_search=None, batch_name=None,
+                date_from=None, date_to=None,
                 page=1, page_size=PAGE_SIZE, descending=False):
         return self.bridge.request('monitor-list', status=status, client=client, job=job, batch_search=batch_search,
-                                   site_line=site_line,
+                                   site_line=site_line, batch_name=batch_name,
                                    date_from=date_from, date_to=date_to, page=page, page_size=page_size,
                                    descending=descending)
 
@@ -431,7 +432,7 @@ class BatchSearchDialog(simpledialog.Dialog):
 
     def body(self, parent):
         self.entries = []
-        for row, (label, value) in enumerate(zip(('IDBatch', 'Dal (YYYY-MM-DD)', 'Al (YYYY-MM-DD)'),
+        for row, (label, value) in enumerate(zip(('IDBatch', 'Dal (YYYY-MM-DD)', 'Al (YYYY-MM-DD)', 'Nome batch'),
                                                   self.filters, strict=True)):
             ttk.Label(parent, text=label).grid(row=row, column=0, sticky='w', padx=(4, 8), pady=3)
             entry = ttk.Entry(parent, width=22)
@@ -483,7 +484,6 @@ class BatchLocksPanel(ttk.Frame):
         horizontal.pack(side='bottom', fill='x')
         vertical.pack(side='right', fill='y')
         self.table.pack(fill='both', expand=True)
-        self.table.bind('<F5>', lambda _: self.refresh())
         self.note = ttk.Label(self)
         self.note.pack(anchor='w', pady=(4, 0))
 
@@ -539,7 +539,8 @@ class MonitorPanel(ttk.Frame):
         file_menu.add_command(label='Esci', command=root.destroy)
         menubar.add_cascade(label='File', menu=file_menu)
         view_menu = tk.Menu(menubar, tearoff=False)
-        view_menu.add_command(label='Aggiorna', command=self.refresh_current_tab)
+        view_menu.add_command(label='Aggiorna', accelerator='F5', command=self.refresh_current_tab)
+        root.bind('<F5>', lambda _: self.refresh_current_tab(), add='+')
         view_menu.add_command(label='Azzera filtri', command=self.clear_filters)
         menubar.add_cascade(label='Visualizza', menu=view_menu)
         self.batch_menu = tk.Menu(menubar, tearoff=False)
@@ -633,6 +634,7 @@ class MonitorPanel(ttk.Frame):
         self.site_line_filter.current(0)
 
         self.batch_search = ttk.Entry(toolbar, width=16)
+        self.batch_name = ttk.Entry(toolbar, width=22)
         self.date_from = ttk.Entry(toolbar, width=12)
         self.date_to = ttk.Entry(toolbar, width=12)
         self.search_button = ttk.Button(toolbar, image=self._toolbar_image('search'), command=self.search_batches,
@@ -670,8 +672,8 @@ class MonitorPanel(ttk.Frame):
         self.build_batch_context_menu()
         self.table.bind('<Button-3>', self.post_batch_context)
         self.table.bind('<Shift-F10>', self.post_batch_context)
-        self.table.bind('<Menu>', self.post_batch_context)
-        self.table.bind('<F5>', lambda _: self.refresh())
+        context_key = '<App>' if self.tk.call('tk', 'windowingsystem') == 'win32' else '<Menu>'
+        self.table.bind(context_key, self.post_batch_context)
 
         footer = ttk.Frame(self.batches_tab, relief='sunken', padding=(5, 2))
         footer.grid(row=2, column=0, sticky='ew', pady=(2, 0))
@@ -700,7 +702,7 @@ class MonitorPanel(ttk.Frame):
         return self.toolbar_images[name]
 
     def search_batches(self, initial_field=0):
-        entries = (self.batch_search, self.date_from, self.date_to)
+        entries = (self.batch_search, self.date_from, self.date_to, self.batch_name)
         dialog = BatchSearchDialog(self, tuple(entry.get() for entry in entries), initial_field)
         if dialog.result is not None:
             for entry, value in zip(entries, dialog.result, strict=True):
@@ -1117,7 +1119,7 @@ class MonitorPanel(ttk.Frame):
     def clear_filters(self):
         for selector in (self.status_filter, self.client_filter, self.job_filter, self.site_line_filter):
             selector.current(0)
-        for entry in (self.batch_search, self.date_from, self.date_to):
+        for entry in (self.batch_search, self.date_from, self.date_to, self.batch_name):
             entry.delete(0, 'end')
         self.refresh()
 
@@ -1150,11 +1152,16 @@ class MonitorPanel(ttk.Frame):
             locks.refresh()
 
     def refresh_current_tab(self):
-        locks = self.lock_tabs.get(self.tabs.select())
+        selected = self.tabs.select()
+        locks = self.lock_tabs.get(selected)
         if locks is not None:
             locks.refresh()
-        elif self.tabs.select() == str(self.produzione_tab):
+        elif selected == str(self.produzione_tab):
             self.produzione_tab.refresh()
+        elif selected == str(self.storici_view):
+            self.storici_view.search()
+        elif selected == str(self.sessions_view):
+            self.sessions_view.search()
         else:
             self.refresh()
 
@@ -1170,6 +1177,7 @@ class MonitorPanel(ttk.Frame):
                            job=job if job.strip() and job != ALL_JOBS else None,
                            site_line=site_line,
                            batch_search=self.batch_search.get().strip() or None,
+                           batch_name=self.batch_name.get().strip() or None,
                            date_from=self.date_from.get().strip() or None,
                            date_to=self.date_to.get().strip() or None)
             if filters != self.applied_filters:

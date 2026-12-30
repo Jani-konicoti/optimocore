@@ -50,7 +50,8 @@ def exercise():
         root = Tk()
         opened = []
         try:
-            picker = BatchPicker(root, lambda workspace: opened.append(open_picked_review(root, workspace)))
+            picker = BatchPicker(root, lambda workspace: opened.append(
+                open_picked_review(root, workspace, classic_review=True)))
             picker.pack(fill='both', expand=True)
             for width, height in ((900, 620), (880, 410)):
                 root.geometry(f'{width}x{height}')
@@ -101,16 +102,25 @@ def exercise():
             assert len(opened) == 1 and race_id not in picker.batches_by_row
             assert 'no longer eligible' in picker.note.cget('text')
             race.pause(race.batch_id)
-            picker.refresh()
+            root.geometry('900x620')
+            picker.jobs.focus_force()
+            root.update()
+            picker.jobs.event_generate('<F5>')
+            root.update()
+            assert race_id in picker.batches_by_row
 
             interrupted_id = select_job(interrupted)
             assert ready_id not in picker.batches.get_children()
             picker.batches.selection_set(interrupted_id)
             root.update()
             assert picker.open_button.cget('text') == 'Riprendi (INVIO)'
-            picker.open_button.invoke()
+            picker.batches.focus_force()
+            root.update()
+            picker.batches.event_generate('<Return>')
+            root.update()
             assert len(opened) == 2
             app = opened[-1]
+            assert app.classic_review
             assert app.active and app.batch_id == interrupted.batch_id and app.position == 2
             assert app.workspace.process_name == 'Picker review'
             assert app.records[0]['value'] == '1234' and app.records[0]['status'] == 0

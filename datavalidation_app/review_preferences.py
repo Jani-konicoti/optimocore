@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from tkinter import simpledialog, ttk
+from tkinter import font, simpledialog, ttk
 
 
 PREFERENCES_PATH = Path(__file__).resolve().parents[1] / '.local' / 'review-preferences.json'
@@ -30,6 +30,11 @@ class ReviewPreferences:
     field_position: str = FIELD_POSITIONS[0]
     form_width: int | None = None
     thumbnail_rows: int = 2
+    field_font_family: str = ''
+
+
+def field_font_families(widget):
+    return tuple(sorted({name for name in font.families(widget) if not name.startswith('@')}, key=str.casefold))
 
 
 def load_preferences(*, classic=False):
@@ -50,6 +55,7 @@ def load_preferences(*, classic=False):
     position = values.get('field_position')
     width = values.get('form_width')
     rows = values.get('thumbnail_rows')
+    family = values.get('field_font_family')
     return ReviewPreferences(
         fit if fit in IMAGE_FITS else defaults.image_fit,
         columns if type(columns) is int and columns in column_choices else defaults.thumbnail_columns,
@@ -59,6 +65,7 @@ def load_preferences(*, classic=False):
         position if position in FIELD_POSITIONS else defaults.field_position,
         width if type(width) is int and width >= MIN_FORM_WIDTH else defaults.form_width,
         rows if classic and type(rows) is int and rows in CLASSIC_THUMBNAIL_ROWS else defaults.thumbnail_rows,
+        family if isinstance(family, str) and len(family) <= 128 and family.isprintable() else '',
     )
 
 
@@ -108,11 +115,14 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
         self.field_font_size = ttk.Combobox(master, values=FIELD_FONT_SIZES, state='readonly')
         self.field_font_size.set(str(self.preferences.field_font_size))
         self.field_font_size.grid(row=4, column=1, sticky='ew', pady=4)
+        ttk.Label(master, text='Field font').grid(row=5, column=0, sticky='w', padx=(0, 12), pady=4)
+        self.field_font_family = self.font_choice(master, 'Default')
+        self.field_font_family.grid(row=5, column=1, sticky='ew', pady=4)
         if self.show_field_position:
-            ttk.Label(master, text='Form side').grid(row=5, column=0, sticky='w', padx=(0, 12), pady=4)
+            ttk.Label(master, text='Form side').grid(row=6, column=0, sticky='w', padx=(0, 12), pady=4)
             self.field_position = ttk.Combobox(master, values=FIELD_POSITIONS, state='readonly')
             self.field_position.set(self.preferences.field_position)
-            self.field_position.grid(row=5, column=1, sticky='ew', pady=4)
+            self.field_position.grid(row=6, column=1, sticky='ew', pady=4)
         return self.image_fit
 
     def classic_body(self, master):
@@ -142,12 +152,21 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
         self.thumbnail_rows = choice(thumbs, 'Righe', CLASSIC_THUMBNAIL_ROWS, self.preferences.thumbnail_rows, width=5)
         self.thumbnail_columns = choice(thumbs, 'Colonne', self.column_choices,
                                         self.preferences.thumbnail_columns, column=1, width=5)
-        ttk.Label(font, text='Carattere\nTimes New Roman', justify='left').grid(row=0, column=0, sticky='w', pady=(0, 8))
-        self.field_font_size = choice(font, 'Dimensione', FIELD_FONT_SIZES, self.preferences.field_font_size, row=1)
+        ttk.Label(font, text='Carattere').grid(row=0, column=0, sticky='w')
+        self.field_font_family = self.font_choice(font, 'Predefinito')
+        self.field_font_family.grid(row=1, column=0, sticky='ew', pady=(0, 6))
+        self.field_font_size = choice(font, 'Dimensione', FIELD_FONT_SIZES, self.preferences.field_font_size, row=2)
         self.ruler_height = choice(ruler, 'Altezza in punti', RULER_HEIGHTS, self.preferences.ruler_height)
         color = self.color_names[tuple(RULER_COLORS).index(self.preferences.ruler_color)]
         self.ruler_color = choice(ruler, 'Colore', self.color_names, color, row=2)
         return self.image_fit
+
+    def font_choice(self, parent, default_label):
+        families = field_font_families(parent)
+        control = ttk.Combobox(parent, values=(default_label, *families), state='readonly', width=24)
+        saved = self.preferences.field_font_family
+        control.current(families.index(saved) + 1 if saved in families else 0)
+        return control
 
     def buttonbox(self):
         if not self.classic:
@@ -169,6 +188,7 @@ class ReviewPreferencesDialog(simpledialog.Dialog):
             color = tuple(RULER_COLORS)[self.ruler_color.current()]
             position = FIELD_POSITIONS[self.field_position.current()]
             rows = int(self.thumbnail_rows.get())
+        family = self.field_font_family.get() if self.field_font_family.current() > 0 else ''
         self.result = ReviewPreferences(fit, int(self.thumbnail_columns.get()), int(self.ruler_height.get()),
                                         color, int(self.field_font_size.get()), position,
-                                        self.preferences.form_width, rows)
+                                        self.preferences.form_width, rows, family)
