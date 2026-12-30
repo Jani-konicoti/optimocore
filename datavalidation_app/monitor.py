@@ -78,8 +78,8 @@ class LegacyMonitor:
                                       review_login=review_login)['entries']
         return complete_statistics(entries)
 
-    def open_batch_folder(self, batch_id):
-        folder = Path(self._inspect(batch_id, 'monitor-batch-folder')['directory'])
+    def open_batch_folder(self, batch_id, *, review_login=None):
+        folder = Path(self._inspect(batch_id, 'monitor-batch-folder', review_login=review_login)['directory'])
         try:
             os.startfile(folder, 'open')
         except OSError as error:
