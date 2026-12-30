@@ -1,5 +1,5 @@
-# Read-only view of the CodeReader logs that the original writes into Batches.Path.
-function Read-MonitorProcessingLog($Request) {
+# Explorer and the log viewer both use the selected batch's verified Batches.Path.
+function Get-MonitorBatchFolder($Request) {
     $selection = Read-MonitorBatchHeader ([string]$Request.id)
     $batch = $selection.batch
     $login = Get-ValidationQueueCredentials $Request.review_login
@@ -23,18 +23,27 @@ WHERE u.UserName=@username AND u.Active=1 AND p.Active=1 AND a.Active=1
         throw [ArgumentException]::new('An active fixture Monitor account with open-folder permission for this job and site is required.')
     }
 
-    $pattern = '\A4SERVICE_CodeReader_[0-9]{8}_[0-9]{6}([0-9]{3})?\.log\z'
-    $name = $Request.filename
-    if ($null -ne $name -and ($name -isnot [string] -or $name -notmatch $pattern)) {
-        throw [ArgumentException]::new('Choose a processing log from the selected batch folder.')
-    }
     $folder = $selection.directory
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
         throw [ArgumentException]::new('The local batch folder is missing.')
     }
     Assert-LocalItem $folder
-    $files = @(Get-ChildItem -LiteralPath $folder -File -Force | Where-Object Name -match $pattern |
-        Sort-Object Name -Descending | ForEach-Object Name)
+    return $folder
+}
+
+function Read-MonitorProcessingLog($Request) {
+    $folder = Get-MonitorBatchFolder $Request
+    $readerPattern = '\A4SERVICE_CodeReader_[0-9]{8}_[0-9]{6}([0-9]{3})?\.log\z'
+    $releasePattern = '\ALogReleaseProcess_[0-9]{14}\.txt\z'
+    $name = $Request.filename
+    if ($null -ne $name -and ($name -isnot [string] -or
+        ($name -notmatch $readerPattern -and $name -notmatch $releasePattern))) {
+        throw [ArgumentException]::new('Choose a processing log from the selected batch folder.')
+    }
+    # Keep the newest CodeReader first. Each family's timestamp sorts in filename order.
+    $names = @(Get-ChildItem -LiteralPath $folder -File -Force | ForEach-Object Name)
+    $files = @($names | Where-Object { $_ -match $readerPattern } | Sort-Object -Descending)
+    $files += @($names | Where-Object { $_ -match $releasePattern } | Sort-Object -Descending)
     if (-not $files.Count) {
         throw [ArgumentException]::new('No processing log exists for this batch.')
     }

@@ -1,4 +1,4 @@
-"""Reproduce the static trace of the processing log's writer and its access check. Runs no vendor code."""
+"""Trace the processing log writers and folder access check without running vendor code."""
 
 import hashlib
 import json
@@ -17,6 +17,14 @@ TARGETS = {
         'fe672e3428d44547a418ec0572d23d3c88676beb0f4461a03590fd294eee15f6',
         '6c825c02-c705-4416-a6c9-86ded92eb7a2', 'FourService.Program',
         {'0x0600002c': 'Main', '0x0600002e': 'InitLogger'}),
+    'ReleaseProcess/ReleaseProcessScheduler.exe': (
+        '359bd1c1964a01681bd4ee240969e8982de9a245d9ea71ed85765b2358d21088',
+        'bf48be45-011f-46b2-986b-cc7f3b196f3d', '_4Service.frmMain',
+        {'0x06000003': 'LogTmp', '0x06000004': 'frmMain_Load'}),
+    'ReleaseProcess/FourServiceLibraries.dll': (
+        'e478d3a6d8241c415cb055368f5412a5aad7b4fde74a8ba6da9f344fd30b0e47',
+        '529fd11d-9c43-4180-8791-5d77a4642f9e', 'FourService.Database',
+        {'0x0600004b': 'RetrieveBatchPath'}),
 }
 
 
@@ -38,10 +46,10 @@ def trace(name, sha256, mvid, type_name, methods, folder):
     rows = []
     for token, method_name in methods.items():
         method = next(row for row in n['methods'] if row['token'] == token)
-        if method['name'] != method_name:
+        if method['name'] != method_name or method['declaring_type'] != type_name:
             raise ValueError(f'Unexpected method identity: {token}.')
         rows.append(dict(
-            token=token, name=method_name,
+            token=token, name=method_name, parameters=method['signature']['parameter_types'],
             strings=[(a['il_offset'], strings[a['operand']]) for a in method['body']['anchors'] if a['opcode'] == 'ldstr'],
             calls=[(e['il_offset'], e['target_name'], e['target_token']) for e in n['call_edges'] if e['caller_token'] == token],
             fields=[(f['il_offset'], f['opcode'], f['field_name']) for f in n['field_accesses'] if f['method_token'] == token]))

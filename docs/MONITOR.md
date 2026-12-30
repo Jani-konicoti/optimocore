@@ -2,19 +2,26 @@
 
 ## Processing log
 
-**Batch → Log di elaborazione** opens the newest CodeReader log in the selected batch's folder. **Visualizza → Log di elaborazione** in the right-click menu does the same. **File** lists the other CodeReader logs of the batch, newest first. The label is ours, because the original has no such command. The viewer changes no SQL or files.
+**Batch → Log di elaborazione** and the right-click **Visualizza → Log di elaborazione** open the newest CodeReader log for the selected batch. **File** lists CodeReader logs first and ReleaseProcess logs second, newest first within each group. When only ReleaseProcess logs exist, the newest one opens. This read-only viewer is specific to Optimo.
 
-Monitor accepts only top-level files named `4SERVICE_CodeReader_yyyyMMdd_HHmmss[fff].log`. The batch must point to its expected fixture folder. Linked folders and files, other names and logs above 4 MB are refused. The account needs an active Monitor user and profile with open-folder permission for the batch's job and site. A locked batch can be read, as in the original.
+Monitor accepts only top-level files named `4SERVICE_CodeReader_yyyyMMdd_HHmmss[fff].log` or `LogReleaseProcess_yyyyMMddHHmmss.txt`. The batch must point to its expected fixture folder. Linked folders and files, other names and logs above 4 MB are refused. Every log read and **Apri cartella** invocation checks the active Monitor user, current profile membership, both open-folder permissions and the batch's job area and site before accessing the directory. A locked batch can be read, as in the original.
 
 ### Original log evidence
 
-`python scripts/Trace-ProcessingLog.py` rechecks both builds and reproduces the trace without running vendor code. These are static observations.
+`python scripts/Trace-ProcessingLog.py` rechecks all four artifacts and reproduces the static trace. The fixture tests use synthetic logs.
 
 - Video 2 at **08:55–09:20** shows `4SERVICE_CodeReader_20260515_142942237.log` open in Notepad over the batch's Work folder. No Monitor window displays the log.
 - CodeReader **2.1.0.11**, SHA-256 `fe672e3428d44547a418ec0572d23d3c88676beb0f4461a03590fd294eee15f6`, MVID `6c825c02-c705-4416-a6c9-86ded92eb7a2`, record `ev_6f6b64d97f0271b2e2f3f32008d3a8553f7506a76e07280632bb13f716078bd9`. `Main` (`0x0600002c`) passes the batch path from its arguments to `InitLogger` (IL 96/101), loads the SQL batch (IL 139), then passes that batch's `Path` (IL 154/159). `InitLogger` (`0x0600002e`) stores `Folder` (IL 11) and `ProcessName` (IL 23) for NLog.
 - Its `NLog.config`, SHA-256 `cff39d1c2a7f1afbc1a31f67ae4d1633344753c9524731c041ba01cf6612ffef`, writes `Folder/ProcessName_yyyyMMdd_HHmmssfff.log` with `date|LEVEL|message` lines. The supplied **2.0.1.8** configuration uses the same location with `yyyyMMdd_HHmmss.Log`. The build that wrote the recorded log is not known.
 - Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, record `ev_424799c2caabad76b624ceb4aa3783f6774cd3d67729dd99f3ad1f95e4f8b5f1`. `OpenFolderToolStripMenuItem_Click` (`0x0600044e`) starts `explorer.exe` on the selected row's `Path` (IL 1/28/56) and records `APRI CARTELLA` through `LogDB` (IL 302/312). `VisualizzaProfilo` (`0x0600040e`, IL 3851) loads `MONITORBATCHOPENFOLDER`, and `AbilitaFunzioni` (`0x0600045b`, IL 857/2495) uses it to enable both menu entries for a single selected row.
 - The original's permission applies to the command. After Explorer opens, Windows file permissions decide what can be read. Optimo checks permission on every read and does not write the `APRI CARTELLA` audit row.
+
+### ReleaseProcess text logs
+
+Video 2 at **09:50** shows three `LogReleaseProcess_yyyyMMddHHmmss.txt` files beside the batch TIFFs. The following static trace establishes how the supplied scheduler writes them.
+
+- **ReleaseProcess/ReleaseProcessScheduler.exe 1.4.0.9**, SHA-256 `359bd1c1964a01681bd4ee240969e8982de9a245d9ea71ed85765b2358d21088`, MVID `bf48be45-011f-46b2-986b-cc7f3b196f3d`, REA `ev_b05ee480dc0ea89f214b72dcb51a2636d364c4386c6f29aef81f316901b1823f`. In `_4Service.frmMain.frmMain_Load` (`0x06000004`), IL 122–138 passes the connection string and batch ID to `RetrieveBatchPath`. IL 194–233 combines that directory, the prefix, the current time formatted as `yyyyMMddHHmmss` and `.txt`. `LogTmp` (`0x06000003`, IL 2–41) adds CRLF to the message and calls `WriteLine` on a `StreamWriter(path, true)`. The viewer preserves the resulting plain text and blank lines.
+- **ReleaseProcess/FourServiceLibraries.dll 1.4.9.6**, SHA-256 `e478d3a6d8241c415cb055368f5412a5aad7b4fde74a8ba6da9f344fd30b0e47`, MVID `529fd11d-9c43-4180-8791-5d77a4642f9e`, REA `ev_8000093f2505a5ced404362f9b70f8179e9a050bb8c975bae94a4672bcdb4516`. The two-string overload of `FourService.Database.RetrieveBatchPath` (`0x0600004b`, IL 13–56) selects `dbo.Batches.Path` by batch ID and returns the first result's path.
 
 ## Published scan annotations in Batch Explorer
 

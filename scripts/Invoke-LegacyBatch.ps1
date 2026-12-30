@@ -782,12 +782,7 @@ function Invoke-Batch($Request) {
     if ($Request.action -eq 'monitor-processing-log') { return Read-MonitorProcessingLog $Request }
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) -IncludeScanAnnotations }
     if ($Request.action -eq 'monitor-batch-folder') {
-        $folder = (Read-MonitorBatchHeader ([string]$Request.id)).directory
-        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-            throw [ArgumentException]::new('The local batch folder is missing.')
-        }
-        Assert-LocalItem $folder
-        return @{directory=$folder}
+        return @{directory=(Get-MonitorBatchFolder $Request)}
     }
     if ($Request.action -eq 'monitor-job') { return Read-MonitorJob ([string]$Request.id) }
     if ($Request.action -eq 'monitor-status-history') { return Read-MonitorStatusHistory ([string]$Request.id) }
