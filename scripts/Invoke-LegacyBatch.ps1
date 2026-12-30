@@ -8,6 +8,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'Read-MonitorBatch.ps1')
 . (Join-Path $PSScriptRoot 'MonitorStatistics.ps1')
 . (Join-Path $PSScriptRoot 'MonitorProduction.ps1')
+. (Join-Path $PSScriptRoot 'MonitorProcessingLog.ps1')
 . (Join-Path $PSScriptRoot 'ZipIntakeStatus.ps1')
 . (Join-Path $PSScriptRoot 'ScanRotations.ps1')
 . (Join-Path $PSScriptRoot 'ScanNotes.ps1')
@@ -778,6 +779,7 @@ function Invoke-Batch($Request) {
     }
     if ($Request.action -eq 'monitor-statistics') { return Read-MonitorStatistics $Request }
     if ($Request.action -eq 'monitor-production') { return Read-MonitorProduction $Request }
+    if ($Request.action -eq 'monitor-processing-log') { return Read-MonitorProcessingLog $Request }
     if ($Request.action -eq 'monitor-batch') { return Read-MonitorBatch ([string]$Request.id) -IncludeScanAnnotations }
     if ($Request.action -eq 'monitor-batch-folder') {
         $folder = (Read-MonitorBatchHeader ([string]$Request.id)).directory
@@ -2001,7 +2003,7 @@ try {
     $id = [string]$request.id
     $withoutBatch = $request.action -in 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-zip-intake','record-zip-intake'
     if ((-not $withoutBatch -and $id -notmatch '^[1-9][0-9]{7}$' -and
-         -not ($request.action -in 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','save-highlight','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
+         -not ($request.action -in 'monitor-batch','monitor-batch-folder','monitor-processing-log','monitor-job','monitor-status-history','monitor-batch-history' -and $id -eq '1001')) -or $request.action -notin 'validation-profiles','validation-queue','monitor-statistics','monitor-production','monitor-list','monitor-export-batches','monitor-stations','monitor-users','monitor-sessions','monitor-storici','monitor-batch','monitor-batch-folder','monitor-processing-log','monitor-job','monitor-status-history','monitor-batch-history','monitor-set-priority','monitor-edit-field','monitor-set-status','monitor-status-options','monitor-unlock','monitor-assign','monitor-route','monitor-routing-options','monitor-reviewers','monitor-zip-intake','record-zip-intake','create','create-scripted','create-hooks','create-workflow','create-picker','create-multi','create-fill','create-grouped','create-fields','create-field-scopes','create-text-fields','create-optional-fields','create-dependent-list','create-numeric-fields','create-numeric-codes','create-compact-dates','create-setright','create-barcode-fields','create-demo-review','create-customer-review','import-tiff-folder','read','published','open','reopen','confirm','approve-missing','mark-reference-error','pause','finish','save-page-rotation','save-sticky-note','delete-sticky-note','save-highlight','reorder-pages','regroup-pages','split-document','merge-document','delete-document','restore-document','record-export','record-ocr-rerun') {
         throw [ArgumentException]::new('Invalid legacy fixture request.')
     }
     $defaultProcess = 'REA Validation'
@@ -2017,7 +2019,7 @@ try {
     Assert-LocalItem (Join-Path $local 'documents')
     $sourceDir = Join-Path $local 'documents\1001'
     $copies = Join-Path $local 'legacy-validation'
-    if (-not $withoutBatch -and $request.action -notin 'monitor-batch','monitor-batch-folder','monitor-job','monitor-status-history','monitor-batch-history','monitor-status-options') {
+    if (-not $withoutBatch -and $request.action -notin 'monitor-batch','monitor-batch-folder','monitor-processing-log','monitor-job','monitor-status-history','monitor-batch-history','monitor-status-options') {
         $null = New-Item -ItemType Directory -Path $copies -Force
     }
     if (Test-Path -LiteralPath $copies) { Assert-LocalItem $copies }

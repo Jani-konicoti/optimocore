@@ -1,5 +1,21 @@
 # Monitor.exe findings
 
+## Processing log
+
+**Batch → Log di elaborazione** opens the newest CodeReader log in the selected batch's folder. **Visualizza → Log di elaborazione** in the right-click menu does the same. **File** lists the other CodeReader logs of the batch, newest first. The label is ours, because the original has no such command. The viewer changes no SQL or files.
+
+Monitor accepts only top-level files named `4SERVICE_CodeReader_yyyyMMdd_HHmmss[fff].log`. The batch must point to its expected fixture folder. Linked folders and files, other names and logs above 4 MB are refused. The account needs an active Monitor user and profile with open-folder permission for the batch's job and site. A locked batch can be read, as in the original.
+
+### Original log evidence
+
+`python scripts/Trace-ProcessingLog.py` rechecks both builds and reproduces the trace without running vendor code. These are static observations.
+
+- Video 2 at **08:55–09:20** shows `4SERVICE_CodeReader_20260515_142942237.log` open in Notepad over the batch's Work folder. No Monitor window displays the log.
+- CodeReader **2.1.0.11**, SHA-256 `fe672e3428d44547a418ec0572d23d3c88676beb0f4461a03590fd294eee15f6`, MVID `6c825c02-c705-4416-a6c9-86ded92eb7a2`, record `ev_6f6b64d97f0271b2e2f3f32008d3a8553f7506a76e07280632bb13f716078bd9`. `Main` (`0x0600002c`) passes the batch path from its arguments to `InitLogger` (IL 96/101), loads the SQL batch (IL 139), then passes that batch's `Path` (IL 154/159). `InitLogger` (`0x0600002e`) stores `Folder` (IL 11) and `ProcessName` (IL 23) for NLog.
+- Its `NLog.config`, SHA-256 `cff39d1c2a7f1afbc1a31f67ae4d1633344753c9524731c041ba01cf6612ffef`, writes `Folder/ProcessName_yyyyMMdd_HHmmssfff.log` with `date|LEVEL|message` lines. The supplied **2.0.1.8** configuration uses the same location with `yyyyMMdd_HHmmss.Log`. The build that wrote the recorded log is not known.
+- Monitor **3.4.9.73**, SHA-256 `ac86a5241b0fdd4f13e4584f44d66a8693b40f2d684f5541baca9fb9c9c102d4`, MVID `3f7e6564-3aac-4f67-ac54-6f8b82373506`, record `ev_424799c2caabad76b624ceb4aa3783f6774cd3d67729dd99f3ad1f95e4f8b5f1`. `OpenFolderToolStripMenuItem_Click` (`0x0600044e`) starts `explorer.exe` on the selected row's `Path` (IL 1/28/56) and records `APRI CARTELLA` through `LogDB` (IL 302/312). `VisualizzaProfilo` (`0x0600040e`, IL 3851) loads `MONITORBATCHOPENFOLDER`, and `AbilitaFunzioni` (`0x0600045b`, IL 857/2495) uses it to enable both menu entries for a single selected row.
+- The original's permission applies to the command. After Explorer opens, Windows file permissions decide what can be read. Optimo checks permission on every read and does not write the `APRI CARTELLA` audit row.
+
 ## Published scan annotations in Batch Explorer
 
 Select a page in Batch Explorer to see its published rectangular highlight. **View sticky note** opens the published text for the selected TIFF frame. The button disables on pages without a note. **Zoom in**, **Zoom out**, **Fit page**, and **Rotate preview** affect the local preview. A page change resets those view adjustments and keeps the published orientation.

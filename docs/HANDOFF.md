@@ -1,3 +1,16 @@
+# Team handoff - 30 December 2026
+
+## Ilir - read-only processing log in Monitor
+
+- Continued shared main **1ab0512**. `python -m datavalidation_app.test_monitor_annotations_legacy` passed on **57287808**. A scripted check then drove both real application windows on **66135006**: Monitor showed the published note and rectangle on frame 2 through zoom and rotation, kept showing them after an unpublished edit and refresh, and showed the edit after Pause.
+- The original has no log viewer of its own. Video 2 at **08:55** shows Notepad with a CodeReader log from the batch's Work folder. REA shows that CodeReader writes the log into `Batches.Path` and that Monitor's **Apri cartella** opens the same path behind `MONITORBATCHOPENFOLDER`. [Trace](MONITOR.md#processing-log).
+- **Batch → Log di elaborazione**, also under **Visualizza** in the right-click menu, opens the newest CodeReader log and lists the older ones. The view is read-only and checks the open-folder permission on the user and the profile.
+- `python -m datavalidation_app.test_monitor_processing_log_legacy` passed on **94295711**. It covers present and missing logs, out-of-scope names, a redirected SQL path, a missing folder, a linked folder, the 4 MB limit, permissions, and unchanged SQL and files. The linked-file case was skipped because this Windows account cannot create file links.
+- Earlier runs of the new test failed on test mistakes: its account switching and SQL path redirect changed rows after the baseline was taken. One product fix came out of it: the missing-log message was hidden behind a generic database error.
+- Also passed: Monitor export log (**13898083**), batch CSV (**95913273**), statistics (**85256469/12924376**), Produzione (**10490240**), the Explorer's **10** cases (**63080459**, **43216787**, **90109101**), the site filter (**52126744** and companions), all **45** unit tests, compilation, PowerShell parsing and Git whitespace checks. Source **1001** matched.
+- The log text in the tests is synthetic. CodeReader was not run, so no vendor-written log has been opened yet.
+- Next: Monitor's existing **Apri cartella** action does not check the open-folder permission that the original requires. Add the same check there and test it with a denied user and a denied profile. Then trace `LogReleaseProcess_*.txt`, which Video 2 shows in the same folder at **09:50**. The supplied `ReleaseProcessScheduler.exe` contains that name. Add it to the viewer only if its path and format can be verified.
+
 # Team handoff - 29 December 2026
 
 ## Henri — Published scan annotations in Monitor

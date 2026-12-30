@@ -174,11 +174,14 @@ class LegacyMonitor:
         return LegacyWorkspace(int(key)).request('monitor-route', site_line=site_line, assignee=assignee,
                                                  row_version=row_version, username=username, password=password)
 
-    def _inspect(self, batch_id, action):
+    def processing_log(self, batch_id, filename=None, *, review_login=None):
+        return self._inspect(batch_id, 'monitor-processing-log', filename=filename, review_login=review_login)
+
+    def _inspect(self, batch_id, action, **arguments):
         key = str(batch_id)
         if not FIXTURE_BATCH_ID.fullmatch(key):
             raise WorkflowError('Select a supported isolated fixture batch.')
-        return LegacyWorkspace(int(key)).request(action)
+        return LegacyWorkspace(int(key)).request(action, **arguments)
 
     def _export_directory(self, batch_id):
         key = str(batch_id)
@@ -504,6 +507,7 @@ class MonitorPanel(ttk.Frame):
         super().__init__(parent, padding=(2, 2))
         self.monitor = monitor or LegacyMonitor()
         self.log_window = None
+        self.processing_log_window = None
         self.explorer_window = None
         self.job_window = None
         self.status_history_window = None
@@ -549,6 +553,7 @@ class MonitorPanel(ttk.Frame):
             ('Storico stato', self.show_status_history),
             ('Storico batch', self.show_batch_history),
             ('Apri log export', self.open_export_log),
+            ('Log di elaborazione', self.open_processing_log),
             ('Statistiche', self.show_statistics),
             ('Cambia priorità', self.change_priority),
             ('Cambia stato', self.change_status),
@@ -805,6 +810,7 @@ class MonitorPanel(ttk.Frame):
         menu.add_command(label='Documenti e scansioni', command=self.explore_batch)
         menu.add_command(label='Storico stato', command=self.show_status_history)
         menu.add_command(label='Storico batch', command=self.show_batch_history)
+        menu.add_command(label='Log di elaborazione', command=self.open_processing_log)
         try:
             log = json.loads(self.monitor.export_log(batch_id))
         except WorkflowError:
@@ -860,7 +866,7 @@ class MonitorPanel(ttk.Frame):
         self.batch_export_button.configure(state='normal' if self.visible_batches else 'disabled')
         for button in (self.status_button, self.priority_button, self.assign_button):
             button.configure(state=states['edit'])
-        for label in ('Modifica campi', 'Storico stato', 'Storico batch', 'Apri log export'):
+        for label in ('Modifica campi', 'Storico stato', 'Storico batch', 'Apri log export', 'Log di elaborazione'):
             self.batch_menu.entryconfigure(label, state=states['inspect'])
         for label in ('Cambia priorità', 'Cambia stato', 'Assegna operatore', 'Assegna sede/linea'):
             self.batch_menu.entryconfigure(label, state=states['edit'])
@@ -1247,6 +1253,55 @@ class MonitorPanel(ttk.Frame):
                 self.note.configure(text=f'Batches exported: {len(rows)}', foreground='#36504a')
         except WorkflowError as error:
             self.note.configure(text=str(error), foreground='#94252f')
+
+    def open_processing_log(self):
+        batch_id = self._selected_batch_id()
+        if not batch_id:
+            self.note.configure(text='Select one batch to open its processing log.', foreground='#94252f')
+            return
+        try:
+            log = self.monitor.processing_log(batch_id)
+        except WorkflowError as error:
+            self.note.configure(text=str(error), foreground='#94252f')
+            return
+        if self.processing_log_window is not None and self.processing_log_window.winfo_exists():
+            self.processing_log_window.destroy()
+        window = self.processing_log_window = tk.Toplevel(self)
+        window.title(f'Log di elaborazione — batch {batch_id}')
+        window.geometry('900x600')
+        window.bind('<Escape>', lambda _: window.destroy())
+        header = ttk.Frame(window, padding=12)
+        header.pack(fill='x')
+        ttk.Label(header, text='File').pack(side='left')
+        self.processing_log_picker = ttk.Combobox(header, values=log['files'], width=50, state='readonly')
+        self.processing_log_picker.pack(side='left', padx=8)
+        ttk.Button(header, text='Chiudi', command=window.destroy).pack(side='right')
+        note = ttk.Label(header, foreground='#94252f')
+        note.pack(side='left')
+        text = self.processing_log_text = ScrolledText(window, wrap='none', font=('Consolas', 10))
+        across = ttk.Scrollbar(window, orient='horizontal', command=text.xview)
+        text.configure(xscrollcommand=across.set)
+        across.pack(side='bottom', fill='x', padx=12, pady=(0, 12))
+        text.pack(fill='both', expand=True, padx=12)
+
+        def show(content):
+            text.configure(state='normal')
+            text.delete('1.0', 'end')
+            text.insert('1.0', content)
+            text.configure(state='disabled')
+
+        def select(_event=None):
+            try:
+                show(self.monitor.processing_log(batch_id, self.processing_log_picker.get())['text'])
+                note.configure(text='')
+            except WorkflowError as error:
+                show('')
+                note.configure(text=str(error))
+
+        self.processing_log_picker.bind('<<ComboboxSelected>>', select)
+        self.processing_log_picker.set(log['filename'])
+        show(log['text'])
+        self.note.configure(text=f"Opened {log['filename']} for batch {batch_id}.", foreground='#245946')
 
     def open_export_log(self):
         batch_id = self._selected_batch_id()

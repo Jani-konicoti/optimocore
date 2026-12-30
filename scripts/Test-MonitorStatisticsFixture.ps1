@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rea_stat_[a-f0-9]{12}$')][string]$Username,
     [ValidateSet('allow','user-denied','profile-denied','inactive','expired','site-denied','area-denied','remove')][string]$Mode = 'allow',
     [ValidatePattern('^[1-9][0-9]{7}$')][string]$SeedBatch,
-    [ValidateSet('user','profile')][string]$DenyProduction
+    [ValidateSet('user','profile')][string]$DenyProduction,
+    [ValidateSet('user','profile')][string]$DenyOpenFolder
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FixtureConnection.ps1')
@@ -41,6 +42,14 @@ VALUES (@uid,SCOPE_IDENTITY(),CASE WHEN @mode='expired' THEN '20000101' ELSE '20
                 "UPDATE dbo.Users SET MonitorProductivity=0 WHERE UserName=@name AND Description=N'Statistics read-only test'"
             } else {
                 "UPDATE dbo.UserProfiles SET MONITORPRODUCTIVITY=0 WHERE Name=@name AND Description=N'Statistics read-only test'"
+            }
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Expected one disposable permission record.' }
+        }
+        if ($DenyOpenFolder) {
+            $cmd.CommandText = if ($DenyOpenFolder -eq 'user') {
+                "UPDATE dbo.Users SET MonitorBatchOpenFolder=0 WHERE UserName=@name AND Description=N'Statistics read-only test'"
+            } else {
+                "UPDATE dbo.UserProfiles SET MONITORBATCHOPENFOLDER=0 WHERE Name=@name AND Description=N'Statistics read-only test'"
             }
             if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Expected one disposable permission record.' }
         }
